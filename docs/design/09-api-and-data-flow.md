@@ -15,7 +15,7 @@
 | Vận hành | `GET /healthz`, `GET /metrics` | Healthcheck công khai; metrics chỉ cho mạng nội bộ / token |
 
 * WebSocket mở bằng **HTTP/1.1 Upgrade** (RFC 6455, `GET` → `101`), mỗi client một kết nối TCP riêng. Relay **không** bật WebSocket qua HTTP/2 (RFC 8441): mỗi client chỉ có 1 WS nên không lợi gì từ việc dùng chung kết nối, còn flow-control của HTTP/2 thêm một chỗ có thể giới hạn tốc độ. REST vẫn có thể dùng HTTP/2.
-* Mọi endpoint chỉ qua HTTPS / HTTP/3. Relay kiểm tra header `Origin` của REST, WS và WT với `server.allowed_origins`.
+* Mọi endpoint chỉ qua HTTPS / HTTP/3. Relay kiểm tra header `Origin` của REST, WS và WT với `server.allowed_origins` (so khớp chính xác, không phân biệt hoa thường); thiếu `Origin` cũng bị từ chối (`403 ORIGIN_NOT_ALLOWED`, WT trả 403). REST trả header CORS cho origin hợp lệ và trả lời preflight `OPTIONS`.
 * **Không có** API tra cứu phòng theo mã (`GET /rooms/{code}`) để tránh dò phòng; người nhận vào phòng trực tiếp bằng `JOIN_ROOM`.
 
 ## 2. REST API
@@ -53,13 +53,15 @@
 
 Request:
 ```json
-{ "device_name": "MacBook của Huy", "send_policy": "host_and_members", "shared_code": true }
+{ "send_policy": "host_and_members", "shared_code": true }
 ```
 
 | Trường | Mặc định | Ghi chú |
 | :--- | :--- | :--- |
 | `send_policy` | `host_and_members` | `host_only` \| `host_and_members`; `mesh` → `400 POLICY_NOT_SUPPORTED` (chưa hỗ trợ) |
 | `shared_code` | `true` | `false` = chỉ nhận người có lời mời riêng |
+
+Tên thiết bị của host không gửi ở đây mà gửi trong `JOIN_ROOM`; trường lạ trong body bị bỏ qua. Body tối đa 4 KiB; JSON sai → `400 PROTOCOL_VIOLATION`; hết `capacity.max_rooms` → `503 SERVER_BUSY` kèm `Retry-After`.
 
 Response `201 Created`:
 ```json
@@ -73,13 +75,13 @@ Response `201 Created`:
   },
   "wt_mode": "opt_in",
   "send_policy": "host_and_members",
-  "limits": { "mode": "normal", "max_file_size": 2147483648, "max_receivers": 5, "chunk_size": 1048576 }
+  "limits": { "mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200, "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": 1048576 }
 }
 ```
 
 * `wt_mode` lấy từ `transport.wt_mode`; khi `off`, relay bỏ `endpoints.wt`. Client chọn transport theo [06-web-client §3](06-web-client.md#3-transportadapter).
 * `host_token` (256-bit ngẫu nhiên) **bắt buộc** trong `JOIN_ROOM` với `role = "host"`; chỉ người tạo phòng có token này → không ai khác chiếm vai trò host được bằng `room_code`.
-* `expires_at` = thời điểm hết `idle_ttl` nếu host chưa kết nối realtime.
+* `expires_at` = thời điểm hết `idle_ttl`: nếu tới lúc đó chưa có thành viên nào vào phòng (kể cả khi host chưa kết nối realtime) thì phòng bị đóng và `room_code` được thu hồi.
 * PIN 6 số, secret QR và secret của lời mời **do client host tự sinh**, không có trong request / response.
 
 ### Lời mời riêng (không có REST riêng)

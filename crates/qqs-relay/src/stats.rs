@@ -1,6 +1,14 @@
-//! Byte counters and process CPU / memory for benchmarks (`GET /bench/stats`).
+//! Byte counters (`/metrics`) and process CPU / memory for benchmarks (`GET /bench/stats`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Counter values at one instant.
+#[derive(Debug, Clone, Copy)]
+pub struct Totals {
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub bytes_skipped: u64,
+}
 
 #[derive(Debug, Default)]
 pub struct Stats {
@@ -24,12 +32,22 @@ impl Stats {
     }
 
     #[must_use]
+    pub fn totals(&self) -> Totals {
+        Totals {
+            bytes_in: self.bytes_in.load(Ordering::Relaxed),
+            bytes_out: self.bytes_out.load(Ordering::Relaxed),
+            bytes_skipped: self.bytes_skipped.load(Ordering::Relaxed),
+        }
+    }
+
+    #[must_use]
     pub fn snapshot(&self) -> serde_json::Value {
         let (cpu_user_s, cpu_sys_s) = process_cpu_seconds().unwrap_or((-1.0, -1.0));
+        let totals = self.totals();
         serde_json::json!({
-            "bytes_in": self.bytes_in.load(Ordering::Relaxed),
-            "bytes_out": self.bytes_out.load(Ordering::Relaxed),
-            "bytes_skipped": self.bytes_skipped.load(Ordering::Relaxed),
+            "bytes_in": totals.bytes_in,
+            "bytes_out": totals.bytes_out,
+            "bytes_skipped": totals.bytes_skipped,
             "cpu_user_s": cpu_user_s,
             "cpu_sys_s": cpu_sys_s,
             "rss_bytes": process_rss_bytes().unwrap_or(0),

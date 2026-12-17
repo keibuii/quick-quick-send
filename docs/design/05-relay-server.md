@@ -10,19 +10,26 @@ crates/
 │   └── src/{lib.rs, frame.rs, msg.rs, codec.rs, error.rs}
 └── qqs-relay/               # bin
     └── src/
-        ├── main.rs          # đọc config, khởi tạo runtime, tracing, graceful shutdown
-        ├── config.rs        # struct ánh xạ relay.toml (serde) + validate
-        ├── transport/
-        │   ├── mod.rs       # trait PeerConn: recv_frame / send_frame / close
-        │   ├── wt.rs        # WebTransport: control bi-stream + uni-streams dữ liệu
-        │   └── ws.rs        # WebSocket qua axum: HTTP/1.1 Upgrade (RFC 6455), không bật WS qua HTTP/2 (RFC 8441)
-        ├── http/            # REST: GET /api/v1/limits, POST /api/v1/rooms, GET /healthz, GET /metrics (API: 09-api-and-data-flow)
+        ├── main.rs          # đọc args / config, dựng runtime (runtime.worker_threads), chọn server hay bench
+        ├── server.rs        # khởi động production: dựng state từ config, mở listener WS (TCP) + WT (UDP)
+        ├── bench.rs         # bản benchmark (không --config): cờ dòng lệnh, cert tự ký, không kiểm tra Origin
+        ├── config/          # relay.toml: mod.rs (struct), env.rs (QQS_* ghi đè), units.rs (đơn vị), validate.rs
+        ├── tls.rs           # một chứng chỉ cho cả rustls (TCP) và wtransport (UDP); tự ký khi dev
+        ├── origin.rs        # OriginPolicy (server.allowed_origins) dùng chung cho REST, WS, WT
+        ├── session.rs       # HELLO → JOIN_ROOM → chuyển frame vào room actor; flush ERROR trước khi đóng
+        ├── outbound.rs      # hàng đợi gửi theo kết nối: làn điều khiển + làn dữ liệu giới hạn byte
+        ├── wt.rs            # WebTransport: control bi-stream + uni-streams dữ liệu
+        ├── ws.rs            # WebSocket qua axum: HTTP/1.1 Upgrade (RFC 6455), không bật WS qua HTTP/2 (RFC 8441)
+        ├── http/            # api.rs (GET /api/v1/limits, POST /api/v1/rooms), ops.rs (/healthz, /metrics),
+        │                    # origin.rs (middleware Origin + CORS), error.rs (body lỗi) — API: 09-api-and-data-flow
         ├── room/
-        │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>
-        │   ├── actor.rs     # vòng lặp actor, xử lý RoomCmd
-        │   ├── state.rs     # peers, invites, file table (owner_peer, targets), subscriptions, bộ đếm
-        │   ├── policy.rs    # send_policy: ai được làm chủ file, targets hợp lệ, ai gửi được bản tin nào
-        │   └── fanout.rs    # hàng đợi theo người nhận, chính sách tụt lại
+        │   ├── mod.rs       # RoomCmd, RoomHandle, Joined / JoinError
+        │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>, tạo phòng (mã 4 số ngẫu nhiên, max_rooms)
+        │   ├── token.rs     # bí mật 256-bit (host_token), so sánh thời gian hằng
+        │   ├── actor.rs     # vòng lặp actor, join / leave, idle_ttl, bảng file, định tuyến điều khiển
+        │   ├── actor/fanout.rs # hàng đợi theo người nhận, chính sách tụt lại
+        │   ├── state.rs     # (dự kiến) peers, invites, subscriptions, bộ đếm
+        │   └── policy.rs    # (dự kiến) send_policy: ai được làm chủ file, targets hợp lệ, ai gửi được bản tin nào
         ├── quota/
         │   ├── ip.rs        # QuotaManager theo IP / IPv6 /64
         │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, ghi đĩa

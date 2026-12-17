@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use qqs_protocol::SendPolicy;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub use units::{Bitrate, ByteSize, Dur, IpNet, Rate};
 
@@ -74,7 +74,7 @@ pub struct Transport {
 }
 
 /// When clients may use WebTransport (ADR-0009).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WtMode {
     Off,

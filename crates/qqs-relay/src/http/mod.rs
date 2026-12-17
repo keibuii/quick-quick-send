@@ -1,0 +1,49 @@
+//! The HTTPS surface on the TCP listener: REST API, WebSocket upgrade and
+//! operational endpoints (docs/design/09-api-and-data-flow.md §1).
+
+mod api;
+mod error;
+mod ops;
+mod origin;
+#[cfg(test)]
+mod tests;
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
+use axum::routing::{get, post};
+
+pub use api::ApiState;
+pub use ops::OpsState;
+
+use crate::origin::OriginPolicy;
+use crate::ws::{self, WsState};
+
+/// REST bodies are tiny JSON objects; anything larger is not ours.
+const MAX_REST_BODY: usize = 4 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct HttpState {
+    pub api: ApiState,
+    pub ops: OpsState,
+    pub ws: WsState,
+    pub origins: OriginPolicy,
+}
+
+pub fn router(state: HttpState) -> Router {
+    let rest = Router::new()
+        .route("/api/v1/limits", get(api::limits))
+        .route("/api/v1/rooms", post(api::create_room))
+        .with_state(state.api)
+        .layer(DefaultBodyLimit::max(MAX_REST_BODY))
+        .layer(from_fn_with_state(state.origins.clone(), origin::cors));
+    let realtime = Router::new()
+        .route("/v1/ws", get(ws::upgrade))
+        .with_state(state.ws)
+        .layer(from_fn_with_state(state.origins, origin::require));
+    let ops = Router::new()
+        .route("/healthz", get(ops::healthz))
+        .route("/metrics", get(ops::metrics))
+        .with_state(state.ops);
+    rest.merge(realtime).merge(ops)
+}

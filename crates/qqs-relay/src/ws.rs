@@ -64,5 +64,5 @@ async fn handle(socket: WebSocket, state: WsState) {
 
     session::run(state.session, in_rx, out).await;
     reader.abort();
-    writer.abort();
+    session::flush(writer).await;
 }

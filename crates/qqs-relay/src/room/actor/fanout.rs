@@ -1,0 +1,262 @@
+//! Fan-out of `DATA_CHUNK` to subscribers and the lagging policy
+//! (docs/design/04-transfer-and-resume.md, backpressure).
+
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use qqs_protocol::{DataChunk, Frame, Role};
+
+use super::RoomActor;
+use crate::outbound::{Outbound, PushError};
+
+/// Fraction of wall time by which a subscriber's hold debt is forgiven: a
+/// subscriber may stall the owner for at most ~10% of the time on average.
+const HOLD_DECAY: f64 = 0.1;
+
+#[derive(Debug)]
+pub(super) struct Peer {
+    pub(super) role: Role,
+    pub(super) out: Outbound,
+    lagging: bool,
+    /// Time this peer has made the file owner wait, decaying over time.
+    hold_debt: Duration,
+    hold_updated: Instant,
+}
+
+impl Peer {
+    pub(super) fn new(role: Role, out: Outbound) -> Self {
+        Self {
+            role,
+            out,
+            lagging: false,
+            hold_debt: Duration::ZERO,
+            hold_updated: Instant::now(),
+        }
+    }
+
+    /// Current debt after decay.
+    fn debt(&mut self, now: Instant) -> Duration {
+        let forgiven = now.duration_since(self.hold_updated).mul_f64(HOLD_DECAY);
+        self.hold_debt = self.hold_debt.saturating_sub(forgiven);
+        self.hold_updated = now;
+        self.hold_debt
+    }
+}
+
+impl RoomActor {
+    pub(super) async fn on_data_chunk(&mut self, from: u32, frame: Frame) {
+        let Ok(chunk) = DataChunk::decode(&frame.payload) else {
+            return;
+        };
+        let Some(file) = self.files.get(&chunk.file_id) else {
+            return;
+        };
+        if file.owner != from || chunk.chunk_index >= file.total_chunks {
+            return;
+        }
+        // Rewrite destination → source once; every subscriber shares these bytes.
+        let wire = frame.with_peer_id(from).to_bytes();
+        let targets: Vec<u32> = match frame.peer_id {
+            0 => file.subscribers.clone(),
+            to if file.subscribers.contains(&to) => vec![to],
+            _ => return,
+        };
+        self.fan_out(targets, wire).await;
+    }
+
+    /// Fan-out policy (docs/design/04-transfer-and-resume.md, "Backpressure"):
+    /// 1. Queue to every subscriber with room; lagging ones are skipped until
+    ///    their queue is below half full.
+    /// 2. If nobody could take the chunk, everyone is slow: wait (plain
+    ///    backpressure on the owner), never mark anyone lagging.
+    /// 3. Otherwise wait for each full subscriber only while its hold debt is
+    ///    below `lag_timeout`; past that, mark it lagging and skip it.
+    async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) {
+        let len = wire.len();
+        let mut blocked = Vec::new();
+        let mut delivered = false;
+        for to in targets {
+            let Some(peer) = self.peers.get_mut(&to) else {
+                continue;
+            };
+            if peer.lagging {
+                if peer.out.queued_bytes() > peer.out.limit() / 2 {
+                    self.stats.add_skipped(len);
+                    continue;
+                }
+                peer.lagging = false;
+            }
+            match peer.out.try_push_data(wire.clone()) {
+                Ok(()) => {
+                    delivered = true;
+                    self.stats.add_out(len);
+                }
+                Err(PushError::Full) => blocked.push(to),
+                Err(PushError::Closed) => {}
+            }
+        }
+        let lag_timeout = self.config.lag_timeout;
+        for to in blocked {
+            let Some(peer) = self.peers.get_mut(&to) else {
+                continue;
+            };
+            let out = peer.out.clone();
+            if !delivered {
+                // Everyone is slow: wait as long as the peer is connected.
+                while !out.is_closed() {
+                    if out.wait_for_room(len, lag_timeout).await
+                        && out.try_push_data(wire.clone()).is_ok()
+                    {
+                        self.stats.add_out(len);
+                        break;
+                    }
+                }
+                continue;
+            }
+            let start = Instant::now();
+            let budget = lag_timeout.saturating_sub(peer.debt(start));
+            let pushed = !budget.is_zero()
+                && out.wait_for_room(len, budget).await
+                && out.try_push_data(wire.clone()).is_ok();
+            let Some(peer) = self.peers.get_mut(&to) else {
+                continue;
+            };
+            let now = Instant::now();
+            peer.debt(now);
+            peer.hold_debt += now.duration_since(start);
+            if pushed {
+                self.stats.add_out(len);
+            } else {
+                peer.lagging = true;
+                self.stats.add_skipped(len);
+                tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use bytes::BytesMut;
+    use qqs_protocol::{ControlMessage, FileAnnounce, FileId, KeyWrap, MsgType, TAG_LEN, WrapAlg};
+
+    use super::*;
+    use crate::outbound::{self, OutboundRx, Outgoing};
+    use crate::room::{RoomConfig, RoomInit};
+    use crate::stats::Stats;
+
+    const CHUNK: u32 = 1024;
+    const CHUNKS: u32 = 40;
+    const FILE: FileId = FileId([9; 16]);
+
+    /// Room with a host and `drain_ms.len()` members; member `i` takes one
+    /// frame every `drain_ms[i]` ms (0 = as fast as possible).
+    async fn room(drain_ms: &[u64]) -> (RoomActor, Arc<Stats>, Vec<tokio::task::JoinHandle<u32>>) {
+        let stats = Arc::new(Stats::default());
+        let config = RoomConfig {
+            lag_timeout: Duration::from_millis(200),
+        };
+        let mut actor = RoomActor::new("t".into(), config, stats.clone(), RoomInit::open());
+        let limit = 4 * (CHUNK as usize + 64);
+        let (host_out, _host_rx) = outbound::channel(limit);
+        std::mem::forget(_host_rx);
+        actor
+            .join(Role::Host, "h".into(), None, host_out)
+            .expect("host joins");
+        let mut drains = Vec::new();
+        let mut members = Vec::new();
+        for &ms in drain_ms {
+            let (out, rx) = outbound::channel(limit);
+            let joined = actor
+                .join(Role::Member, "m".into(), None, out)
+                .expect("member joins");
+            members.push(joined.peer_id);
+            drains.push(tokio::spawn(drain(rx, ms)));
+        }
+        let announce = ControlMessage::FileAnnounce(FileAnnounce {
+            file_id: FILE,
+            size: u64::from(CHUNK * CHUNKS),
+            chunk_size: CHUNK,
+            total_chunks: CHUNKS,
+            targets: members.clone(),
+        });
+        actor.on_frame(1, Frame::control(0, &announce)).await;
+        for m in members {
+            let mut buf = BytesMut::new();
+            KeyWrap {
+                file_id: FILE,
+                wrap_alg: WrapAlg::PairKey,
+                sealed: Bytes::from(vec![0; 60]),
+            }
+            .encode(&mut buf);
+            actor
+                .on_frame(1, Frame::new(MsgType::KeyWrap, m, buf.freeze()))
+                .await;
+        }
+        (actor, stats, drains)
+    }
+
+    /// Counts data frames until the queue closes.
+    async fn drain(mut rx: OutboundRx, ms: u64) -> u32 {
+        let mut n = 0;
+        while let Some(item) = rx.next().await {
+            if let Outgoing::Data(b) = item {
+                n += 1;
+                rx.written(b.len());
+                if ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                }
+            }
+        }
+        n
+    }
+
+    async fn send_file(actor: &mut RoomActor) -> Duration {
+        let t0 = Instant::now();
+        let sealed = Bytes::from(vec![0; CHUNK as usize + TAG_LEN]);
+        for i in 0..CHUNKS {
+            let chunk = DataChunk {
+                file_id: FILE,
+                chunk_index: i,
+                sealed: sealed.clone(),
+            };
+            actor.on_frame(1, Frame::data_chunk(0, &chunk)).await;
+        }
+        t0.elapsed()
+    }
+
+    fn skipped(stats: &Stats) -> u64 {
+        stats.totals().bytes_skipped
+    }
+
+    #[tokio::test]
+    async fn slow_subscriber_cannot_hold_back_a_fast_one() {
+        // 40 chunks at 50 ms each would hold the host for ~2 s.
+        let (mut actor, stats, drains) = room(&[0, 50]).await;
+        let elapsed = send_file(&mut actor).await;
+        assert!(
+            elapsed < Duration::from_millis(800),
+            "host held back for {elapsed:?}"
+        );
+        assert!(
+            skipped(&stats) > 0,
+            "slow subscriber was never marked lagging"
+        );
+        drop(actor);
+        let fast = drains.into_iter().next().unwrap().await.unwrap();
+        assert_eq!(fast, CHUNKS);
+    }
+
+    #[tokio::test]
+    async fn lone_slow_subscriber_gets_plain_backpressure() {
+        let (mut actor, stats, drains) = room(&[20]).await;
+        send_file(&mut actor).await;
+        assert_eq!(skipped(&stats), 0);
+        drop(actor);
+        let got = drains.into_iter().next().unwrap().await.unwrap();
+        assert_eq!(got, CHUNKS);
+    }
+}

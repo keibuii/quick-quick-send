@@ -8,14 +8,18 @@ publish.workspace = true
 anyhow = "1.0.105"
 axum = { version = "0.8.9", features = ["ws"] }
 axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+base64 = "0.22"
 bytes.workspace = true
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dashmap = "6.2.1"
 futures-util = "0.3.34"
+getrandom = "0.3"
 qqs-protocol = { version = "0.1.0", path = "../qqs-protocol" }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+subtle = "2"
 thiserror.workspace = true
+time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1.54.2", features = ["full"] }
 toml = "1.2.3"
 tracing = "0.1.45"
@@ -24,3 +28,8 @@ wtransport = "0.7.2"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["test-util"] }
+tokio-tungstenite = "0.30"
+tower = { version = "0.5", features = ["util"] }

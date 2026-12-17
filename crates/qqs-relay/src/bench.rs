@@ -1,0 +1,124 @@
+//! Benchmark entry point (no `--config`): flags only, a self-signed
+//! certificate, rooms opened by the host's `JOIN_ROOM` and no `Origin`
+//! checks, so `deploy/bench` and `qqs-loadtest` run without setup.
+//! Not for production use.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use axum::Router;
+use axum::routing::get;
+use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, FrameLimits};
+use wtransport::{Endpoint, ServerConfig};
+
+use crate::room::{Admission, Registry, RegistryConfig, RoomConfig};
+use crate::session::{self, SessionConfig};
+use crate::stats::Stats;
+use crate::tls::Tls;
+use crate::ws::{self, WsState};
+use crate::wt;
+
+/// Receivers per room announced by the benchmark relay.
+const MAX_RECEIVERS: u32 = 5;
+/// Rooms the benchmark relay keeps open at once.
+const MAX_ROOMS: usize = 1000;
+const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
+const WT_KEEP_ALIVE: Duration = Duration::from_secs(3);
+
+#[derive(Debug, clap::Args)]
+pub struct BenchArgs {
+    /// TCP address for WebSocket over TLS (`wss://<addr>/v1/ws`).
+    #[arg(long, env = "QQS_WS_ADDR", default_value = "0.0.0.0:8443")]
+    ws_addr: SocketAddr,
+    /// UDP port for WebTransport (`https://<host>:<port>/v1/wt`).
+    #[arg(long, env = "QQS_WT_PORT", default_value_t = 4433)]
+    wt_port: u16,
+    /// Plain-HTTP address for `GET /bench/stats` (internal only).
+    #[arg(long, env = "QQS_STATS_ADDR", default_value = "0.0.0.0:9100")]
+    stats_addr: SocketAddr,
+    /// `limits.chunk_size` (bytes).
+    #[arg(long, env = "QQS_CHUNK_SIZE", default_value_t = 1024 * 1024)]
+    chunk_size: u32,
+    /// `limits.per_receiver_queue` (bytes).
+    #[arg(long, env = "QQS_PER_RECEIVER_QUEUE", default_value_t = 4 * 1024 * 1024)]
+    per_receiver_queue: usize,
+    /// How long a full live subscriber may pause the file owner (ms).
+    #[arg(long, env = "QQS_LAG_TIMEOUT_MS", default_value_t = 2000)]
+    lag_timeout_ms: u64,
+    /// Subject alternative names for the self-signed certificate.
+    #[arg(
+        long,
+        env = "QQS_CERT_SANS",
+        value_delimiter = ',',
+        default_value = "localhost,relay"
+    )]
+    pub cert_sans: Vec<String>,
+}
+
+pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
+    let stats = Arc::new(Stats::default());
+    let frame_limits = FrameLimits::new(args.chunk_size, DEFAULT_CONTROL_FRAME_MAX);
+    let session = SessionConfig {
+        registry: registry(&args, stats.clone()),
+        stats: stats.clone(),
+        per_receiver_queue: args.per_receiver_queue,
+        limits: session::bench_limits(args.chunk_size, MAX_RECEIVERS),
+    };
+    let tls = Tls::self_signed(&args.cert_sans).await?;
+    let wt_endpoint = Endpoint::server(
+        ServerConfig::builder()
+            .with_bind_default(args.wt_port)
+            .with_identity(tls.identity)
+            .keep_alive_interval(Some(WT_KEEP_ALIVE))
+            .build(),
+    )?;
+
+    let ws_app = Router::new()
+        .route("/v1/ws", get(ws::upgrade))
+        .with_state(WsState {
+            session: session.clone(),
+            frame_limits,
+        });
+    let stats_app = stats_router(stats);
+
+    tracing::info!(ws = %args.ws_addr, wt_port = args.wt_port, stats = %args.stats_addr, "benchmark relay listening");
+    let ws_server =
+        axum_server::bind_rustls(args.ws_addr, tls.rustls).serve(ws_app.into_make_service());
+    let stats_server = axum::serve(
+        tokio::net::TcpListener::bind(args.stats_addr).await?,
+        stats_app,
+    );
+    tokio::select! {
+        r = ws_server => r.context("websocket server")?,
+        r = stats_server => r.context("stats server")?,
+        () = wt::serve(wt_endpoint, session, frame_limits, None) => {}
+        _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
+    }
+    Ok(())
+}
+
+/// Rooms open on the host's `JOIN_ROOM`, so the load generator needs no REST call.
+fn registry(args: &BenchArgs, stats: Arc<Stats>) -> Registry {
+    let config = RegistryConfig {
+        room: RoomConfig {
+            lag_timeout: Duration::from_millis(args.lag_timeout_ms),
+        },
+        max_rooms: MAX_ROOMS,
+        idle_ttl: IDLE_TTL,
+        admission: Admission::OpenOnHostJoin,
+    };
+    Registry::new(config, stats)
+}
+
+/// `GET /bench/stats`: counters plus process CPU and memory, as JSON.
+fn stats_router(stats: Arc<Stats>) -> Router {
+    Router::new().route(
+        "/bench/stats",
+        get(move || {
+            let stats = stats.clone();
+            async move { axum::Json(stats.snapshot()) }
+        }),
+    )
+}

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebSocket by default with WebTransport when allowed (`transport.wt_mode`, ADR-0009). Phase 0 (spec, spikes, benchmark) is **done**; next is Phase 1 (core relay over WebSocket). Current state: the Cargo workspace has `crates/qqs-protocol` (codec + `protocol/test-vectors/frames.json`), a **benchmark-only** `crates/qqs-relay` (real data path: transports, room actor, fan-out, lagging; no pairing/quota/policy yet) and `crates/qqs-loadtest` (benchmark: `deploy/bench/run.sh`) and `crates/qqs-crypto-wasm` (SPAKE2 + key schedule, `protocol/test-vectors/crypto/`); `web/` (no `package.json` yet) is still a `.gitkeep` placeholder. See `docs/plan/roadmap.md` before starting work. The repo is local-only for now (no remote): work on a branch and squash-merge into `main` locally.
+QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebSocket by default with WebTransport when allowed (`transport.wt_mode`, ADR-0009). Phase 0 (spec, spikes, benchmark) is **done**; Phase 1 (core relay over WebSocket) is in progress. Current state: the Cargo workspace has `crates/qqs-protocol` (codec + `protocol/test-vectors/frames.json`), `crates/qqs-relay` (with `--config`: `relay.toml`, TLS, `Origin` checks, REST `limits`/`rooms`, `host_token`, `/healthz`, `/metrics`, plus the data path: transports, room actor, fan-out, lagging; no pairing approval/quota/budget/policy yet; without `--config` it runs as the benchmark build) and `crates/qqs-loadtest` (benchmark: `deploy/bench/run.sh`) and `crates/qqs-crypto-wasm` (SPAKE2 + key schedule, `protocol/test-vectors/crypto/`); `web/` (no `package.json` yet) is still a `.gitkeep` placeholder. See `docs/plan/roadmap.md` before starting work. The repo is local-only for now (no remote): work on a branch and squash-merge into `main` locally.
 
 The docs in `docs/` are the source of truth (written in Vietnamese). `docs/plan/master-plan.md` is the original consolidated plan and is historical only; topic docs win on conflict.
 
@@ -22,7 +22,7 @@ python3 scripts/check-doc-links.py             # check relative links/anchors in
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo deny check && cargo audit
-cargo run -p qqs-relay -- --config config/relay.example.toml   # limits from relay.toml; listeners/TLS still bench flags (--help)
+cargo run -p qqs-relay -- --config config/relay.example.toml --dev-self-signed   # relay from relay.toml; without --config: benchmark build (--help)
 deploy/bench/run.sh                            # Docker benchmark matrix (relay pinned to 1 CPU)
 
 # Web (web/, pnpm)

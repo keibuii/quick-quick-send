@@ -6,21 +6,30 @@
 use bytes::BytesMut;
 use qqs_protocol::{Frame, FrameDecoder, FrameLimits};
 use tokio::sync::mpsc;
-use wtransport::endpoint::IncomingSession;
 use wtransport::endpoint::endpoint_side::Server;
-use wtransport::{Endpoint, RecvStream};
+use wtransport::endpoint::{IncomingSession, SessionRequest};
+use wtransport::{Connection, Endpoint, RecvStream, SendStream};
 
-use crate::outbound::Outgoing;
+use crate::origin::OriginPolicy;
+use crate::outbound::{OutboundRx, Outgoing};
 use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
 
 const READ_BUF: usize = 256 * 1024;
 
-pub async fn serve(endpoint: Endpoint<Server>, cfg: SessionConfig, limits: FrameLimits) {
+/// Accepts sessions forever. With `origins`, sessions from other origins are
+/// refused with 403.
+pub async fn serve(
+    endpoint: Endpoint<Server>,
+    cfg: SessionConfig,
+    limits: FrameLimits,
+    origins: Option<OriginPolicy>,
+) {
     loop {
         let incoming = endpoint.accept().await;
         let cfg = cfg.clone();
+        let origins = origins.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle(incoming, cfg, limits).await {
+            if let Err(e) = handle(incoming, cfg, limits, origins).await {
                 tracing::debug!("wt session ended: {e:#}");
             }
         });
@@ -31,63 +40,76 @@ async fn handle(
     incoming: IncomingSession,
     cfg: SessionConfig,
     limits: FrameLimits,
+    origins: Option<OriginPolicy>,
 ) -> anyhow::Result<()> {
-    let request = incoming.await?;
-    if request.path() != "/v1/wt" {
-        request.not_found().await;
+    let Some(request) = admit(incoming.await?, origins.as_ref()).await else {
         return Ok(());
-    }
+    };
     let conn = request.accept().await?;
-    let (mut ctl_send, ctl_recv) = conn.accept_bi().await?;
-    let (out, mut out_rx) = session::outbound(&cfg);
+    let (ctl_send, ctl_recv) = conn.accept_bi().await?;
+    let (out, out_rx) = session::outbound(&cfg);
     let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);
 
     let control_reader = tokio::spawn(read_frames(ctl_recv, in_tx.clone(), limits));
-    let uni_acceptor = {
-        let conn = conn.clone();
-        let in_tx = in_tx.clone();
-        tokio::spawn(async move {
-            while let Ok(uni) = conn.accept_uni().await {
-                tokio::spawn(read_frames(uni, in_tx.clone(), limits));
-            }
-        })
-    };
-    drop(in_tx);
-
-    let writer = {
-        let conn = conn.clone();
-        tokio::spawn(async move {
-            let mut data_stream = None;
-            while let Some(item) = out_rx.next().await {
-                let ok = match item {
-                    Outgoing::Control(b) => ctl_send.write_all(&b).await.is_ok(),
-                    Outgoing::Data(b) => {
-                        if data_stream.is_none() {
-                            match conn.open_uni().await {
-                                Ok(opening) => data_stream = opening.await.ok(),
-                                Err(_) => break,
-                            }
-                        }
-                        let Some(stream) = data_stream.as_mut() else {
-                            break;
-                        };
-                        let ok = stream.write_all(&b).await.is_ok();
-                        out_rx.written(b.len());
-                        ok
-                    }
-                };
-                if !ok {
-                    break;
-                }
-            }
-        })
-    };
+    let uni_acceptor = tokio::spawn(accept_data_streams(conn.clone(), in_tx, limits));
+    let writer = tokio::spawn(write_frames(conn, ctl_send, out_rx));
 
     session::run(cfg, in_rx, out).await;
     control_reader.abort();
     uni_acceptor.abort();
-    writer.abort();
+    session::flush(writer).await;
     Ok(())
+}
+
+/// Refuses wrong paths (404) and, with `origins`, foreign origins (403).
+async fn admit(request: SessionRequest, origins: Option<&OriginPolicy>) -> Option<SessionRequest> {
+    if request.path() != "/v1/wt" {
+        request.not_found().await;
+        return None;
+    }
+    if let Some(policy) = origins
+        && !request.origin().is_some_and(|o| policy.allows(o))
+    {
+        request.forbidden().await;
+        return None;
+    }
+    Some(request)
+}
+
+/// Reads frames from every unidirectional stream the client opens.
+async fn accept_data_streams(conn: Connection, tx: mpsc::Sender<Frame>, limits: FrameLimits) {
+    while let Ok(uni) = conn.accept_uni().await {
+        tokio::spawn(read_frames(uni, tx.clone(), limits));
+    }
+}
+
+/// Control frames go on the control stream; data on one uni stream that is
+/// opened on first use and never finished mid-session.
+async fn write_frames(conn: Connection, mut ctl_send: SendStream, mut out_rx: OutboundRx) {
+    let mut data_stream: Option<SendStream> = None;
+    while let Some(item) = out_rx.next().await {
+        let ok = match item {
+            Outgoing::Control(b) => ctl_send.write_all(&b).await.is_ok(),
+            Outgoing::Data(b) => {
+                if data_stream.is_none() {
+                    data_stream = open_data_stream(&conn).await;
+                }
+                let Some(stream) = data_stream.as_mut() else {
+                    break;
+                };
+                let ok = stream.write_all(&b).await.is_ok();
+                out_rx.written(b.len());
+                ok
+            }
+        };
+        if !ok {
+            break;
+        }
+    }
+}
+
+async fn open_data_stream(conn: &Connection) -> Option<SendStream> {
+    conn.open_uni().await.ok()?.await.ok()
 }
 
 async fn read_frames(mut stream: RecvStream, tx: mpsc::Sender<Frame>, limits: FrameLimits) {
