@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QQS spike — WebTransport</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 16px; }
+  input, button { font: inherit; padding: 8px 12px; }
+  button { width: 100%; margin: 8px 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  td, th { border: 1px solid #ccc; padding: 6px; text-align: left; vertical-align: top; }
+  .ok { color: #0a7a2f; } .fail { color: #b00020; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #f4f4f4; padding: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Thử WebTransport</h1>
+<p>Đặt tên thiết bị rồi bấm <b>Chạy thử</b>. Mất khoảng 10–30 giây; kết quả tự gửi về máy chạy server.</p>
+<label>Thiết bị: <input id="label" style="width:100%"></label>
+<button id="run">Chạy thử</button>
+<table>
+  <tr><th></th><th>WebTransport</th><th>WebSocket</th></tr>
+  <tr><td>Kết nối</td><td id="wt-connect">—</td><td id="ws-connect">—</td></tr>
+  <tr><td>RTT (PING)</td><td id="wt-rtt">—</td><td id="ws-rtt">—</td></tr>
+  <tr><td>Tải lên</td><td id="wt-up">—</td><td id="ws-up">—</td></tr>
+  <tr><td>Tải xuống</td><td id="wt-down">—</td><td id="ws-down">—</td></tr>
+</table>
+<pre id="log"></pre>
+<script>
+"use strict";
+const CERT_HASH = new Uint8Array([__CERT_HASH__]);
+const WT_PORT = __WT_PORT__;
+const CHUNK_SIZE = __CHUNK_SIZE__;
+const TEST_CHUNKS = 32;               // 32 MiB each way
+const T = { PING: 0x0E, PONG: 0x0F, FILE_ANNOUNCE: 0x20, FILE_ACCEPT: 0x22, DATA_CHUNK: 0x25,
+            RESUME_REQUEST: 0x27, FILE_VERIFIED: 0x29, FILE_ANNOUNCE_ACK: 0x2A, ERROR: 0x3F };
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $("log").textContent += s + "\n"; };
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+$("label").value = guessDevice();
+function guessDevice() {
+  const ua = navigator.userAgent;
+  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : "?";
+  const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "?";
+  return `${os} ${br}`;
+}
+
+// ---- qqs frame codec (minimal; real one goes to web/src/core/protocol) ----
+function frame(type, peerId, payload) {
+  const b = new Uint8Array(12 + payload.length), v = new DataView(b.buffer);
+  b[0] = 1; b[1] = type; b[2] = type === T.DATA_CHUNK ? 1 : 0; b[3] = 0;
+  v.setUint32(4, payload.length); v.setUint32(8, peerId);
+  b.set(payload, 12);
+  return b;
+}
+const jsonFrame = (type, obj) => frame(type, 0, enc.encode(JSON.stringify(obj)));
+
+/** Stream reassembly: each byte is copied once. */
+class FrameReader {
+  constructor() { this.parts = []; this.len = 0; this.header = null; }
+  push(u8) { this.parts.push(u8); this.len += u8.length; }
+  take(n) {
+    const out = new Uint8Array(n); let off = 0;
+    while (off < n) {
+      const p = this.parts[0], k = Math.min(p.length, n - off);
+      out.set(p.subarray(0, k), off); off += k;
+      if (k === p.length) this.parts.shift(); else this.parts[0] = p.subarray(k);
+    }
+    this.len -= n; return out;
+  }
+  *frames() {
+    for (;;) {
+      if (!this.header) {
+        if (this.len < 12) return;
+        const h = this.take(12), v = new DataView(h.buffer);
+        if (h[0] !== 1) throw new Error("bad version " + h[0]);
+        this.header = { type: h[1], length: v.getUint32(4), peerId: v.getUint32(8) };
+      }
+      if (this.len < this.header.length) return;
+      const f = { ...this.header, payload: this.take(this.header.length) };
+      this.header = null; yield f;
+    }
+  }
+}
+
+function randomFileId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function hexToBytes(h) { return Uint8Array.from(h.match(/../g), x => parseInt(x, 16)); }
+function dataChunk(fileIdBytes, index, sealed) {
+  const p = new Uint8Array(20 + sealed.length);
+  p.set(fileIdBytes, 0); new DataView(p.buffer).setUint32(16, index); p.set(sealed, 20);
+  return frame(T.DATA_CHUNK, 0, p);
+}
+const SEALED = new Uint8Array(CHUNK_SIZE + 16).map((_, i) => i % 251);
+const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+const mbps = (bytes, ms) => +(bytes * 8 / ms / 1000).toFixed(1);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const withTimeout = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what + " timeout"); })]);
+
+/** Routes decoded control frames to waiters. */
+class Control {
+  constructor(send) { this.send = send; this.waiters = []; this.onData = null; }
+  dispatch(f) {
+    if (f.type === T.DATA_CHUNK) { this.onData?.(f); return; }
+    const msg = JSON.parse(dec.decode(f.payload));
+    const i = this.waiters.findIndex(w => w.type === f.type && w.pred(msg));
+    if (i >= 0) this.waiters.splice(i, 1)[0].resolve(msg);
+    else if (f.type === T.ERROR) log("ERROR " + JSON.stringify(msg));
+  }
+  wait(type, pred = () => true) { return new Promise(resolve => this.waiters.push({ type, pred, resolve })); }
+}
+
+async function runSuite(name, ctl, sendChunk, finishUpload) {
+  const r = {};
+  // RTT
+  const rtts = [];
+  for (let i = 0; i < 10; i++) {
+    const ts = Date.now() * 1000 + i, t0 = performance.now();
+    const pong = ctl.wait(T.PONG, m => m.ts === ts);
+    await ctl.send(jsonFrame(T.PING, { ts }));
+    await withTimeout(pong, 5000, "pong");
+    rtts.push(performance.now() - t0);
+  }
+  r.rtt_ms = +median(rtts).toFixed(1);
+  $(name + "-rtt").textContent = r.rtt_ms + " ms";
+
+  // Upload
+  const total = TEST_CHUNKS * CHUNK_SIZE, fileId = randomFileId(), fid = hexToBytes(fileId);
+  const ack = ctl.wait(T.FILE_ANNOUNCE_ACK, m => m.file_id === fileId);
+  await ctl.send(jsonFrame(T.FILE_ANNOUNCE, { file_id: fileId, size: total, chunk_size: CHUNK_SIZE, total_chunks: TEST_CHUNKS, targets: [1] }));
+  await withTimeout(ack, 5000, "announce ack");
+  const verified = ctl.wait(T.FILE_VERIFIED, m => m.file_id === fileId);
+  let t0 = performance.now();
+  for (let i = 0; i < TEST_CHUNKS; i++) await sendChunk(dataChunk(fid, i, SEALED));
+  await finishUpload();
+  await withTimeout(verified, 120000, "upload");
+  r.up_mbps = mbps(total, performance.now() - t0);
+  $(name + "-up").textContent = r.up_mbps + " Mbit/s";
+
+  // Download
+  const dlId = randomFileId();
+  let got = 0, bytes = 0;
+  const done = new Promise(resolve => {
+    ctl.onData = (f) => { got++; bytes += f.payload.length; if (got === TEST_CHUNKS) resolve(); };
+  });
+  t0 = performance.now();
+  await ctl.send(jsonFrame(T.RESUME_REQUEST, { file_id: dlId, missing: [[0, TEST_CHUNKS]] }));
+  await withTimeout(done, 120000, "download");
+  r.down_mbps = mbps(bytes, performance.now() - t0);
+  $(name + "-down").textContent = r.down_mbps + " Mbit/s";
+  return r;
+}
+
+async function testWebTransport() {
+  if (typeof WebTransport === "undefined") throw new Error("WebTransport API not available");
+  const url = `https://${location.hostname}:${WT_PORT}/v1/wt`;
+  const t0 = performance.now();
+  const wt = new WebTransport(url, { serverCertificateHashes: [{ algorithm: "sha-256", value: CERT_HASH }] });
+  await withTimeout(wt.ready, 10000, "connect");
+  const connectMs = +(performance.now() - t0).toFixed(0);
+  $("wt-connect").textContent = `OK (${connectMs} ms)`; $("wt-connect").className = "ok";
+  try {
+    const bidi = await wt.createBidirectionalStream();
+    const w = bidi.writable.getWriter();
+    const ctl = new Control(async (b) => { await w.ready; await w.write(b); });
+    const pump = async (readable) => {
+      const reader = readable.getReader(), fr = new FrameReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        fr.push(value);
+        for (const f of fr.frames()) ctl.dispatch(f);
+      }
+    };
+    pump(bidi.readable).catch(e => log("wt control: " + e));
+    (async () => {
+      const uniReader = wt.incomingUnidirectionalStreams.getReader();
+      for (;;) {
+        const { value, done } = await uniReader.read();
+        if (done) return;
+        pump(value).catch(e => log("wt uni: " + e));
+      }
+    })().catch(e => log("wt incoming: " + e));
+    let uw = null;
+    const r = await runSuite("wt", ctl,
+      async (b) => {
+        if (!uw) uw = (await wt.createUnidirectionalStream()).getWriter();
+        await uw.ready; await uw.write(b);
+      },
+      async () => { await uw.close(); });
+    return { connect_ms: connectMs, ...r };
+  } finally { wt.close(); }
+}
+
+async function testWebSocket() {
+  const t0 = performance.now();
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${scheme}://${location.host}/ws`, "qqs.v1");
+  ws.binaryType = "arraybuffer";
+  await withTimeout(new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ws error")); }), 10000, "connect");
+  const connectMs = +(performance.now() - t0).toFixed(0);
+  $("ws-connect").textContent = `OK (${connectMs} ms)`; $("ws-connect").className = "ok";
+  try {
+    const ctl = new Control(async (b) => ws.send(b));
+    ws.onmessage = (e) => { const fr = new FrameReader(); fr.push(new Uint8Array(e.data)); for (const f of fr.frames()) ctl.dispatch(f); };
+    const r = await runSuite("ws", ctl,
+      async (b) => { while (ws.bufferedAmount > 4 * 1024 * 1024) await sleep(10); ws.send(b); },
+      async () => {});
+    return { connect_ms: connectMs, ...r };
+  } finally { ws.close(); }
+}
+
+$("run").onclick = async () => {
+  $("run").disabled = true; $("log").textContent = "";
+  const result = {
+    label: $("label").value, ua: navigator.userAgent, time: new Date().toISOString(),
+    secure_context: isSecureContext, has_webtransport: typeof WebTransport !== "undefined",
+    page_scheme: location.protocol,
+  };
+  for (const [name, fn] of [["wt", testWebTransport], ["ws", testWebSocket]]) {
+    try { result[name] = await fn(); }
+    catch (e) {
+      result[name] = { error: String(e?.message || e) };
+      const cell = $(name + "-connect");
+      if (cell.textContent === "—") { cell.textContent = "Lỗi: " + result[name].error; cell.className = "fail"; }
+      log(`${name}: ${result[name].error}`);
+    }
+  }
+  log(JSON.stringify(result, null, 2));
+  try { await fetch("/report", { method: "POST", body: JSON.stringify(result) }); log("Đã gửi kết quả về server."); }
+  catch (e) { log("Không gửi được kết quả: " + e); }
+  $("run").disabled = false;
+};
+</script>
+</body>
+</html>

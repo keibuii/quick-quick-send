@@ -1,0 +1,23 @@
+[package]
+name = "wt-echo"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone spike: not part of the main workspace.
+[workspace]
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", features = ["ws"] }
+axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+base64 = "0.23.1"
+bytes = "1.12.2"
+futures-util = "0.3.34"
+qqs-protocol = { version = "0.1.0", path = "../../crates/qqs-protocol" }
+rcgen = "0.14.12"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["full"] }
+wtransport = "0.7.2"
