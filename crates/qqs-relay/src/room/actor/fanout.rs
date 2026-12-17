@@ -63,7 +63,7 @@ impl RoomActor {
         self.fan_out(targets, wire).await;
     }
 
-    /// Fan-out policy (docs/design/04-transfer-and-resume.md, "Backpressure"):
+    /// Fan-out policy (docs/design/04-transfer-and-resume.md, backpressure):
     /// 1. Queue to every subscriber with room; lagging ones are skipped until
     ///    their queue is below half full.
     /// 2. If nobody could take the chunk, everyone is slow: wait (plain
@@ -71,10 +71,22 @@ impl RoomActor {
     /// 3. Otherwise wait for each full subscriber only while its hold debt is
     ///    below `lag_timeout`; past that, mark it lagging and skip it.
     async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) {
+        let (delivered, blocked) = self.queue_where_room(&targets, &wire);
+        for to in blocked {
+            if delivered {
+                self.wait_or_mark_lagging(to, &wire).await;
+            } else {
+                self.wait_until_taken(to, &wire).await;
+            }
+        }
+    }
+
+    /// Step 1. Returns whether anyone took the chunk, and who was full.
+    fn queue_where_room(&mut self, targets: &[u32], wire: &Bytes) -> (bool, Vec<u32>) {
         let len = wire.len();
-        let mut blocked = Vec::new();
         let mut delivered = false;
-        for to in targets {
+        let mut blocked = Vec::new();
+        for &to in targets {
             let Some(peer) = self.peers.get_mut(&to) else {
                 continue;
             };
@@ -94,42 +106,50 @@ impl RoomActor {
                 Err(PushError::Closed) => {}
             }
         }
-        let lag_timeout = self.config.lag_timeout;
-        for to in blocked {
-            let Some(peer) = self.peers.get_mut(&to) else {
-                continue;
-            };
-            let out = peer.out.clone();
-            if !delivered {
-                // Everyone is slow: wait as long as the peer is connected.
-                while !out.is_closed() {
-                    if out.wait_for_room(len, lag_timeout).await
-                        && out.try_push_data(wire.clone()).is_ok()
-                    {
-                        self.stats.add_out(len);
-                        break;
-                    }
-                }
-                continue;
+        (delivered, blocked)
+    }
+
+    /// Step 2. Everyone is slow: wait as long as the peer stays connected.
+    async fn wait_until_taken(&self, to: u32, wire: &Bytes) {
+        let Some(out) = self.peers.get(&to).map(|p| p.out.clone()) else {
+            return;
+        };
+        while !out.is_closed() {
+            if out.wait_for_room(wire.len(), self.config.lag_timeout).await
+                && out.try_push_data(wire.clone()).is_ok()
+            {
+                self.stats.add_out(wire.len());
+                return;
             }
-            let start = Instant::now();
-            let budget = lag_timeout.saturating_sub(peer.flow.debt(start));
-            let pushed = !budget.is_zero()
-                && out.wait_for_room(len, budget).await
-                && out.try_push_data(wire.clone()).is_ok();
-            let Some(peer) = self.peers.get_mut(&to) else {
-                continue;
-            };
-            let now = Instant::now();
-            peer.flow.debt(now);
-            peer.flow.hold_debt += now.duration_since(start);
-            if pushed {
-                self.stats.add_out(len);
-            } else {
-                peer.flow.lagging = true;
-                self.stats.add_skipped(len);
-                tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
-            }
+        }
+    }
+
+    /// Step 3. Others keep up: wait only within this peer's hold budget.
+    async fn wait_or_mark_lagging(&mut self, to: u32, wire: &Bytes) {
+        let start = Instant::now();
+        let Some(peer) = self.peers.get_mut(&to) else {
+            return;
+        };
+        let out = peer.out.clone();
+        let budget = self
+            .config
+            .lag_timeout
+            .saturating_sub(peer.flow.debt(start));
+        let pushed = !budget.is_zero()
+            && out.wait_for_room(wire.len(), budget).await
+            && out.try_push_data(wire.clone()).is_ok();
+        let Some(peer) = self.peers.get_mut(&to) else {
+            return;
+        };
+        let now = Instant::now();
+        peer.flow.debt(now);
+        peer.flow.hold_debt += now.duration_since(start);
+        if pushed {
+            self.stats.add_out(wire.len());
+        } else {
+            peer.flow.lagging = true;
+            self.stats.add_skipped(wire.len());
+            tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
         }
     }
 }
