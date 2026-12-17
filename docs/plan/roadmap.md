@@ -25,7 +25,8 @@
 - [ ] CI: fmt, clippy, test, `cargo deny`, kiểm tra link docs. *(Đã viết `.github/workflows/ci.yml`, các bước chạy xanh ở local; chưa chạy trên GitHub vì repo chưa có remote.)*
 
 **0.3 Spike WebTransport**
-- [ ] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); bảng hỗ trợ Chrome / Firefox / Safari trên Mac, iPhone, Android.
+- [x] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); chạy được trên Chrome macOS ([kết quả](spikes/2026-12-17-webtransport.md)).
+- [ ] *(Hoãn sang Giai đoạn 3)* Bảng hỗ trợ trên iPhone, Android, Safari, Firefox — Wi-Fi chặn điện thoại tới Mac; thử lại trên VPS với cert thật.
 
 **0.4 Spike PAKE & ảnh**
 - [ ] `spake2` → WASM chạy trên iOS Safari, Android Chrome; 2 bên ra cùng khóa và cùng SAS.
