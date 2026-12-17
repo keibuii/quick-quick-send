@@ -33,6 +33,9 @@ max_room_lifetime     = "3h"
 idle_ttl              = "15m"       # chưa có người nhận
 disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume
 max_pake_failures     = 3           # sau đó khóa phòng không nhận người mới
+max_concurrent_senders = 2          # số chủ file truyền đồng thời trong 1 phòng (host + thành viên gửi ngược)
+max_invites           = 10          # số lời mời riêng chưa dùng tối đa
+default_send_policy   = "host_and_members"   # host_only | host_and_members  ("mesh": tương lai)
 
 [capacity]
 max_connections           = 2000

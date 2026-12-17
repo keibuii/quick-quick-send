@@ -1,12 +1,12 @@
 # Lộ trình triển khai (Roadmap)
 
-> Trạng thái: **Draft v0.1** · Ước tính tổng: **7–11 tuần** (1 người, part-time sẽ lâu hơn) · Cập nhật mỗi khi kết thúc một giai đoạn.
+> Trạng thái: **Draft v0.1** · Ước tính tổng: **8–12 tuần** (1 người, part-time sẽ lâu hơn) · Cập nhật mỗi khi kết thúc một giai đoạn.
 
 | Giai đoạn | Nội dung | Thời lượng | Mốc phát hành |
 | :--- | :--- | :--- | :--- |
 | 0 | Đặc tả & spike & benchmark | 3–5 ngày | — |
-| 1 | Core relay (WebSocket) | 2–3 tuần | `relay-v0.1.0` |
-| 2 | PWA + ghép đôi + E2EE + truyền file | 2–3 tuần | `web-v0.1.0` (alpha nội bộ) |
+| 1 | Core relay (WebSocket) | 2,5–3,5 tuần | `relay-v0.1.0` |
+| 2 | PWA + ghép đôi + E2EE + truyền file | 2,5–3,5 tuần | `web-v0.1.0` (alpha nội bộ) |
 | 3 | WebTransport + bù chunk / resume + deploy Oracle | 1–2 tuần | `v0.2.0` (beta) |
 | 4 | Hardening & UX mobile | 1–2 tuần | `v1.0.0` (MVP) |
 
@@ -24,13 +24,14 @@
 
 **Tiêu chí hoàn thành:** tài liệu thiết kế ở trạng thái *Accepted*; có số liệu benchmark và đã cập nhật `config/relay.example.toml`; quyết định transport ưu tiên được ghi vào ADR.
 
-## Giai đoạn 1 — Core Relay (WebSocket) (2–3 tuần)
+## Giai đoạn 1 — Core Relay (WebSocket) (2,5–3,5 tuần)
 
 **Việc**
 - [ ] Cargo workspace, CI (fmt, clippy, test, audit, deny).
 - [ ] `qqs-protocol`: header 12 byte, `MsgType`, codec, validate, chạy test vectors.
 - [ ] `qqs-relay`: config (`relay.toml`), axum WS + `POST /rooms`, `/healthz`, `/metrics`.
 - [ ] Room registry + room actor: peers, duyệt / kick / khóa, `session_token`, TTL, grace.
+- [ ] Lời mời (`INVITE_UPDATE`, `shared_code`), `send_policy` (`policy.rs`), bảng file (`owner_peer`, `targets`), `max_concurrent_senders`.
 - [ ] Subscriptions + fan-out, hàng đợi theo người nhận, chính sách tụt lại.
 - [ ] `QuotaManager`, `BudgetManager` (ghi đĩa), token bucket, rate limit.
 - [ ] `qqs-loadtest`: client giả lập (host + N receiver, receiver chậm).
@@ -38,7 +39,7 @@
 
 **Tiêu chí hoàn thành:** 1 host + 5 receiver giả lập truyền file 1 GB qua WS, hash khớp; receiver chậm không làm chậm người khác; vượt giới hạn trả đúng mã lỗi; RAM nằm trong `global_buffer`.
 
-## Giai đoạn 2 — PWA + Ghép đôi + E2EE + Truyền file (2–3 tuần)
+## Giai đoạn 2 — PWA + Ghép đôi + E2EE + Truyền file (2,5–3,5 tuần)
 
 **Việc**
 - [ ] Khung `web/`: Vite + React + TS strict, ESLint / Prettier, Vitest, `vite-plugin-pwa`.
@@ -47,8 +48,8 @@
 - [ ] `core/transfer` + `transfer.worker`: chunker, SenderEngine, ReceiverEngine, bitmap, SHA-256 streaming.
 - [ ] `core/storage`: OPFS sync access handle, IndexedDB.
 - [ ] `core/transport`: WebSocketConn (interface sẵn cho WT).
-- [ ] UI host: chọn file, mã + QR, danh sách thiết bị (duyệt / kick / khóa), tiến độ.
-- [ ] UI người nhận: nhập mã / quét QR, chờ duyệt, chọn file, lưu file.
+- [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
+- [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 
 **Tiêu chí hoàn thành:** truyền thật giữa 2–5 trình duyệt (desktop + Android + iOS) qua WS, E2EE bật, hash khớp, EXIF giữ nguyên.
 

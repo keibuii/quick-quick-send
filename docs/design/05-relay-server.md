@@ -20,7 +20,8 @@ crates/
         ├── room/
         │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>
         │   ├── actor.rs     # vòng lặp actor, xử lý RoomCmd
-        │   ├── state.rs     # peers, subscriptions, file table, bộ đếm
+        │   ├── state.rs     # peers, invites, file table (owner_peer, targets), subscriptions, bộ đếm
+        │   ├── policy.rs    # send_policy: ai được làm chủ file, targets hợp lệ, ai gửi được bản tin nào
         │   └── fanout.rs    # hàng đợi theo người nhận, chính sách tụt lại
         ├── quota/
         │   ├── ip.rs        # QuotaManager theo IP / IPv6 /64
@@ -31,10 +32,11 @@ crates/
 
 ## 2. Mô hình task
 
-```text
-[conn task / kết nối] ──RoomCmd──► [room actor] ──Outbound──► [writer task / kết nối]
-        ▲ đọc frame, validate                │ quyết định định tuyến, đếm byte
-        └────────────────────────────────────┘
+```mermaid
+flowchart LR
+    C["Conn task (mỗi kết nối)<br/>đọc frame, validate header"] -->|"RoomCmd"| A["Room actor<br/>định tuyến, đếm byte"]
+    A -->|"Outbound"| W["Writer task (mỗi kết nối)<br/>token bucket, ghi ra transport"]
+    A -.->|"reply (vd Join)"| C
 ```
 
 * **Conn task:** đọc frame từ transport, kiểm tra header & giới hạn, gửi `RoomCmd` vào actor. Một kết nối = 1 reader task + 1 writer task.
@@ -51,41 +53,49 @@ enum RoomCmd {
 }
 ```
 
-## 3. Fan-out & hàng đợi
+## 3. Chính sách gửi & bảng file
+
+* `RoomState.files: HashMap<FileId, FileEntry { owner_peer, targets, size, total_chunks, subscribers, bytes_in, bytes_out }>`.
+* Mọi kiểm tra quyền đi qua một hàm thuần `policy::check(send_policy, &RoomState, from, &msg) -> Result<Route, RelayError>` — test được không cần mạng; thêm `mesh` sau này chỉ sửa module này.
+* Bản tin phản hồi file (`FILE_ACCEPT`, `CHUNK_ACK`, `RESUME_REQUEST`, `FILE_VERIFIED`, ...) được định tuyến tới `owner_peer` của `file_id`.
+* `invites: HashSet<InviteId>` + cờ `shared_code` kiểm tra ở `JOIN_ROOM`; chỉ host sửa qua `INVITE_UPDATE`.
+* `max_concurrent_senders`: số `owner_peer` khác nhau đang có file chưa xong.
+
+## 4. Fan-out & hàng đợi
 
 * `DATA_CHUNK` broadcast: payload là `Bytes`; clone chỉ tăng refcount, không copy dữ liệu.
 * Mỗi người nhận có `OutboundQueue { bytes_in_queue, limit = per_receiver_queue }`.
-* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): tạm ngừng đọc từ host tối đa ~2 s → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%.
+* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): tạm ngừng đọc từ chủ file tối đa ~2 s → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%.
 * Bản tin điều khiển có hàng đợi ưu tiên riêng, không bị chặn bởi dữ liệu.
 * Gửi lại riêng (`peer_id = X`) ưu tiên thấp hơn broadcast.
 
-## 4. Quota & ngân sách
+## 5. Quota & ngân sách
 
 * Bộ đếm theo phòng nằm trong `RoomState`.
 * `QuotaManager` (IP) và `BudgetManager` (egress ngày / tháng) dùng atomic counters, dùng chung qua `Arc`.
 * `BudgetManager` ghi `state/budget.json` mỗi `persist_interval` (ghi file tạm rồi `rename` để an toàn), nạp lại khi khởi động.
 * Chi tiết giới hạn: [07-limits-and-quota](07-limits-and-quota.md).
 
-## 5. Xử lý lỗi
+## 6. Xử lý lỗi
 
 * `qqs-protocol`: `thiserror`, lỗi giải mã có kiểu rõ ràng (`FrameTooLarge`, `UnknownVersion`, ...).
 * `qqs-relay`: `RelayError` ánh xạ 1-1 sang `code` trong bản tin `ERROR` ([03-wire-protocol](03-wire-protocol.md)).
 * Lỗi của một kết nối **không bao giờ** làm sập actor hay process; panic trong task được bắt và ghi log.
 
-## 6. Quan sát (observability)
+## 7. Quan sát (observability)
 
 * `tracing` với span theo `room_code` (đã băm) và `peer_id`. **Không log** IP thô, `device_name`, `session_token`.
 * `/metrics` (Prometheus): xem danh sách ở [08-deployment](08-deployment.md#giám-sát).
 * `/healthz`: trả 200 khi listener WT/WS đang chạy và `BudgetManager` đã nạp trạng thái.
 
-## 7. Khởi động & dừng
+## 8. Khởi động & dừng
 
 * Khởi động: đọc & validate `relay.toml` → nạp budget → mở listener WS (TCP) và WT (UDP) → sẵn sàng.
 * Dừng (`SIGTERM`): ngừng nhận phòng mới → gửi `ERROR SERVER_BUSY` cho phòng mới → chờ tối đa 30 s cho phòng đang truyền → ghi budget → thoát.
 * Nạp lại chứng chỉ TLS: theo dõi file cert (hoặc `SIGHUP`) và áp cho kết nối mới.
 
-## 8. Kiểm thử
+## 9. Kiểm thử
 
 * Unit: codec + test vectors, `RoomState` (thuần, không I/O), chính sách fan-out, quota.
-* Integration: relay thật + client giả lập (`crates/qqs-loadtest` ở chế độ test): 1 host + N người nhận, người nhận chậm, người vào muộn, kick, reconnect.
+* Integration: relay thật + client giả lập (`crates/qqs-loadtest` ở chế độ test): 1 host + N thành viên, thành viên chậm, vào muộn, kick, reconnect, thành viên gửi ngược cho host, vi phạm `send_policy`, lời mời dùng lại / bị thu hồi.
 * Load / benchmark: [test-plan](../plan/test-plan.md).

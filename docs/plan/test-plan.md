@@ -39,7 +39,13 @@
 - [ ] Người reject file không nhận được byte nào của file đó.
 - [ ] Người nhận mạng chậm (1 Mbit/s) không làm chậm người khác; vẫn nhận đủ file.
 - [ ] Người vào phòng khi file đã truyền 70% vẫn nhận đủ.
-- [ ] Kick giữa chừng → ngừng nhận ngay, không nhận `file_key` mới.
+- [ ] Kick giữa chừng → ngừng nhận ngay, không nhận `file_key` mới; file do người bị kick làm chủ bị hủy.
+- [ ] Thành viên gửi ngược cho host: host được hỏi Nhận / Từ chối; từ chối → không nhận byte nào; nhận → hash khớp.
+- [ ] Thành viên đặt `targets` khác `[1]` (`host_and_members`) → `POLICY_VIOLATION`; `send_policy = host_only` → thành viên không gửi được.
+- [ ] Host đang gửi + 1 thành viên gửi ngược cùng lúc → cả hai hoàn tất; chủ file thứ 3 → `SERVER_BUSY` (`max_concurrent_senders = 2`).
+- [ ] Lời mời riêng: vào được 1 lần, lần 2 → `INVITE_INVALID`; host thấy tên lời mời; tự duyệt hoạt động khi bật.
+- [ ] Tắt mã chung → vào bằng PIN / link chung bị từ chối, lời mời vẫn vào được.
+- [ ] Màn hình duyệt hiển thị SAS khớp với thiết bị; 2 thiết bị trùng tên tự khai được đánh dấu ⚠️.
 - [ ] Người nhận rời không ảnh hưởng người khác; host vắng quá grace → `ROOM_CLOSED`.
 
 **Giới hạn & quota**

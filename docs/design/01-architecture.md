@@ -7,33 +7,36 @@
 **QuicQuicSend** là PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua một **Rust Relay Server** dùng **WebTransport (HTTP/3 + QUIC)** làm luồng chính và **WebSocket** làm fallback.
 
 ### Phạm vi MVP
-* 1 host → tối đa 5 người nhận / phòng; accept / reject từng file.
+* 1 host → tối đa 5 thành viên / phòng; accept / reject từng file; vào phòng bằng mã chung hoặc **lời mời riêng** (dùng 1 lần).
+* Thành viên **gửi ngược file cho host** (`send_policy = host_and_members`); protocol đã sẵn cho "ai gửi cho ai cũng được" (`mesh`).
 * Người vào muộn, mạng chậm, rớt mạng vẫn nhận đủ file (bù chunk thiếu).
 * Giới hạn dung lượng, quota theo IP, ngân sách egress theo ngày / tháng.
 * Chạy trên 1 relay: Oracle Cloud A1 — 1 OCPU / 6 GB.
 
 ### Ngoài phạm vi MVP
-* P2P trực tiếp (WebRTC DataChannel), nhiều người gửi / phòng, tài khoản & gói trả phí, nhiều relay.
+* Bật `mesh` (thành viên gửi cho nhau), P2P trực tiếp (WebRTC DataChannel), thiết bị đã tin cậy (khóa danh tính lâu dài), tài khoản & gói trả phí, nhiều relay.
 
 ## 2. Sơ đồ ngữ cảnh
 
-```text
-                                                       +---------------------------+
-                                                  +--> |  Người nhận A (accept)    |
-+-----------------------------+                   |    +---------------------------+
-|     Người gửi / Host (PWA)  |                   |    +---------------------------+
-| - File.slice() theo chunk   |   upload 1 lần    +--> |  Người nhận B (accept)    |
-| - SHA-256 streaming (WASM)  | ----------------+ |    +---------------------------+
-| - PAKE với từng người nhận  |                 | |    +---------------------------+
-| - file_key + KEY_WRAP       |                 | |    |  Người nhận C (reject)    |
-+-----------------------------+                 | |    |  -> không nhận byte nào   |
-                                                v |    +---------------------------+
-+-----------------------------------------------------------------------------------+
-|                     QUICQUICSEND RELAY SERVER (Rust / tokio)                      |
-|  WebTransport (443/UDP) | WebSocket (443/TCP) | REST / healthcheck / metrics      |
-|  Room Registry · QuotaManager · BudgetManager                                     |
-|  Room Actor (1 task / phòng): peers, subscriptions, fan-out, hàng đợi theo byte   |
-+-----------------------------------------------------------------------------------+
+```mermaid
+flowchart LR
+    subgraph HOST["Người gửi / Host (PWA)"]
+        H["File.slice() theo chunk<br/>SHA-256 streaming (WASM)<br/>PAKE với từng người nhận<br/>file_key + KEY_WRAP"]
+    end
+    subgraph RELAY["QuicQuicSend Relay (Rust / tokio)"]
+        direction TB
+        EP["WebTransport 443/UDP · WebSocket 443/TCP<br/>REST · healthz · metrics"]
+        MGR["Room Registry · QuotaManager · BudgetManager"]
+        ACT["Room Actor (1 task / phòng)<br/>peers, subscriptions, fan-out<br/>hàng đợi theo byte"]
+        EP --> MGR --> ACT
+    end
+    A["Người nhận A (accept)"]
+    B["Người nhận B (accept)"]
+    C["Người nhận C (reject)"]
+    H -->|"upload mỗi chunk 1 lần"| EP
+    ACT -->|"fan-out"| A
+    ACT -->|"fan-out"| B
+    ACT -.->|"không gửi byte nào"| C
 ```
 
 ## 3. Thành phần
@@ -73,4 +76,4 @@
 
 ## 7. Quyết định kiến trúc chính
 
-Xem [ADR](../adr/README.md): relay thay vì P2P (0001), WT + WS fallback (0002), PAKE (0003), fan-out với `file_key` (0004), mô hình actor (0005), ngân sách egress (0006).
+Xem [ADR](../adr/README.md): relay thay vì P2P (0001), WT + WS fallback (0002), PAKE (0003), fan-out với `file_key` (0004), mô hình actor (0005), ngân sách egress (0006), phòng sẵn sàng cho mesh với `send_policy` (0007), mã chung + lời mời riêng (0008).

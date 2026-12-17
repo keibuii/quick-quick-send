@@ -2,9 +2,11 @@
 
 > Trạng thái: **Draft v0.1** · Protocol version: `0x01` · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
 >
-> REST API, endpoint kết nối, schema đầy đủ và hướng dẫn gửi dữ liệu từng bước: [09-api-and-data-flow](09-api-and-data-flow.md).
+> REST API, endpoint kết nối, schema đầy đủ và hướng dẫn gửi dữ liệu từng bước: [09-api-and-data-flow](09-api-and-data-flow.md). Vai trò & chính sách gửi trong phòng: [02-room-model](02-room-model.md).
 
 Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) và **WebSocket** (mỗi frame = 1 binary message).
+
+Protocol được thiết kế cho **phòng nhiều chiều** (mọi thành viên đều có thể là *chủ file* và gửi cho bất kỳ ai). Relay áp **chính sách gửi** của phòng (`send_policy`) để quyết định chiều nào được phép; MVP chỉ bật `host_and_members` (host ↔ thành viên). Mở rộng sang `mesh` sau này **không đổi wire format**.
 
 ## Header frame (12 byte, big-endian)
 | Trường | Kích thước | Mô tả |
@@ -14,60 +16,89 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 | `flags` | 1 B | bit0 = `ENCRYPTED`; các bit khác dự phòng |
 | `reserved` | 1 B | `0x00` |
 | `length` | 4 B (u32) | độ dài `payload` tính bằng byte |
-| `peer_id` | 4 B (u32) | định tuyến (xem *Quy tắc định tuyến* bên dưới) |
+| `peer_id` | 4 B (u32) | định tuyến (xem *Quy tắc định tuyến*) |
 | `payload` | `length` B | nội dung |
 
 * Trường `length` **bắt buộc** để tách frame trên stream của WebTransport.
 * Relay từ chối frame có `length` vượt giới hạn (`chunk_size + 64` B cho `DATA_CHUNK`, `64 KiB` cho bản tin điều khiển) và đóng kết nối.
 
+## Định danh trong phòng
+
+| Khái niệm | Ý nghĩa |
+| :--- | :--- |
+| `peer_id` | Do relay cấp: host = `1`, thành viên = `2, 3, ...` (không tái sử dụng trong phòng). `0` = relay / broadcast |
+| **Host** | Chủ phòng: duyệt, kick, khóa phòng, quản lý lời mời |
+| **Thành viên** (`role = "member"`) | Thiết bị đã vào phòng; trong MVP chủ yếu là người nhận |
+| **Chủ file** (`owner_peer`) | Peer đã `FILE_ANNOUNCE` file đó — host, hoặc thành viên khi gửi cho host |
+| **Đích của file** (`targets`) | Danh sách `peer_id` được mời nhận file, khai báo trong `FILE_ANNOUNCE` |
+| **Subscriber** | Đích đã accept và đã được chủ file cấp `KEY_WRAP` → relay fan-out dữ liệu tới |
+
 ## Quy tắc định tuyến `peer_id`
+
 | Chiều | Ý nghĩa `peer_id` |
 | :--- | :--- |
-| Host → relay | **Đích đến.** `0` = gửi cho relay (bản tin relay xử lý) hoặc **broadcast tới mọi subscriber** của `file_id` (với `DATA_CHUNK`, `FILE_DONE`); `X` = chỉ gửi cho người nhận X. |
-| Receiver → relay | Bỏ qua (client đặt `0`). Relay luôn chuyển cho host, trừ bản tin relay tự xử lý. |
-| Relay → client | **Nguồn.** `0` = relay, `1` = host, `X` = người nhận X. |
+| Client → relay | **Đích đến.** `0` = relay (bản tin relay xử lý) hoặc **broadcast tới mọi subscriber** của `file_id` (`DATA_CHUNK`, `FILE_DONE` do chủ file gửi); `X` = chỉ gửi cho peer X |
+| Relay → client | **Nguồn.** `0` = relay, `X` = peer đã gửi |
 
-* Mọi bản tin gắn với một file có **`file_id` 16 B dạng rõ ở đầu payload** để relay định tuyến / kiểm tra mà không cần giải mã.
+* Mọi bản tin gắn với một file có **`file_id` 16 B dạng rõ ở đầu payload** (bản tin nhị phân) hoặc trường `file_id` (JSON) để relay định tuyến / kiểm tra mà không cần giải mã.
+* Bản tin phản hồi về file (`FILE_ACCEPT`, `FILE_REJECT`, `CHUNK_ACK`, `RESUME_REQUEST`, `FILE_VERIFIED`) luôn được relay chuyển tới **chủ file**, bất kể `peer_id` client ghi.
+
+### Chính sách gửi (`send_policy`) — relay cưỡng chế
+
+| Chính sách | Ai được làm chủ file | `targets` hợp lệ | Thành viên thấy nhau? | Trạng thái |
+| :--- | :--- | :--- | :--- | :--- |
+| `host_only` | Chỉ host | thành viên đã duyệt | Không | Hỗ trợ |
+| `host_and_members` | Host; thành viên | host → thành viên; thành viên → **chỉ host** (`targets = [1]`) | Không | **Mặc định MVP** |
+| `mesh` | Mọi thành viên đã duyệt | bất kỳ peer đã duyệt (≠ chính mình) | Có (qua `ROSTER`) | **Tương lai** — relay MVP từ chối với `POLICY_NOT_SUPPORTED` |
+
+Bản tin vi phạm chính sách → `ERROR POLICY_VIOLATION`.
 
 ## Danh sách `msg_type`
+
+Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, **T** = đích / subscriber của file, **R** = relay.
 
 **Phiên & phòng** (payload JSON dạng rõ)
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x01` | `HELLO` | client ↔ relay | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
-| `0x02` | `JOIN_ROOM` | client → relay | `room_code`, `role`, `device_name`, `host_token?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; có `session_token` = reconnect |
-| `0x03` | `ROOM_JOINED` | relay → client | `peer_id`, `session_token`, `limits` | Xác nhận, cấp token reconnect, báo giới hạn áp dụng |
-| `0x04` | `PEER_JOINED` | relay → host | `peer_id`, `device_name` | Có người nhận vào phòng / kết nối lại |
-| `0x05` | `PEER_LEFT` | relay → host | `peer_id`, `reason`, `grace_seconds` | Người nhận rời / mất kết nối |
-| `0x06` | `PEER_APPROVE` | host → relay → X | `approved` | Host duyệt / từ chối người nhận X |
-| `0x07` | `KICK` | host → relay | `peer_id`, `reason` | Đuổi người nhận khỏi phòng |
-| `0x08` | `LOCK_ROOM` | host → relay | `locked` | Khóa / mở nhận người mới |
-| `0x09` | `ROOM_CLOSED` | relay → receiver | `reason` | Host rời phòng quá thời gian ân hạn |
-| `0x0E` | `PING` / `0x0F` `PONG` | client ↔ relay | `ts` | Keepalive, đo RTT |
+| `0x01` | `HELLO` | client ↔ R | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
+| `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect |
+| `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách |
+| `0x04` | `PEER_JOINED` | R → H | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại |
+| `0x05` | `PEER_LEFT` | R → H (và O liên quan) | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối |
+| `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên) |
+| `0x07` | `KICK` | H → R | `peer_id`, `reason` | Đuổi thành viên |
+| `0x08` | `LOCK_ROOM` | H → R | `locked` | Khóa / mở nhận người mới |
+| `0x09` | `ROOM_CLOSED` | R → M | `reason` | Phòng đóng |
+| `0x0A` | `INVITE_UPDATE` | H → R | `add[]`, `remove[]`, `shared_code` | Đăng ký / thu hồi `invite_id`; bật / tắt vào bằng mã chung |
+| `0x0E` | `PING` / `0x0F` `PONG` | client ↔ R | `ts` | Keepalive, đo RTT |
 
-**Ghép đôi** (relay chuyển tiếp nguyên văn theo `peer_id`)
-| Mã | Tên | Payload | Mô tả |
-| :--- | :--- | :--- | :--- |
-| `0x10` | `PAKE_MSG` | binary | Bản tin giao thức PAKE |
-| `0x11` | `KEY_CONFIRM` | binary (MAC) | Xác nhận 2 bên có cùng `pair_key` |
-
-**Truyền file**
+**Ghép đôi & danh tính** (relay chuyển tiếp nguyên văn theo `peer_id`)
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x20` | `FILE_ANNOUNCE` | host → relay | rõ: `file_id`, `size`, `chunk_size`, `total_chunks` | Đăng ký file với relay để kiểm tra giới hạn; relay không chuyển tiếp |
-| `0x2A` | `FILE_ANNOUNCE_ACK` | relay → host | rõ: `file_id`, `ok`, `code?`, `message?` | Kết quả kiểm tra giới hạn; host chỉ gửi `MANIFEST` / dữ liệu sau khi `ok = true` |
-| `0x21` | `MANIFEST` | host → X | mã hóa `pair_key[X]`: danh sách `{file_id, name, size, mime, last_modified, chunk_size, total_chunks}` | Danh sách file cho người nhận X |
-| `0x22` | `FILE_ACCEPT` | X → host | rõ: `file_id` | X muốn nhận file (đã kiểm tra dung lượng trống) |
-| `0x23` | `FILE_REJECT` | X → host | rõ: `file_id`, `reason` | X không nhận file |
-| `0x24` | `KEY_WRAP` | host → X | `file_id` rõ + `file_key` bọc bằng `pair_key[X]` | Cấp khóa file; relay **subscribe X vào `file_id`** sau khi chuyển tiếp |
-| `0x25` | `DATA_CHUNK` | host → relay → subscriber(s) | `file_id` 16 B + `chunk_index` 4 B rõ; ciphertext + tag 16 B | `peer_id = 0`: broadcast; `peer_id = X`: gửi lại riêng cho X |
-| `0x26` | `CHUNK_ACK` | X → host | rõ: `file_id`, `ranges` đã nhận | ACK gộp (mỗi ~N chunk hoặc ~200 ms) |
-| `0x27` | `RESUME_REQUEST` | X → host | rõ: `file_id`, `missing`: danh sách khoảng `[start, end)` | Yêu cầu gửi lại chunk còn thiếu |
-| `0x28` | `FILE_DONE` | host → subscriber(s) | `file_id` rõ + SHA-256 mã hóa bằng `file_key` | Host đã gửi hết file |
-| `0x29` | `FILE_VERIFIED` | X → host | rõ: `file_id`, `ok` | X xác nhận hash khớp |
-| `0x30` | `CANCEL` | host hoặc X | rõ: `file_id?`, `reason` | Host hủy file (cho tất cả) / X ngừng nhận (relay unsubscribe X) |
-| `0x3F` | `ERROR` | bất kỳ | rõ: `code`, `message`, `file_id?` | Lỗi từ peer hoặc relay (mã lỗi: [07-limits-and-quota](07-limits-and-quota.md#mã-lỗi)) |
+| `0x10` | `PAKE_MSG` | H ↔ M | binary | Bản tin SPAKE2 |
+| `0x11` | `KEY_CONFIRM` | H ↔ M | binary (MAC) | Xác nhận 2 bên có cùng `pair_key` |
+| `0x12` | `IDENTITY_KEY` | M → H | mã hóa `pair_key` | *Tương lai (`mesh`)*: khóa công khai danh tính của thành viên |
+| `0x13` | `ROSTER` | H → M | mã hóa `pair_key` | *Tương lai (`mesh`)*: danh sách thành viên + khóa công khai do host xác nhận |
 
+**Truyền file** (O = chủ file; T = đích)
+| Mã | Tên | Chiều | Payload | Mô tả |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x20` | `FILE_ANNOUNCE` | O → R | rõ: `file_id`, `size`, `chunk_size`, `total_chunks`, `targets` | Đăng ký file; relay kiểm tra giới hạn + `send_policy`, ghi nhận `owner_peer`; không chuyển tiếp |
+| `0x2A` | `FILE_ANNOUNCE_ACK` | R → O | rõ: `file_id`, `ok`, `code?`, `message?` | O chỉ gửi `MANIFEST` / dữ liệu sau khi `ok = true` |
+| `0x21` | `MANIFEST` | O → T | mã hóa bằng khóa cặp O–T: `{files: [...]}` | Danh sách file O mời T nhận |
+| `0x22` | `FILE_ACCEPT` | T → O | rõ: `file_id` | T muốn nhận (đã kiểm tra dung lượng) |
+| `0x23` | `FILE_REJECT` | T → O | rõ: `file_id`, `reason` | T không nhận |
+| `0x24` | `KEY_WRAP` | O → T | `file_id` rõ + `wrap_alg` + `file_key` đã bọc | Cấp khóa file; relay **subscribe T vào `file_id`** sau khi chuyển tiếp |
+| `0x25` | `DATA_CHUNK` | O → R → subscriber(s) | `file_id` + `chunk_index` rõ; ciphertext + tag | `peer_id = 0`: broadcast; `peer_id = X`: gửi lại riêng cho X |
+| `0x26` | `CHUNK_ACK` | T → O | rõ: `file_id`, `ranges` | ACK gộp (mỗi ~16 chunk hoặc ~200 ms) |
+| `0x27` | `RESUME_REQUEST` | T → O | rõ: `file_id`, `missing` | Yêu cầu gửi lại chunk còn thiếu |
+| `0x28` | `FILE_DONE` | O → subscriber(s) | `file_id` rõ + SHA-256 mã hóa bằng `file_key` | Chủ file đã gửi hết |
+| `0x29` | `FILE_VERIFIED` | T → O | rõ: `file_id`, `ok` | T xác nhận hash khớp |
+| `0x30` | `CANCEL` | O hoặc T | rõ: `file_id?`, `reason` | O hủy file (cho mọi đích) / T ngừng nhận (relay unsubscribe T) |
+| `0x3F` | `ERROR` | bất kỳ | rõ: `code`, `message`, `file_id?` | Mã lỗi: [07-limits-and-quota](07-limits-and-quota.md#mã-lỗi) |
+
+> "Khóa cặp O–T": trong `host_only` / `host_and_members` luôn là `pair_key` giữa host và thành viên (một trong hai bên là host). Trong `mesh` (tương lai), giữa 2 thành viên là khóa dẫn xuất từ ECDH khóa danh tính ([crypto-spec](../security/crypto-spec.md#8-tương-lai-khóa-danh-tính-cho-mesh)).
+>
 > Thông tin accept / reject / tiến độ để dạng rõ vì relay cần để định tuyến và không nhạy cảm. Nội dung, tên file và hash luôn được mã hóa.
 
 ## Ánh xạ lên Transport
@@ -76,13 +107,13 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
   * 1 hoặc nhiều **unidirectional stream** cho `DATA_CHUNK`. Mỗi frame tự mô tả (`file_id` + `chunk_index`) nên chunk có thể đến **không theo thứ tự**; bên nhận ghi theo offset.
 * **WebSocket:** mọi frame là 1 binary message trên một kết nối.
 * **Khác transport (WT ↔ WS):** relay tách frame từ phía WT và ghép lại vào 1 kết nối WS (và ngược lại); chỉ cần đọc header 12 byte (+ `file_id` với bản tin file).
-* **Chunk đến trước `KEY_WRAP`** (do control stream và data stream độc lập): người nhận giữ tạm tối đa vài MB, phần vượt quá bỏ đi và lấy lại bằng `RESUME_REQUEST`.
+* **Chunk đến trước `KEY_WRAP`** (do control stream và data stream độc lập): bên nhận giữ tạm tối đa vài MB, phần vượt quá bỏ đi và lấy lại bằng `RESUME_REQUEST`.
 
 ## Ví dụ payload
 
-**`JOIN_ROOM`** (receiver, lần đầu)
+**`JOIN_ROOM`** (thành viên, vào bằng lời mời riêng)
 ```json
-{ "room_code": "4821", "role": "receiver", "device_name": "iPhone của Lan" }
+{ "room_code": "4821", "role": "member", "device_name": "iPhone 15", "invite_id": "k3Zp9q" }
 ```
 
 **`ROOM_JOINED`**
@@ -90,13 +121,19 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 {
   "peer_id": 3,
   "session_token": "b64url-32-bytes",
+  "send_policy": "host_and_members",
   "limits": { "max_file_size": 2147483648, "max_receivers": 5, "mode": "normal" }
 }
 ```
 
-**`FILE_ANNOUNCE`** (host → relay)
+**`FILE_ANNOUNCE`** (host gửi cho 2 thành viên)
 ```json
-{ "file_id": "hex-16-bytes", "size": 734003200, "chunk_size": 1048576, "total_chunks": 700 }
+{ "file_id": "hex-16-bytes", "size": 734003200, "chunk_size": 1048576, "total_chunks": 700, "targets": [2, 3] }
+```
+
+**`FILE_ANNOUNCE`** (thành viên 3 gửi ngược cho host)
+```json
+{ "file_id": "hex-16-bytes", "size": 5242880, "chunk_size": 1048576, "total_chunks": 5, "targets": [1] }
 ```
 
 **`DATA_CHUNK`** (payload nhị phân)
@@ -109,19 +146,25 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 | Kiểm tra | Hành động khi sai |
 | :--- | :--- |
 | `version` không hỗ trợ | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
-| `length` > giới hạn theo loại bản tin | đóng kết nối ngay, không đọc payload |
-| Bản tin chưa đúng trạng thái (vd `DATA_CHUNK` trước `FILE_ANNOUNCE`) | `ERROR PROTOCOL_VIOLATION` |
-| Receiver gửi bản tin chỉ host được gửi (`KICK`, `KEY_WRAP`, `DATA_CHUNK`, ...) | `ERROR PROTOCOL_VIOLATION`, kick |
-| `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
+| `length` > giới hạn theo loại bản tin | Đóng kết nối ngay, không đọc payload |
 | Bản tin đầu tiên không phải `HELLO` hoặc quá 5 s chưa có `HELLO` | Đóng kết nối |
+| `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
+| `JOIN_ROOM` với `invite_id` không còn hiệu lực, hoặc không có `invite_id` khi `shared_code = false` | `ERROR INVITE_INVALID` |
+| Thành viên gửi bản tin chỉ host được gửi (`PEER_APPROVE`, `KICK`, `LOCK_ROOM`, `INVITE_UPDATE`, `ROSTER`) | `ERROR PROTOCOL_VIOLATION`, kick |
+| Thành viên chưa được duyệt gửi bản tin ngoài `HELLO`, `PAKE_MSG`, `KEY_CONFIRM`, `PING` | `ERROR PROTOCOL_VIOLATION` |
+| `FILE_ANNOUNCE` có `targets` vi phạm `send_policy` (vd thành viên gửi cho thành viên khác trong MVP) | `ERROR POLICY_VIOLATION` |
+| Bản tin file từ peer không phải chủ file (`MANIFEST`, `KEY_WRAP`, `DATA_CHUNK`, `FILE_DONE`) | `ERROR PROTOCOL_VIOLATION` |
+| `KEY_WRAP` / `MANIFEST` tới peer không nằm trong `targets` | `ERROR POLICY_VIOLATION` |
+| Bản tin chưa đúng trạng thái (vd `DATA_CHUNK` trước `FILE_ANNOUNCE_ACK`) | `ERROR PROTOCOL_VIOLATION` |
 | `chunk_index ≥ total_chunks`, `file_id` lạ | `ERROR PROTOCOL_VIOLATION` |
-| JSON sai schema / trường lạ quá kích thước | `ERROR PROTOCOL_VIOLATION` |
+| JSON sai schema / quá kích thước | `ERROR PROTOCOL_VIOLATION` |
 
 ## Quản lý phiên bản
 
 * `version` trong header tăng khi **thay đổi không tương thích** (layout header, ngữ nghĩa bản tin).
 * Thêm `msg_type` mới hoặc thêm trường JSON tùy chọn **không** tăng version; bên nhận **bỏ qua** trường JSON không biết, và trả `ERROR` cho `msg_type` không biết.
-* `HELLO` mang `capabilities` (vd `["wt", "ws", "resume", "multi-receiver"]`) để bật tính năng dần.
+* `HELLO` mang `capabilities` (vd `["wt", "ws", "resume", "invites", "member-send"]`; tương lai `"mesh"`) để bật tính năng dần.
+* Bật `mesh` sau này chỉ cần: relay chấp nhận `send_policy = "mesh"`, client hiện thực `IDENTITY_KEY` / `ROSTER` và `wrap_alg = 0x02` — **header và các bản tin hiện có giữ nguyên**.
 * Mọi thay đổi protocol phải cập nhật **cùng một PR**: tài liệu này, `protocol/test-vectors`, codec Rust và codec TS ([code-conventions](../conventions/code-conventions.md#6-thay-đổi-protocol)).
 
 ## Test vectors

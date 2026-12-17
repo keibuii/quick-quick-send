@@ -12,46 +12,60 @@
 | Mã hóa | AES-256-GCM (nonce 96-bit, tag 128-bit) | Web Crypto |
 | Hash toàn file | SHA-256 streaming | `hash-wasm` |
 | Số ngẫu nhiên | CSPRNG | `crypto.getRandomValues` (client), `rand::rngs::OsRng` (relay) |
+| *Tương lai (`mesh`)*: khóa danh tính | ECDH P-256 | Web Crypto |
 
 ## 2. Bí mật ghép đôi
 
-| Cách vào | `password` cho PAKE |
-| :--- | :--- |
-| Quét QR / mở link | 16 byte secret trong `#k=` (base64url) |
-| Nhập tay | 6 chữ số PIN, mã hóa ASCII |
+| Cách vào | `mode` (byte đầu `PAKE_MSG` của thành viên) | `password` cho PAKE |
+| :--- | :--- | :--- |
+| Mã chung — nhập tay | `0x01` | 6 chữ số PIN, mã hóa ASCII |
+| Mã chung — link / QR | `0x02` | `room_secret` 16 byte (trong `#k=`) |
+| Lời mời riêng — link / QR | `0x03` | `invite_secret` 16 byte của lời mời (trong `#k=`) |
 
-* Host sinh: `room_secret = random(16)`; `PIN` = 6 chữ số ngẫu nhiên đều (rejection sampling, không dùng `% 10`). Host chấp nhận **cả hai** password cho phòng (chạy PAKE với password tương ứng mà người nhận khai báo bằng byte đầu của `PAKE_MSG` đầu tiên: `0x01` = PIN, `0x02` = QR — xem [09-api-and-data-flow](../design/09-api-and-data-flow.md#52-bản-tin-nhị-phân-cờ-encrypted--1-trừ-pake_msg-key_confirm)).
-* PIN và secret **không bao giờ** được gửi tới relay hoặc ghi log.
+* Host sinh: `room_secret = random(16)`; `PIN` = 6 chữ số ngẫu nhiên đều (rejection sampling, không dùng `% 10`); mỗi lời mời: `invite_id = base64url(random(6))`, `invite_secret = random(16)`.
+* Host chọn password theo `mode` của thành viên; với `0x03`, dùng `invite_secret` của đúng `invite_id` mà relay báo trong `PEER_JOINED`. Mã chung bị tắt (`shared_code = false`) → từ chối `mode` `0x01` / `0x02`.
+* PIN và mọi secret **không bao giờ** được gửi tới relay hoặc ghi log. Relay chỉ biết `invite_id`.
 
-## 3. PAKE với từng người nhận
+## 3. PAKE giữa host và từng thành viên
 
 ```text
-idA = "qqs/v1/host"          idB = "qqs/v1/receiver"
-context = "qqs/v1|" || room_code || "|" || peer_id_u32_be
+idA = "qqs/v1/host"          idB = "qqs/v1/member"
+context = "qqs/v1|" || room_code || "|" || u32_be(peer_id) || "|" || invite_id   (invite_id rỗng nếu dùng mã chung)
 SPAKE2(password, idA, idB) → K_pake (32 B)
 ```
 
-* Mỗi người nhận một phiên SPAKE2 độc lập (peer_id khác nhau → context khác nhau).
+* Mỗi thành viên một phiên SPAKE2 độc lập (`peer_id` khác nhau → `context` khác nhau).
 * Dẫn xuất (HKDF-SHA256, `salt = context`, `IKM = K_pake`):
 
 | Khóa | `info` | Dài |
 | :--- | :--- | :--- |
 | `pair_key` | `"qqs/v1/pair-key"` | 32 B (AES-256-GCM) |
 | `confirm_host` | `"qqs/v1/confirm/host"` | 32 B |
-| `confirm_recv` | `"qqs/v1/confirm/receiver"` | 32 B |
+| `confirm_member` | `"qqs/v1/confirm/member"` | 32 B |
 | `sas_seed` | `"qqs/v1/sas"` | 8 B |
 
-* `transcript = SHA-256(context || pake_msg_host || pake_msg_receiver)`.
-* `KEY_CONFIRM` từ host = `HMAC(confirm_host, transcript)`; từ người nhận = `HMAC(confirm_recv, transcript)`. So sánh hằng thời gian.
-* Sai → host tăng bộ đếm thất bại, kick peer; đủ `max_pake_failures` → `LOCK_ROOM`.
+* `transcript = SHA-256(context || pake_msg_host || pake_msg_member)`.
+* `KEY_CONFIRM` từ host = `HMAC(confirm_host, transcript)`; từ thành viên = `HMAC(confirm_member, transcript)`. So sánh hằng thời gian.
+* Sai → host tăng bộ đếm thất bại, kick peer; đủ `max_pake_failures` → `LOCK_ROOM`. Lời mời riêng bị dùng sai PIN không áp dụng (secret 128-bit), nhưng `KEY_CONFIRM` sai với `mode = 0x03` → host **thu hồi lời mời** đó.
 * SAS: 4 emoji chọn từ bảng 64 emoji cố định bằng 24 bit đầu của `sas_seed`.
 
 ## 4. Khóa file & bọc khóa
 
-* `file_key = random(32)`, sinh riêng cho mỗi file. Phía host, `file_key` là `CryptoKey` **extractable** (cần để `wrapKey` cho người accept muộn) nhưng **chỉ nằm trong bộ nhớ transfer worker**.
-* Để host resume sau reload, `file_key` được lưu vào IndexedDB **ở dạng đã bọc** bằng `storage_key` — một khóa AES-256-GCM non-extractable sinh lúc tạo phòng và lưu trong IndexedDB. Không bao giờ ghi bản rõ.
-* `KEY_WRAP` payload: `file_id (16) || nonce (12, ngẫu nhiên) || AES-GCM(pair_key[X], file_key, AAD = "qqs/v1/key-wrap" || file_id || peer_id_u32_be)`.
-* `MANIFEST` payload: `nonce (12, ngẫu nhiên) || AES-GCM(pair_key[X], JSON, AAD = "qqs/v1/manifest" || peer_id_u32_be)`.
+Áp dụng cho **mọi chủ file** (host hoặc thành viên gửi ngược). Ký hiệu `O` = `owner_peer`, `T` = đích.
+
+* `file_key = random(32)`, sinh riêng cho mỗi file. Phía chủ file, `file_key` là `CryptoKey` **extractable** (cần để `wrapKey` cho đích accept muộn) nhưng **chỉ nằm trong bộ nhớ transfer worker**.
+* Để chủ file resume sau reload, `file_key` được lưu vào IndexedDB **ở dạng đã bọc** bằng `storage_key` — một khóa AES-256-GCM non-extractable sinh lần đầu dùng app và lưu trong IndexedDB. Không bao giờ ghi bản rõ.
+* **Khóa cặp O–T** (`pair_key_OT`): trong `host_only` / `host_and_members`, luôn là `pair_key` giữa host và thành viên. Trong `mesh` (tương lai), giữa 2 thành viên là `member_key` (§8).
+* `KEY_WRAP` payload:
+  ```text
+  file_id (16) || wrap_alg (1) || nonce (12, ngẫu nhiên) || AES-GCM(wrap_key, file_key, AAD) [32 + 16]
+  wrap_alg = 0x01 → wrap_key = pair_key       (MVP)
+             0x02 → wrap_key = member_key     (tương lai, mesh)
+  AAD = "qqs/v1/key-wrap" || file_id || u32_be(O) || u32_be(T)
+  ```
+  Bên nhận gặp `wrap_alg` không hỗ trợ → `FILE_REJECT(reason = "unsupported")`.
+* `MANIFEST` payload: `nonce (12, ngẫu nhiên) || AES-GCM(pair_key_OT, JSON, AAD = "qqs/v1/manifest" || u32_be(O) || u32_be(T))`.
+* AAD gắn chiều gửi (O → T) nên relay không thể đem `KEY_WRAP` / `MANIFEST` của chiều này phát lại cho chiều khác.
 
 ## 5. Mã hóa chunk
 
@@ -62,7 +76,7 @@ ct||tag = AES-256-GCM(file_key, nonce, chunk_plaintext, AAD)
 ```
 
 * Nonce tất định là an toàn vì: mỗi `file_key` chỉ dùng cho 1 file; mỗi `chunk_index` ứng với đúng 1 plaintext; gửi lại tạo ciphertext **giống hệt**.
-* Bắt buộc: không bao giờ mã hóa 2 plaintext khác nhau với cùng (`file_key`, `chunk_index`) — host phải xác minh file chọn lại khi resume (`name`, `size`, `last_modified`) và **sinh `file_key` mới** nếu nghi ngờ file đã thay đổi.
+* Bắt buộc: không bao giờ mã hóa 2 plaintext khác nhau với cùng (`file_key`, `chunk_index`) — chủ file phải xác minh file chọn lại khi resume (`name`, `size`, `last_modified`) và **sinh `file_key` mới** nếu nghi ngờ file đã thay đổi.
 * Giới hạn: `total_chunks < 2³²`; với chunk 1 MiB và file ≤ 2 GiB → ≤ 2048 chunk, rất xa giới hạn an toàn của AES-GCM.
 * `FILE_DONE` payload: `file_id (16) || AES-GCM(file_key, nonce = 0xFFFFFFFF || 0x00000000_00000000, sha256, AAD = "qqs/v1/file-done" || file_id)` (nonce dành riêng, không trùng nonce chunk).
 
@@ -71,13 +85,32 @@ ct||tag = AES-256-GCM(file_key, nonce, chunk_plaintext, AAD)
 | Khóa | Nơi | Thuộc tính |
 | :--- | :--- | :--- |
 | `pair_key[*]` | IndexedDB `sessions` | `CryptoKey`, non-extractable, usages `encrypt/decrypt/wrapKey/unwrapKey` |
-| `file_key` (người nhận) | IndexedDB `transfers` | `unwrapKey` → non-extractable, `decrypt` |
-| `file_key` (host) | Bộ nhớ worker; IndexedDB chỉ lưu bản bọc bằng `storage_key` | không ghi bản rõ |
-| `storage_key` (host) | IndexedDB `sessions` | `CryptoKey`, non-extractable, usages `wrapKey/unwrapKey` |
-| PIN / secret | Chỉ bộ nhớ, xóa khi phòng đóng | — |
+| `file_key` (khi là đích) | IndexedDB `transfers` | `unwrapKey` → non-extractable, `decrypt` |
+| `file_key` (khi là chủ file) | Bộ nhớ worker; IndexedDB chỉ lưu bản bọc bằng `storage_key` | không ghi bản rõ |
+| `storage_key` | IndexedDB `sessions` | `CryptoKey`, non-extractable, usages `wrapKey/unwrapKey` |
+| PIN / `room_secret` / `invite_secret` (host) | Chỉ bộ nhớ, xóa khi phòng đóng hoặc lời mời đã dùng | — |
+| *Tương lai*: khóa danh tính | IndexedDB `sessions` | ECDH P-256, private key non-extractable |
 
-Xóa toàn bộ khóa khi: phòng đóng, người dùng bấm "Hủy", hoặc quá 24 h.
+Xóa toàn bộ khóa của phòng khi: phòng đóng, người dùng bấm "Hủy", hoặc quá 24 h.
 
 ## 7. Test vectors bắt buộc
 
-`protocol/test-vectors/crypto/`: HKDF labels, `KEY_CONFIRM`, `KEY_WRAP`, `MANIFEST`, chunk (nonce / AAD / ciphertext), `FILE_DONE`, SAS. Cả Rust (`qqs-crypto-wasm`, `qqs-loadtest`) và TS chạy chung.
+`protocol/test-vectors/crypto/`: HKDF labels, `KEY_CONFIRM` (3 `mode`), `KEY_WRAP` (`wrap_alg = 0x01`, cả chiều host → thành viên và thành viên → host), `MANIFEST`, chunk (nonce / AAD / ciphertext), `FILE_DONE`, SAS. Cả Rust (`qqs-crypto-wasm`, `qqs-loadtest`) và TS chạy chung.
+
+## 8. Tương lai: khóa danh tính cho `mesh`
+
+> **Chưa triển khai trong MVP.** Định nghĩa sẵn để bật `mesh` mà không đổi wire format ([ADR-0007](../adr/0007-mesh-ready-room-with-phased-send-policy.md)).
+
+Host đóng vai **người giới thiệu tin cậy**: thành viên không cần ghép đôi với nhau.
+
+1. Khi được duyệt, mỗi thành viên M sinh khóa danh tính `id_M` (ECDH P-256, private non-extractable) và gửi `IDENTITY_KEY = AES-GCM(pair_key_M, pub(id_M), AAD = "qqs/v1/identity" || u32_be(M))` cho host.
+2. Host duy trì `ROSTER = { version, members: [{ peer_id, display_name, identity_pub }] }` (`display_name` = tên lời mời nếu có) và gửi cho từng thành viên, mã hóa bằng `pair_key` của thành viên đó (AAD = `"qqs/v1/roster" || u32_be(version)`). Gửi lại mỗi khi có người được duyệt / kick / rời; thành viên bỏ qua `version` cũ hơn bản đang có.
+3. Khóa giữa 2 thành viên A, B:
+   ```text
+   shared     = ECDH(priv(id_A), pub(id_B))
+   member_key = HKDF-SHA256(IKM = shared,
+                            salt = "qqs/v1|" || room_code,
+                            info = "qqs/v1/member-key" || u32_be(min(A,B)) || u32_be(max(A,B)))
+   ```
+   Dùng cho `MANIFEST` và `KEY_WRAP` (`wrap_alg = 0x02`) giữa A và B. SAS tùy chọn giữa 2 thành viên: HKDF cùng IKM, `info = "qqs/v1/member-sas"`.
+4. Tin cậy: thành viên tin khóa của nhau **vì host đã duyệt và xác nhận** trong `ROSTER` (E2EE với từng thành viên → relay không sửa được). Host là chủ phòng nên giả định tin cậy này chấp nhận được; rủi ro được ghi ở [threat-model](threat-model.md) (TH-19).

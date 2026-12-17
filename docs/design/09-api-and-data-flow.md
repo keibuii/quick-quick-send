@@ -27,7 +27,7 @@
 
 | HTTP | `code` | Ghi chú |
 | :--- | :--- | :--- |
-| 400 | `PROTOCOL_VIOLATION` | Body sai schema |
+| 400 | `PROTOCOL_VIOLATION`, `POLICY_NOT_SUPPORTED` | Body sai schema / `send_policy` chưa hỗ trợ |
 | 403 | `ORIGIN_NOT_ALLOWED` | `Origin` không nằm trong danh sách cho phép |
 | 429 | `RATE_LIMITED`, `IP_QUOTA_EXCEEDED` | Kèm header `Retry-After` |
 | 503 | `SERVER_BUSY`, `BUDGET_EXHAUSTED` | Kèm header `Retry-After` |
@@ -52,8 +52,13 @@
 
 Request:
 ```json
-{ "device_name": "MacBook của Huy" }
+{ "device_name": "MacBook của Huy", "send_policy": "host_and_members", "shared_code": true }
 ```
+
+| Trường | Mặc định | Ghi chú |
+| :--- | :--- | :--- |
+| `send_policy` | `host_and_members` | `host_only` \| `host_and_members`; `mesh` → `400 POLICY_NOT_SUPPORTED` (chưa hỗ trợ) |
+| `shared_code` | `true` | `false` = chỉ nhận người có lời mời riêng |
 
 Response `201 Created`:
 ```json
@@ -65,26 +70,40 @@ Response `201 Created`:
     "wt": "https://relay.example.com/v1/wt",
     "ws": "wss://relay.example.com/v1/ws"
   },
+  "send_policy": "host_and_members",
   "limits": { "mode": "normal", "max_file_size": 2147483648, "max_receivers": 5, "chunk_size": 1048576 }
 }
 ```
 
 * `host_token` (256-bit ngẫu nhiên) **bắt buộc** trong `JOIN_ROOM` với `role = "host"`; chỉ người tạo phòng có token này → không ai khác chiếm vai trò host được bằng `room_code`.
 * `expires_at` = thời điểm hết `idle_ttl` nếu host chưa kết nối realtime.
-* PIN 6 số và secret QR **do client host tự sinh**, không có trong request / response.
+* PIN 6 số, secret QR và secret của lời mời **do client host tự sinh**, không có trong request / response.
+
+### Lời mời riêng (không có REST riêng)
+
+Lời mời được quản lý qua kết nối realtime để không phải lộ secret cho relay:
+1. Host sinh `invite_id` + `invite_secret`, gửi `INVITE_UPDATE {add: [invite_id]}`.
+2. Link gửi cho người nhận: `https://<app>/r/<room_code>?i=<invite_id>#k=<invite_secret>` (secret nằm trong `#fragment`).
+3. Sau khi người đó ghép đôi thành công (hoặc host hủy): `INVITE_UPDATE {remove: [invite_id]}`.
 
 ## 3. Kết nối realtime
 
 ### 3.1 Mở kết nối
 
-```text
-Client                                  Relay
-  |--- WT CONNECT /v1/wt  (hoặc WS upgrade /v1/ws, subprotocol qqs.v1) --->|
-  |--- [WT] mở 1 bidirectional stream = control stream ------------------->|
-  |--- HELLO {protocol_version, capabilities, client} -------------------->|
-  |<-- HELLO {protocol_version, capabilities, server} ---------------------|
-  |--- JOIN_ROOM {...} --------------------------------------------------->|
-  |<-- ROOM_JOINED {peer_id, session_token, limits}  hoặc  ERROR ----------|
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Relay
+    C->>R: WT CONNECT /v1/wt (hoặc WS upgrade /v1/ws, subprotocol qqs.v1)
+    C->>R: [WT] mở bidirectional stream đầu tiên = control stream
+    C->>R: HELLO {protocol_version, capabilities, client}
+    R-->>C: HELLO {protocol_version, capabilities, server}
+    C->>R: JOIN_ROOM {...}
+    alt hợp lệ
+        R-->>C: ROOM_JOINED {peer_id, session_token, limits}
+    else lỗi
+        R-->>C: ERROR {code, message}
+    end
 ```
 
 * `HELLO` phải là bản tin đầu tiên, trong 5 s sau khi kết nối; nếu không relay đóng kết nối.
@@ -122,20 +141,24 @@ Client                                  Relay
 ```ts
 // Phiên & phòng
 type Hello        = { protocol_version: 1; capabilities: string[]; client?: string; server?: string };
-type JoinRoom     = { room_code: string; role: 'host' | 'receiver'; device_name: string;
+type SendPolicy   = 'host_only' | 'host_and_members' | 'mesh';   // 'mesh': tương lai
+type JoinRoom     = { room_code: string; role: 'host' | 'member'; device_name: string;
                       host_token?: string;      // bắt buộc khi role = 'host'
+                      invite_id?: string;       // khi vào bằng lời mời riêng
                       session_token?: string }; // có = reconnect
-type RoomJoined   = { peer_id: number; session_token: string; limits: Limits };
-type PeerJoined   = { peer_id: number; device_name: string; reconnect: boolean };
+type RoomJoined   = { peer_id: number; session_token: string; limits: Limits; send_policy: SendPolicy };
+type PeerJoined   = { peer_id: number; device_name: string; invite_id?: string; reconnect: boolean };
 type PeerLeft     = { peer_id: number; reason: 'left' | 'disconnected' | 'kicked'; grace_seconds: number };
-type PeerApprove  = { approved: boolean };             // header.peer_id = người nhận đích
+type PeerApprove  = { approved: boolean };             // header.peer_id = thành viên được duyệt
 type Kick         = { peer_id: number; reason?: string };
 type LockRoom     = { locked: boolean };
 type RoomClosed   = { reason: 'host_left' | 'expired' | 'quota' | 'closed_by_host' };
+type InviteUpdate = { add?: string[]; remove?: string[]; shared_code?: boolean };
 type Ping         = { ts: number };
 
 // Truyền file
-type FileAnnounce    = { file_id: string; size: number; chunk_size: number; total_chunks: number };
+type FileAnnounce    = { file_id: string; size: number; chunk_size: number; total_chunks: number;
+                         targets: number[] };   // peer_id đích; thành viên trong MVP chỉ được [1]
 type FileAnnounceAck = { file_id: string; ok: true } | { file_id: string; ok: false; code: string; message: string };
 type FileAccept      = { file_id: string };
 type FileReject      = { file_id: string; reason: 'user' | 'insufficient_storage' | 'unsupported' };
@@ -154,10 +177,11 @@ type Manifest = { files: { file_id: string; name: string; size: number; mime: st
 
 | Bản tin | Layout payload |
 | :--- | :--- |
-| `PAKE_MSG` | `mode (1: 0x01 = PIN, 0x02 = QR) ‖ spake2_message` (mode chỉ ở bản tin đầu của người nhận; bản tin của host bỏ byte mode) |
+| `PAKE_MSG` | `mode (1: 0x01 = PIN, 0x02 = QR mã chung, 0x03 = lời mời riêng) ‖ spake2_message` (mode chỉ ở bản tin đầu của thành viên; bản tin của host bỏ byte mode) |
 | `KEY_CONFIRM` | `mac (32)` |
-| `MANIFEST` | `nonce (12) ‖ ciphertext ‖ tag (16)` — khóa `pair_key[X]` |
-| `KEY_WRAP` | `file_id (16) ‖ nonce (12) ‖ wrapped_file_key (32) ‖ tag (16)` |
+| `MANIFEST` | `nonce (12) ‖ ciphertext ‖ tag (16)` — khóa cặp chủ file – đích |
+| `KEY_WRAP` | `file_id (16) ‖ wrap_alg (1: 0x01 = pair_key; 0x02 = member_key, tương lai) ‖ nonce (12) ‖ wrapped_file_key (32) ‖ tag (16)` |
+| `IDENTITY_KEY`, `ROSTER` | *Tương lai (`mesh`)* — [crypto-spec §8](../security/crypto-spec.md#8-tương-lai-khóa-danh-tính-cho-mesh) |
 | `DATA_CHUNK` | `file_id (16) ‖ chunk_index (u32 BE) ‖ ciphertext (≤ chunk_size) ‖ tag (16)` |
 | `FILE_DONE` | `file_id (16) ‖ encrypted_sha256 (32) ‖ tag (16)` |
 
@@ -181,18 +205,19 @@ Nonce, AAD và khóa của từng loại: [crypto-spec](../security/crypto-spec.
 
 ### 6.1 Phía host
 
-```text
-1. GET /api/v1/limits           → kiểm tra file đã chọn (size, số lượng); chặn ngay nếu vượt
-2. POST /api/v1/rooms           → room_code, host_token; client sinh PIN + secret QR, hiển thị mã & QR
-3. Kết nối + HELLO + JOIN_ROOM(role=host, host_token)
-4. Với mỗi PEER_JOINED(X):
-     PAKE_MSG ⇄ (2 lượt) → KEY_CONFIRM ⇄ → hiển thị device_name + SAS → người dùng bấm Duyệt
-     → PEER_APPROVE(peer_id=X)
-5. Với mỗi file: sinh file_id, file_key → FILE_ANNOUNCE → chờ FILE_ANNOUNCE_ACK(ok)
-6. Gửi MANIFEST (mã hóa bằng pair_key[X]) cho từng người đã duyệt (kể cả người duyệt muộn)
-7. Với mỗi FILE_ACCEPT(X, file_id): KEY_WRAP(peer_id=X) → bắt đầu / tiếp tục vòng gửi của file
-8. Vòng gửi (§6.2); song song xử lý CHUNK_ACK (tiến độ), RESUME_REQUEST (gửi lại), FILE_VERIFIED
-9. Hết chunk → FILE_DONE(peer_id=0) → giữ file tới khi mọi subscriber FILE_VERIFIED / rời / phòng đóng
+```mermaid
+flowchart TD
+    S1["1 · GET /api/v1/limits<br/>kiểm tra file đã chọn (size, số lượng), chặn ngay nếu vượt"]
+    S2["2 · POST /api/v1/rooms → room_code, host_token<br/>client sinh PIN + secret QR, hiển thị mã và QR<br/>(tùy chọn) Thêm người nhận → INVITE_UPDATE, gửi link riêng"]
+    S3["3 · Kết nối + HELLO + JOIN_ROOM(role=host, host_token)"]
+    S4["4 · Mỗi PEER_JOINED(X): PAKE_MSG ⇄ → KEY_CONFIRM ⇄<br/>hiển thị tên (lời mời / tự khai) + SAS → Duyệt → PEER_APPROVE(peer_id=X)<br/>vào bằng lời mời → INVITE_UPDATE(remove)"]
+    S5["5 · Mỗi file: sinh file_id, file_key → FILE_ANNOUNCE(targets)<br/>chờ FILE_ANNOUNCE_ACK(ok)"]
+    S6["6 · MANIFEST (mã hóa bằng pair_key của X)<br/>cho từng người đã duyệt, kể cả người duyệt muộn"]
+    S7["7 · Mỗi FILE_ACCEPT(X, file_id): KEY_WRAP(peer_id=X)<br/>bắt đầu / tiếp tục vòng gửi của file"]
+    S8["8 · Vòng gửi (6.2), song song xử lý<br/>CHUNK_ACK, RESUME_REQUEST, FILE_VERIFIED"]
+    S9["9 · Hết chunk → FILE_DONE(peer_id=0)<br/>giữ file tới khi mọi subscriber FILE_VERIFIED / rời / phòng đóng"]
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
+    S4 -. "người nhận mới" .-> S6
 ```
 
 ### 6.2 Vòng gửi một file (chạy trong `transfer.worker`)
@@ -237,18 +262,31 @@ async function sendChunk(ctx: SendContext, f: OutgoingFile, i: number, plain: Ui
 
 Chỉ đọc chunk tiếp theo sau khi `sendData` trả về → bộ nhớ trình duyệt giữ ở mức vài MB bất kể kích thước file. Khi relay điều tiết băng thông (token bucket), áp lực truyền ngược về đây một cách tự nhiên.
 
-### 6.4 Phía người nhận
+### 6.4 Phía thành viên nhận file
 
-```text
-1. Mở link QR (hoặc nhập mã) → lấy room_code (+ secret QR từ #fragment, xóa khỏi URL)
-2. Kết nối + HELLO + JOIN_ROOM(role=receiver)
-3. PAKE_MSG (byte mode đầu tiên) ⇄ → KEY_CONFIRM ⇄ → hiển thị SAS → chờ PEER_APPROVE
-4. Nhận MANIFEST → người dùng chọn file; kiểm tra navigator.storage.estimate()
-     → FILE_ACCEPT hoặc FILE_REJECT(reason) cho từng file
-5. Nhận KEY_WRAP → unwrap file_key (non-extractable) → tạo file OPFS kích thước size
-6. Vòng nhận (dưới đây); CHUNK_ACK gộp mỗi 16 chunk hoặc 200 ms
-7. Nhận FILE_DONE → còn thiếu? RESUME_REQUEST(missing) : SHA-256 từ OPFS → FILE_VERIFIED
-8. ok → cho phép Lưu / Chia sẻ; sai → xóa OPFS, báo lỗi
+```mermaid
+flowchart TD
+    R1["1 · Mở link / QR (hoặc nhập mã) → room_code, invite_id?<br/>+ secret từ fragment, xóa khỏi URL"]
+    R2["2 · Kết nối + HELLO + JOIN_ROOM(role=member, invite_id?)"]
+    R3["3 · PAKE_MSG (byte mode đầu tiên) ⇄ → KEY_CONFIRM ⇄<br/>hiển thị SAS → chờ PEER_APPROVE"]
+    R4["4 · Nhận MANIFEST → người dùng chọn file<br/>kiểm tra navigator.storage.estimate()"]
+    R4a["FILE_ACCEPT"]
+    R4b["FILE_REJECT(reason)"]
+    R5["5 · Nhận KEY_WRAP → unwrap file_key (non-extractable)<br/>tạo file OPFS kích thước size"]
+    R6["6 · Vòng nhận, CHUNK_ACK gộp mỗi 16 chunk hoặc 200 ms"]
+    R7{"7 · Nhận FILE_DONE<br/>còn thiếu chunk?"}
+    R7a["RESUME_REQUEST(missing)"]
+    R7b["SHA-256 từ OPFS → FILE_VERIFIED"]
+    R8{"8 · Hash khớp?"}
+    OK["Cho phép Lưu / Chia sẻ"]
+    BAD["Xóa OPFS, báo lỗi"]
+    R1 --> R2 --> R3 --> R4
+    R4 -->|"chọn"| R4a --> R5 --> R6 --> R7
+    R4 -->|"bỏ qua / thiếu chỗ"| R4b
+    R7 -->|"còn"| R7a --> R6
+    R7 -->|"đủ"| R7b --> R8
+    R8 -->|"ok"| OK
+    R8 -->|"sai"| BAD
 ```
 
 ```ts
@@ -270,16 +308,41 @@ for await (const frame of transport.frames()) {
 
 * Gửi `RESUME_REQUEST` khi: nhận `FILE_DONE` mà còn thiếu; sau reconnect; hoặc phát hiện mình đang tụt lại (không nhận chunk mới trong 3 s nhưng bitmap còn lỗ).
 
+### 6.5 Thành viên gửi ngược cho host (`send_policy = host_and_members`)
+
+Dùng **cùng engine** gửi / nhận như trên, chỉ đổi vai: thành viên là chủ file, host là đích.
+
+1. Thành viên bấm "Gửi file cho [tên host]" → kiểm tra `limits` → `FILE_ANNOUNCE {targets: [1]}` → chờ `FILE_ANNOUNCE_ACK`.
+2. `MANIFEST` (mã hóa bằng `pair_key`) → host thấy "Lan muốn gửi cho bạn: …" → `FILE_ACCEPT` / `FILE_REJECT`.
+3. Thành viên `KEY_WRAP(wrap_alg = 0x01)` → relay subscribe host → vòng gửi §6.2 (broadcast tới subscriber duy nhất là host).
+4. Host chạy vòng nhận §6.4, gửi `CHUNK_ACK` / `RESUME_REQUEST` / `FILE_VERIFIED` — relay tự chuyển về chủ file.
+
+Trình tự đầy đủ: [02-room-model](02-room-model.md#luồng-phụ--thành-viên-gửi-ngược-cho-host-host_and_members). Thành viên đặt `targets` khác `[1]` → `FILE_ANNOUNCE_ACK(ok = false, POLICY_VIOLATION)`.
+
+### 6.6 Tương lai: `mesh`
+
+Khi bật `send_policy = "mesh"`, luồng gửi giữ nguyên; khác biệt: thành viên chọn `targets` bất kỳ từ `ROSTER`, khóa cặp giữa 2 thành viên là `member_key` và `KEY_WRAP` dùng `wrap_alg = 0x02` ([crypto-spec §8](../security/crypto-spec.md#8-tương-lai-khóa-danh-tính-cho-mesh)).
+
 ## 7. Mất kết nối & reconnect
 
-```text
-Client                                             Relay
-  |  (mất mạng / đổi Wi-Fi ↔ 4G / app xuống nền)        |  giữ chỗ disconnect_grace (10 phút),
-  |                                                   |  báo PEER_LEFT(reason=disconnected) cho host
-  |--- kết nối lại (backoff 0,5 s → 8 s, có thể đổi transport) ->|
-  |--- HELLO → JOIN_ROOM {room_code, role, session_token} ------->|
-  |<-- ROOM_JOINED {peer_id cũ, session_token mới, limits} -------|  khôi phục subscription
-  |--- (người nhận) RESUME_REQUEST cho mọi file chưa xong ------->|
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Relay
+    participant H as Host
+    Note over C: mất mạng / đổi Wi-Fi ↔ 4G / app xuống nền
+    R->>H: PEER_LEFT(reason = disconnected)
+    Note over R: giữ chỗ trong disconnect_grace (10 phút)
+    loop backoff 0,5 s → 8 s, có thể đổi transport
+        C->>R: kết nối lại
+    end
+    C->>R: HELLO
+    C->>R: JOIN_ROOM {room_code, role, session_token}
+    R-->>C: ROOM_JOINED {peer_id cũ, session_token mới, limits}
+    Note over R: khôi phục subscription
+    R->>H: PEER_JOINED(reconnect = true)
+    C->>R: RESUME_REQUEST cho mọi file chưa xong
+    R->>H: RESUME_REQUEST
 ```
 
 * Khóa E2EE (`pair_key`, `file_key`) được nạp lại từ IndexedDB — **không chạy lại PAKE**.
@@ -293,34 +356,58 @@ Client                                             Relay
 | `RATE_LIMITED`, `IP_QUOTA_EXCEEDED`, `BUDGET_EXHAUSTED`, `SERVER_BUSY` | Có, sau `retry_after` | Hiển thị thời gian chờ; không tự thử lại liên tục |
 | `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `ROOM_QUOTA_EXCEEDED` | Không | Bỏ file khỏi danh sách, giải thích giới hạn |
 | `ROOM_FULL`, `ROOM_LOCKED` | Không | Báo người nhận liên hệ host |
+| `INVITE_INVALID` | Không | "Lời mời đã được dùng hoặc bị thu hồi" — xin host link mới |
+| `POLICY_VIOLATION`, `POLICY_NOT_SUPPORTED` | Không | Ẩn chức năng không được phép theo `send_policy`; nếu vẫn xảy ra là lỗi lập trình |
 | `PROTOCOL_VIOLATION` | Không | Lỗi lập trình: ghi log cục bộ, đóng phiên, đề nghị tải lại app |
 | `ORIGIN_NOT_ALLOWED` | Không | Lỗi cấu hình triển khai |
 | Mất kết nối transport | Có | Reconnect theo §7 |
 | Sai `KEY_CONFIRM` | Không (người nhận) | Báo "Mã không đúng", cho nhập lại bằng kết nối mới |
-| Hash không khớp | Không | Xóa file, báo lỗi; host có thể gửi lại cả file |
+| Hash không khớp | Không | Xóa file, báo lỗi; chủ file có thể gửi lại cả file |
 
 ## 9. Ví dụ: gửi 1 ảnh 3 MB cho 2 người nhận
 
-```text
-Host                                Relay                       Lan (peer 2)        Minh (peer 3)
- | POST /api/v1/rooms ------------->| 201 room_code=4821          |                   |
- | HELLO, JOIN_ROOM(host) --------->| ROOM_JOINED(peer 1)         |                   |
- |                                  |<-- JOIN_ROOM --------------|                   |
- |<- PEER_JOINED(2) ----------------|<------------------------------------ JOIN_ROOM-|
- |<- PEER_JOINED(3) ----------------|                             |                   |
- |<=== PAKE / KEY_CONFIRM ===========================>(2)          (3)<==============>|
- | PEER_APPROVE(2), PEER_APPROVE(3)->|---------------------------->|------------------>|
- | FILE_ANNOUNCE(f1, 3 MB, 3 chunk)->|                             |                   |
- |<- FILE_ANNOUNCE_ACK(ok) ---------|                             |                   |
- | MANIFEST(2), MANIFEST(3) ------->|---------------------------->|------------------>|
- |<- FILE_ACCEPT(2) ----------------|<----------------------------|                   |
- | KEY_WRAP(2) -------------------->|----------------------------> (subscribe 2)       |
- | DATA_CHUNK 0,1,2 (peer 0) ------>|----------------------------> (chỉ peer 2)        |
- |<- FILE_ACCEPT(3) ----------------|<------------------------------------------------|
- | KEY_WRAP(3) -------------------->|------------------------------------------------> (subscribe 3)
- | FILE_DONE ---------------------->|---------------------------->|------------------>|
- |                                  |<-- RESUME_REQUEST([0,3]) -----------------------| (vào muộn)
- | DATA_CHUNK 0,1,2 (peer 3) ------>|------------------------------------------------>|
- |<- FILE_VERIFIED(2, ok) ----------|<----------------------------|                   |
- |<- FILE_VERIFIED(3, ok) ----------|<------------------------------------------------|
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Relay
+    participant L as Lan (peer 2)
+    participant M as Minh (peer 3)
+    H->>R: POST /api/v1/rooms
+    R-->>H: 201 room_code = 4821
+    H->>R: HELLO, JOIN_ROOM(host)
+    R-->>H: ROOM_JOINED(peer 1)
+    L->>R: JOIN_ROOM
+    R->>H: PEER_JOINED(2)
+    M->>R: JOIN_ROOM
+    R->>H: PEER_JOINED(3)
+    Note over H,M: PAKE + KEY_CONFIRM với từng người nhận (qua relay)
+    H->>R: PEER_APPROVE(2), PEER_APPROVE(3)
+    R->>L: PEER_APPROVE
+    R->>M: PEER_APPROVE
+    H->>R: FILE_ANNOUNCE(f1, 3 MB, 3 chunk)
+    R-->>H: FILE_ANNOUNCE_ACK(ok)
+    H->>R: MANIFEST(2), MANIFEST(3)
+    R->>L: MANIFEST
+    R->>M: MANIFEST
+    L->>R: FILE_ACCEPT
+    R->>H: FILE_ACCEPT(2)
+    H->>R: KEY_WRAP(2)
+    R->>L: KEY_WRAP (subscribe peer 2)
+    H->>R: DATA_CHUNK 0, 1, 2 (peer_id = 0)
+    R->>L: DATA_CHUNK 0, 1, 2 (chỉ peer 2)
+    M->>R: FILE_ACCEPT
+    R->>H: FILE_ACCEPT(3)
+    H->>R: KEY_WRAP(3)
+    R->>M: KEY_WRAP (subscribe peer 3)
+    H->>R: FILE_DONE
+    R->>L: FILE_DONE
+    R->>M: FILE_DONE
+    M->>R: RESUME_REQUEST(missing = 0..3), vào muộn
+    R->>H: RESUME_REQUEST(3)
+    H->>R: DATA_CHUNK 0, 1, 2 (peer_id = 3)
+    R->>M: DATA_CHUNK 0, 1, 2
+    L->>R: FILE_VERIFIED(ok)
+    R->>H: FILE_VERIFIED(2, ok)
+    M->>R: FILE_VERIFIED(ok)
+    R->>H: FILE_VERIFIED(3, ok)
 ```

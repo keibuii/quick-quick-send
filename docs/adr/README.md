@@ -10,3 +10,5 @@ Mỗi quyết định kiến trúc quan trọng được ghi thành một file `
 | [0004](0004-multi-receiver-fanout-with-file-key.md) | Phòng nhiều người nhận: fan-out tại relay với `file_key` bọc theo người nhận | Accepted |
 | [0005](0005-room-actor-model.md) | Relay dùng mô hình actor theo phòng | Accepted |
 | [0006](0006-egress-budget-and-degraded-modes.md) | Ngân sách egress ngày / tháng với chế độ tiết kiệm / tạm dừng | Accepted |
+| [0007](0007-mesh-ready-room-with-phased-send-policy.md) | Phòng sẵn sàng cho "ai gửi cho ai cũng được", bật dần bằng `send_policy` | Accepted |
+| [0008](0008-shared-code-and-per-person-invites.md) | Vào phòng bằng mã chung (mặc định) và lời mời riêng dùng 1 lần (tùy chọn) | Accepted |

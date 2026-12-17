@@ -31,7 +31,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | TH-01 | Relay đọc nội dung / tên file | T1 | E2EE AES-256-GCM; `MANIFEST` mã hóa bằng `pair_key` | Relay thấy kích thước, số người nhận, thời điểm |
 | TH-02 | Relay làm MITM khi ghép đôi | T1 | PAKE (SPAKE2) dựa trên PIN / secret **không đi qua relay**; `KEY_CONFIRM`; SAS tùy chọn | Relay có 1 lần đoán PIN mỗi lượt ghép (xác suất 10⁻⁶) |
-| TH-03 | Người lạ vào phòng và nhận file | T3 | PAKE + host **duyệt từng thiết bị** + giới hạn 3 lần PAKE thất bại → khóa phòng | Người dùng bấm duyệt nhầm thiết bị lạ |
+| TH-03 | Người lạ vào phòng và nhận file | T3 | PAKE + host **duyệt từng thiết bị** (so SAS) + **lời mời riêng dùng 1 lần, tên do host đặt** + giới hạn 3 lần PAKE thất bại → khóa phòng | Người dùng bấm duyệt nhầm thiết bị lạ |
 | TH-04 | Dò `room_code` hàng loạt | T3 | Rate limit `JOIN_ROOM` theo IP, `room_code` ngẫu nhiên, phòng hết hạn | Botnet nhiều IP |
 | TH-05 | Sửa / tráo / phát lại chunk | T1, T2 | AES-GCM tag + AAD (`file_id`, `chunk_index`, `total_chunks`); SHA-256 toàn file | — |
 | TH-06 | Người bị kick tiếp tục nhận file mới | T4 | Relay xóa subscription; host không cấp `file_key` mới | Giữ được file / khóa đã nhận trước đó (không tránh được) |
@@ -46,6 +46,10 @@
 | TH-15 | Rò rỉ dữ liệu cá nhân qua log relay | T1 | Không log IP thô, `device_name`, token; băm `room_code`; giữ log 7 ngày | — |
 | TH-16 | Chiếm vai trò host chỉ bằng `room_code` | T3 | `host_token` 256-bit trả về từ `POST /api/v1/rooms`, bắt buộc khi `JOIN_ROOM(role=host)` | — |
 | TH-17 | Trang web khác gọi API / mở kết nối tới relay (lạm dụng quota) | T5 | Kiểm tra `Origin` với `server.allowed_origins` cho REST, WS, WT | Client không phải trình duyệt có thể giả `Origin` → vẫn bị quota IP chặn |
+| TH-18 | Thành viên gửi ngược file độc hại / spam cho host | T4 | Host phải **Nhận / Từ chối** từng file; quota IP của thành viên; `max_concurrent_senders`; giới hạn phòng tính chung; TH-11 áp dụng cho host khi nhận | Host vẫn có thể mở file độc hại |
+| TH-19 | *(Tương lai, `mesh`)* Host giới thiệu sai khóa danh tính trong `ROSTER` | T1 nếu host bị chiếm | `ROSTER` E2EE với từng thành viên (relay không sửa được); SAS tùy chọn giữa 2 thành viên | Thành viên phải tin host — chấp nhận vì host là chủ phòng |
+| TH-20 | Link lời mời bị chuyển tiếp / lộ trước khi người được mời dùng | T3 | Lời mời dùng 1 lần; người được mời không vào được → host biết, thu hồi (`INVITE_UPDATE`); tự duyệt chỉ nên bật khi trao link trực tiếp | Nếu bật tự duyệt và link bị lộ, kẻ dùng trước nhận được file |
+| TH-21 | Thành viên gửi bản tin vượt quyền (nhắm thành viên khác, giả làm chủ file) | T4 | Relay cưỡng chế `send_policy` + `owner_peer`; AAD của `KEY_WRAP` / `MANIFEST` gắn chiều O → T | — |
 
 ## 4. Giả định tin cậy
 

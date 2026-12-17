@@ -30,6 +30,9 @@ max_room_lifetime     = "3h"
 idle_ttl              = "15m"       # chưa có người nhận
 disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume
 max_pake_failures     = 3           # sau đó khóa phòng không nhận người mới
+max_concurrent_senders = 2          # số chủ file truyền đồng thời trong 1 phòng (host + thành viên gửi ngược)
+max_invites           = 10          # số lời mời riêng chưa dùng tối đa
+default_send_policy   = "host_and_members"   # host_only | host_and_members  ("mesh": tương lai)
 
 [capacity]
 max_connections           = 2000
@@ -70,6 +73,7 @@ keep_alive           = "10s"
 * Trường hợp nặng nhất (file 2 GB × 5 người = 10 GB egress): ~**800 lần / tháng** với 8 TB.
 * Trường hợp thường gặp (ảnh/video 200 MB × 2 người = 400 MB): ~**20 000 lần / tháng**.
 * Một IP mỗi ngày: upload tối đa 10 GB, khiến relay gửi ra tối đa 40 GB.
+* Thành viên gửi ngược cho host dùng **chung** `max_room_upload` / `max_room_egress` của phòng; quota `per_ip` tính theo IP của chính chủ file.
 
 ## Chế độ theo ngân sách băng thông
 
@@ -101,10 +105,13 @@ keep_alive           = "10s"
 | `ROOM_LOCKED` | Host đã khóa phòng |
 | `IP_QUOTA_EXCEEDED` | Vượt hạn mức theo IP (kèm `retry_after`) |
 | `RATE_LIMITED` | Tạo phòng / vào phòng quá nhanh |
-| `SERVER_BUSY` | Hết `global_buffer`, `max_rooms` hoặc `max_active_transfer_rooms` |
+| `SERVER_BUSY` | Hết `global_buffer`, `max_rooms`, `max_active_transfer_rooms` hoặc `max_concurrent_senders` của phòng |
 | `BUDGET_EXHAUSTED` | Hết ngân sách egress ngày / tháng (kèm `retry_after`) |
 | `PROTOCOL_VIOLATION` | Frame sai định dạng, chunk không hợp lệ, thiếu / sai `host_token` |
 | `ORIGIN_NOT_ALLOWED` | Header `Origin` không nằm trong `server.allowed_origins` |
+| `INVITE_INVALID` | `invite_id` lạ / đã dùng / đã thu hồi, hoặc không có lời mời khi mã chung bị tắt |
+| `POLICY_VIOLATION` | Bản tin / `targets` không được phép theo `send_policy` của phòng |
+| `POLICY_NOT_SUPPORTED` | Yêu cầu `send_policy` relay chưa hỗ trợ (`mesh`) |
 
 ## Triển khai trong code
 * **Bộ đếm theo phòng** nằm trong room actor (không cần lock).

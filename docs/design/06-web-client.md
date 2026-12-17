@@ -52,9 +52,11 @@ interface Transport {
 
 ## 4. Luồng màn hình
 
-**Host:** Chọn file → (chặn file vượt `limits`) → Màn hình phòng: mã `4821-913507` + QR + nút sao chép link → Danh sách thiết bị (chờ duyệt / SAS / Duyệt / Kick / Khóa phòng) → Tiến độ theo từng người nhận × từng file → Hoàn tất.
+**Host:** Chọn file → (chặn file vượt `limits`) → Màn hình phòng: mã chung `4821-913507` + QR + nút sao chép link; nút **"Thêm người nhận"** (nhập tên → link / QR riêng, bật / tắt tự duyệt; tùy chọn tắt mã chung) → Danh sách thiết bị (tên lời mời hoặc tên tự khai ⚠️, SAS, Duyệt / Kick / Khóa phòng) → Tiến độ theo từng thành viên × từng file → **File gửi tới bạn** (Nhận / Từ chối, tiến độ) → Hoàn tất.
 
-**Người nhận:** Nhập mã / mở link QR → Kết nối & ghép đôi (hiển thị SAS) → Chờ host duyệt → Danh sách file (tick chọn, hiện dung lượng trống) → Tiến độ → Lưu (save picker / share / tải về).
+**Thành viên:** Nhập mã / mở link → Kết nối & ghép đôi (hiển thị SAS thật to) → Chờ host duyệt → Danh sách file (tick chọn, hiện dung lượng trống) → Tiến độ → Lưu (save picker / share / tải về). Nút **"Gửi file cho [tên host]"** (chỉ hiện khi `send_policy = host_and_members`) dùng cùng luồng chọn file và tiến độ như host.
+
+> `features/send` và `features/receive` không gắn cứng với vai trò: host và thành viên đều dùng cả hai (SenderEngine / ReceiverEngine trong `core/transfer`). Vai trò chỉ quyết định UI quản lý phòng.
 
 **Trạng thái lỗi cần thiết kế:** mất mạng (đang kết nối lại), host vắng mặt, phòng bị khóa / đầy / đóng, vượt quota (kèm `retry_after`), thiếu dung lượng, hash không khớp, app bị đưa xuống nền (iOS).
 
