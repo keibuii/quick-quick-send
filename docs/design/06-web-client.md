@@ -49,6 +49,8 @@ interface Transport {
 * Kết nối: bắt đầu WT; sau ~300 ms nếu WT chưa sẵn sàng thì mở thêm WS; dùng cái thành công trước, đóng cái còn lại.
 * Ghi nhớ lựa chọn theo mạng (localStorage, hết hạn 24 h). Trình duyệt không có `WebTransport` → WS ngay.
 * Mất kết nối → reconnect với backoff (0,5 s → 8 s), gửi `JOIN_ROOM` kèm `session_token`.
+* `WebTransportConn` giữ uni stream dữ liệu **mở suốt phiên**, chỉ kết thúc bằng `WebTransport.close()`; không bao giờ `writer.close()` stream gửi giữa phiên (lỗi WebKit iOS, xem [03-wire-protocol](03-wire-protocol.md#ánh-xạ-lên-transport)).
+* Theo dõi `transport.closed`: khi phiên WT chết, hủy ngay mọi `sendData` / chờ đang treo, reconnect (ưu tiên WS nếu WT vừa chết giữa phiên), rồi resume. Lần đầu WT chết giữa phiên trên một thiết bị → ghi nhớ dùng WS.
 
 ## 4. Luồng màn hình
 

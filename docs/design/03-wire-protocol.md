@@ -107,6 +107,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 * **WebTransport:**
   * 1 **bidirectional stream** cho mọi bản tin điều khiển (mọi loại trừ `DATA_CHUNK`).
   * 1 hoặc nhiều **unidirectional stream** cho `DATA_CHUNK`. Mỗi frame tự mô tả (`file_id` + `chunk_index`) nên chunk có thể đến **không theo thứ tự**; bên nhận ghi theo offset.
+  * Uni stream **sống suốt phiên** và dùng chung cho mọi file; **không** mở / đóng stream theo từng file và **không đóng (FIN) stream gửi khi phiên còn dùng** — WebKit trên iOS cắt cả kết nối nếu nhận `MAX_STREAM_DATA` muộn cho stream đã gửi FIN ([spike WebTransport](../plan/spikes/2026-12-17-webtransport.md#nguyên-nhân-phiên-wt-chết-trên-ios)). Kết thúc file được báo bằng `FILE_DONE`, không bằng FIN.
 * **WebSocket:** mọi frame là 1 binary message trên một kết nối.
 * **Khác transport (WT ↔ WS):** relay tách frame từ phía WT và ghép lại vào 1 kết nối WS (và ngược lại); chỉ cần đọc header 12 byte (+ `file_id` với bản tin file).
 * **Chunk đến trước `KEY_WRAP`** (do control stream và data stream độc lập): bên nhận giữ tạm tối đa vài MB, phần vượt quá bỏ đi và lấy lại bằng `RESUME_REQUEST`.

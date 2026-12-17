@@ -30,18 +30,46 @@ Server trên Mac (M1). Trang thử gửi frame `qqs-protocol` thật: 10 × `PIN
 * Cả hai chạy trọn luồng `qqs-protocol` (PING, 32 MiB lên → `FILE_VERIFIED`, 32 MiB xuống).
 * **WT không nhanh hơn WS** trên các lần đo này (iPhone tải lên WT 66 so với WS 255 Mbit/s; Firefox tải xuống WT 128 so với WS 234 Mbit/s). Số liệu 1 lần chạy nên nhiễu, nhưng cùng xu hướng với loopback: QUIC tốn CPU hơn. Chưa chốt WT làm mặc định trước khi benchmark 0.5 đo CPU relay.
 * **WT tải lên chậm trên mọi trình duyệt di động dùng WebKit / Chrome** (Chrome Android 60, Safari iOS 66 Mbit/s so với WS ~260). Tải xuống WT bình thường. Chưa rõ do trang thử, server spike (flow-control) hay trình duyệt — tách bằng client Rust ở 0.5.
-* **Firefox iOS (WebKit nhúng trong app — giống trình duyệt trong Zalo / Messenger / Facebook):** kết nối, mở stream, PING đều được; **ngay khi đẩy dữ liệu lên uni stream, cả phiên WT bị đóng với `WebTransportError`** (server: `not connected`). Lặp lại 2 lần. Lỗi xảy ra *sau* khi kết nối thành công.
+* **Firefox iOS và Safari iOS:** kết nối, mở stream, PING đều được; **cả phiên WT bị đóng với `WebTransportError` ngay khi trang đóng uni stream tải lên** — nguyên nhân ở mục dưới. (Lần Safari chạy qua lúc đầu là may mắn về thời điểm.)
 * Lần thử đầu (3 mạng Wi-Fi khác) thất bại vì mạng chặn các máy trong cùng Wi-Fi (client isolation); Wi-Fi nhà thì được.
 
+## Nguyên nhân phiên WT chết trên iOS
+Debug bằng log QUIC của server (`quinn_proto`), lý do đóng kết nối (`Connection::closed()`) và log từng bước gửi kèm báo cáo:
+
+```text
+wt uni stream finished, 33555968 bytes            ← 32 MiB đã tới đủ server
+wt CLOSED: ConnectionClosed { error_code: STREAM_STATE_ERROR,
+           frame_type: MAX_STREAM_DATA, reason: "MAX_STREAM_DATA for closed stream" }   ← trình duyệt đóng
+```
+
+1. Trang gọi `writer.close()` trên uni stream → WebKit gửi FIN.
+2. Server vẫn đang đọc và gửi `MAX_STREAM_DATA` (cập nhật flow-control) — vài frame đang trên đường khi FIN tới.
+3. WebKit coi `MAX_STREAM_DATA` cho stream đã gửi FIN là vi phạm và đóng **cả kết nối**.
+
+Theo RFC 9000 §3.1, ở trạng thái *Data Sent* bên gửi **có thể nhận và phải bỏ qua** `MAX_STREAM_DATA` → **lỗi của WebKit**; server (quinn) đúng chuẩn.
+
+**Thí nghiệm xác nhận** (Safari iOS 27.3, chỉ đổi 1 biến):
+
+| Đóng uni stream sau khi tải lên | Kết quả |
+| :--- | :--- |
+| Có (4 lần, kể cả ghi từng khối 64 KiB) | ❌ phiên chết ~10 ms sau `close()` |
+| Không (`?keep=1`) | ✅ chạy trọn (lên 165 / xuống 79 Mbit/s), phiên đóng sạch `closeCode 0` |
+
+Cách tránh đã đưa vào thiết kế: uni stream dữ liệu sống suốt phiên, không FIN giữa phiên ([03-wire-protocol](../../design/03-wire-protocol.md#ánh-xạ-lên-transport), [06-web-client](../../design/06-web-client.md#3-transportadapter)). Nên báo lỗi cho WebKit (bugs.webkit.org) kèm log trên.
+
+**Vấn đề riêng, chưa giải quyết:** tải lên WT chậm trên Safari / Chrome di động; log server có `peer claims to be blocked at stream level` ở ~2,5 MB đầu → nghi cửa sổ flow-control phía server. Đo ở 0.5.
+
 ## Hệ quả cho thiết kế
+0. Uni stream dữ liệu sống suốt phiên, không FIN giữa phiên (né lỗi WebKit ở trên).
 1. Fallback sang WS **không chỉ khi kết nối thất bại**: client theo dõi `transport.closed` và tiến độ; phiên WT chết hoặc không tiến triển vài giây → kết nối lại bằng WS và resume (cơ chế resume đã có).
 2. Ghi nhớ theo thiết bị: WT từng lỗi → lần sau dùng WS ngay.
 3. Mọi thao tác ghi đang chờ phải bị hủy khi transport đóng (trang thử chưa làm nên treo tới hết thời gian chờ).
-4. Đề xuất (chốt ở 0.6 sau benchmark): **WS là mặc định, WT chỉ bật khi đo được lợi ích** — đảo lại ADR-0002.
+4. Lỗi phiên chết đã có cách tránh nên WT vẫn khả thi; còn chọn WT hay WS làm mặc định phụ thuộc vấn đề tải lên chậm → chốt ở 0.6 sau benchmark (ADR-0002).
 
 ## Còn lại
 * Safari và Firefox trên Mac — thử thêm khi tiện.
-* Lấy lý do đóng phiên chi tiết (`WebTransportError.source` / `streamErrorCode` ở trình duyệt, lý do đóng QUIC ở server) nếu cần báo lỗi cho WebKit.
+* Thử lại Firefox iOS với `?keep=1` (cùng WebKit nên kỳ vọng giống Safari).
+* Báo lỗi WebKit.
 * Đo lặp lại nhiều lần + trên mạng thật (4G, Việt Nam → Singapore) khi relay chạy trên VPS (Giai đoạn 3).
 
 ## Kết luận
