@@ -1,0 +1,112 @@
+# 07 — Giới hạn Dung lượng & Quota
+
+> Trạng thái: **Draft v0.1** · File cấu hình mẫu: [`config/relay.example.toml`](../../config/relay.example.toml)
+
+Relay không có tài khoản người dùng ở MVP, nên giới hạn được áp theo **file**, **phòng**, **IP** (IPv4 theo từng IP, IPv6 gộp theo `/64`) và **ngân sách băng thông của server**. Mọi giá trị đọc từ `relay.toml` (ghi đè được bằng biến môi trường), đổi mà không cần sửa code.
+
+Giá trị dưới đây được tính cho máy chủ mục tiêu ở [08-deployment](08-deployment.md) (**Oracle Cloud A1 — 1 OCPU / 6 GB RAM, egress miễn phí 10 TB/tháng cho cả tài khoản**) và cần chỉnh lại sau benchmark ở Giai đoạn 0.
+
+## Cấu hình `relay.toml`
+
+```toml
+[runtime]
+worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
+
+[frame]
+chunk_size_min      = "256KiB"
+chunk_size_max      = "1MiB"        # client mặc định dùng 1 MiB để giảm tải CPU
+control_frame_max   = "64KiB"
+
+[file]
+max_file_size        = "2GiB"       # 2 GB qua 4G mất ~10–18 phút; lớn hơn dễ đứt giữa chừng
+max_files_per_room   = 200
+max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 1 phòng
+retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
+
+[room]
+max_receivers         = 5           # fan-out 5 người là mức 1 core xử lý ổn với QUIC
+max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
+max_room_lifetime     = "3h"
+idle_ttl              = "15m"       # chưa có người nhận
+disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume
+max_pake_failures     = 3           # sau đó khóa phòng không nhận người mới
+
+[capacity]
+max_connections           = 2000
+max_rooms                 = 1000    # mã phòng 4 số cho phép 10 000; giới hạn thấp hơn cho máy nhỏ
+max_active_transfer_rooms = 20      # phòng đang truyền dữ liệu; vượt → SERVER_BUSY
+per_receiver_queue        = "4MiB"
+global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
+
+[bandwidth]
+global_egress        = "400Mbit/s"  # chỉnh sau benchmark (WebSocket có thể cao hơn)
+room_egress_max      = "200Mbit/s"  # một phòng không chiếm quá nửa băng thông
+# Các phòng đang truyền chia đều global_egress (fair share); phòng nhỏ không bị phòng lớn chèn.
+
+[budget]                             # chống đốt hết 10 TB egress của tài khoản
+monthly_egress       = "8TB"        # chừa ~2 TB an toàn cho các dịch vụ khác trong tài khoản
+daily_egress         = "400GiB"     # 8 TB / 30 ≈ 270 GB/ngày, cho phép ngày cao điểm ×1,5
+soft_threshold       = 0.8          # ≥ 80% → chế độ tiết kiệm
+hard_threshold       = 1.0          # 100% → tạm dừng nhận phòng mới
+billing_cycle_day    = 1            # ngày reset ngân sách tháng, khớp chu kỳ tính tiền Oracle
+timezone             = "Asia/Ho_Chi_Minh"   # ngân sách ngày reset lúc 00:00
+persist_interval     = "1m"         # ghi bộ đếm xuống đĩa; restart không làm mất số liệu
+
+[per_ip]
+max_open_rooms       = 2
+daily_upload         = "10GiB"
+daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
+room_create_rate     = "10/hour"
+join_rate            = "30/min"
+
+[transport.quic]
+receive_window       = "4MiB"       # trên mỗi kết nối
+send_window          = "4MiB"
+max_idle_timeout     = "30s"
+keep_alive           = "10s"
+```
+
+**Các con số này đủ cho mức dùng nào**
+* Trường hợp nặng nhất (file 2 GB × 5 người = 10 GB egress): ~**800 lần / tháng** với 8 TB.
+* Trường hợp thường gặp (ảnh/video 200 MB × 2 người = 400 MB): ~**20 000 lần / tháng**.
+* Một IP mỗi ngày: upload tối đa 10 GB, khiến relay gửi ra tối đa 40 GB.
+
+## Chế độ theo ngân sách băng thông
+
+| Chế độ | Điều kiện | Giới hạn cho **phòng mới** |
+| :--- | :--- | :--- |
+| **Bình thường** | < 80% ngân sách ngày và tháng | như `relay.toml` |
+| **Tiết kiệm** | ≥ 80% ngân sách ngày *hoặc* tháng | `max_file_size = 500MiB`, `max_receivers = 3`, `max_room_upload = 1GiB` |
+| **Tạm dừng** | ≥ 100% ngân sách ngày *hoặc* tháng | phòng mới nhận `BUDGET_EXHAUSTED` kèm `retry_after`; **phòng đang truyền vẫn được chạy xong** (trong giới hạn `max_room_egress`) |
+
+* Giới hạn đang áp dụng được gửi xuống client trong `limits` của `ROOM_JOINED`, nên UI hiển thị đúng mức hiện hành.
+* Bộ đếm ngày/tháng được ghi xuống đĩa mỗi `persist_interval` (file JSON nhỏ hoặc SQLite) và nạp lại khi khởi động.
+
+## Kiểm tra ở nhiều lớp
+1. **Client (trải nghiệm):** app của host chặn file vượt giới hạn **ngay khi chọn file** và báo rõ lý do ("File tối đa 2 GB"), không đợi upload rồi mới lỗi.
+2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `ERROR`, file không được phép gửi.
+3. **Relay trong lúc truyền (không tin client):**
+   * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
+   * Đếm byte upload thực tế của host và byte gửi ra (egress) theo phòng, theo IP, theo ngày/tháng. Vượt hạn mức → `CANCEL` file / đóng phòng kèm `ERROR`.
+   * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu.
+4. **Người nhận:** kiểm tra dung lượng trống (`navigator.storage.estimate()`) trước khi `FILE_ACCEPT`; không đủ → `FILE_REJECT` với lý do `insufficient_storage`.
+
+## Mã lỗi
+| `code` | Khi nào |
+| :--- | :--- |
+| `FILE_TOO_LARGE` | File vượt `max_file_size` (của chế độ hiện hành) |
+| `TOO_MANY_FILES` | Vượt `max_files_per_room` |
+| `ROOM_QUOTA_EXCEEDED` | Vượt tổng upload / egress / thời gian sống của phòng |
+| `ROOM_FULL` | Đủ `max_receivers` |
+| `ROOM_LOCKED` | Host đã khóa phòng |
+| `IP_QUOTA_EXCEEDED` | Vượt hạn mức theo IP (kèm `retry_after`) |
+| `RATE_LIMITED` | Tạo phòng / vào phòng quá nhanh |
+| `SERVER_BUSY` | Hết `global_buffer`, `max_rooms` hoặc `max_active_transfer_rooms` |
+| `BUDGET_EXHAUSTED` | Hết ngân sách egress ngày / tháng (kèm `retry_after`) |
+| `PROTOCOL_VIOLATION` | Frame sai định dạng, chunk không hợp lệ |
+
+## Triển khai trong code
+* **Bộ đếm theo phòng** nằm trong room actor (không cần lock).
+* **`QuotaManager`** giữ bộ đếm theo IP (cửa sổ 24 giờ, `DashMap<IpPrefix, Usage>`, dọn định kỳ) và **`BudgetManager`** giữ bộ đếm egress ngày/tháng + chế độ hiện hành (atomic counters, ghi đĩa định kỳ).
+* **Token bucket** (`governor`) cho `global_egress` và từng phòng, áp ở hàng đợi gửi của relay.
+* Về sau có thể chuyển bộ đếm sang Redis khi chạy nhiều relay, có tài khoản hoặc gói trả phí.

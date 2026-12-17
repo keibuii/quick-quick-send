@@ -1,0 +1,46 @@
+# Chuẩn hóa xuống dòng: lưu LF trong repo, checkout LF trên mọi OS
+* text=auto eol=lf
+
+# Source & config
+*.rs        text diff=rust
+*.ts        text
+*.tsx       text
+*.js        text
+*.mjs       text
+*.json      text
+*.toml      text
+*.yml       text
+*.yaml      text
+*.md        text diff=markdown
+*.html      text diff=html
+*.css       text diff=css
+*.sh        text eol=lf
+*.service   text eol=lf
+*.conf      text eol=lf
+
+# Script Windows (nếu có) giữ CRLF
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# Nhị phân
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.webp      binary
+*.ico       binary
+*.heic      binary
+*.woff      binary
+*.woff2     binary
+*.wasm      binary
+*.bin       binary
+
+# Lockfile & file sinh tự động: thu gọn trong diff / PR, không tính vào thống kê ngôn ngữ
+Cargo.lock                  linguist-generated=true -diff merge=binary
+pnpm-lock.yaml              linguist-generated=true -diff merge=binary
+protocol/test-vectors/**    linguist-generated=false
+crates/qqs-crypto-wasm/pkg/** linguist-generated=true
+
+# Tài liệu không tính vào thống kê ngôn ngữ
+docs/**     linguist-documentation

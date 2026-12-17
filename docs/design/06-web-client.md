@@ -1,0 +1,84 @@
+# 06 — Thiết kế Web Client (PWA, `web/`)
+
+> Trạng thái: **Draft v0.1** · Liên quan: [03-wire-protocol](03-wire-protocol.md), [04-transfer-and-resume](04-transfer-and-resume.md), [crypto-spec](../security/crypto-spec.md)
+
+## 1. Cấu trúc mã nguồn
+
+```text
+web/src/
+├── app/                 # entry, router, providers, layout, service worker register
+├── features/
+│   ├── send/            # chọn file, kiểm tra giới hạn, màn hình host (mã, QR, danh sách thiết bị, tiến độ)
+│   ├── receive/         # nhập mã / quét QR, chờ duyệt, chọn file, lưu file
+│   └── room/            # state phòng dùng chung (peers, files, trạng thái kết nối)
+├── core/                # KHÔNG phụ thuộc React — test được độc lập
+│   ├── protocol/        # codec frame (khớp crates/qqs-protocol + test vectors)
+│   ├── transport/       # TransportAdapter: WebTransportConn, WebSocketConn, race & ghi nhớ
+│   ├── crypto/          # wrapper SPAKE2 (WASM), HKDF, AES-GCM, KEY_WRAP, SAS
+│   ├── transfer/        # chunker, SenderEngine, ReceiverEngine, bitmap, resume
+│   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
+├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread
+├── ui/                  # component dùng chung (Button, ProgressBar, QrView, ...)
+└── lib/                 # tiện ích (format byte, retry, logger)
+```
+
+**Quy tắc phụ thuộc:** `features → core → lib`; `core` không import `features` / `ui`; `workers` chỉ import `core` + `lib`.
+
+## 2. Mô hình luồng (thread)
+
+| Luồng | Việc |
+| :--- | :--- |
+| Main thread | React UI, điều khiển phiên, nhận sự kiện tiến độ |
+| `transfer.worker` | Đọc `File.slice`, mã hóa / giải mã, SHA-256, ghi OPFS (`createSyncAccessHandle`), giữ kết nối transport |
+| Service worker | Cache app shell (PWA), **không** xử lý dữ liệu file |
+
+Main ↔ worker giao tiếp bằng message có kiểu (discriminated union), chuyển `ArrayBuffer` bằng *transferable* để tránh copy.
+
+## 3. TransportAdapter
+
+```ts
+interface Transport {
+  readonly kind: 'wt' | 'ws';
+  sendControl(frame: Uint8Array): Promise<void>;
+  sendData(frame: Uint8Array): Promise<void>;     // tôn trọng backpressure
+  frames(): AsyncIterable<Uint8Array>;
+  close(code?: number): void;
+}
+```
+
+* Kết nối: bắt đầu WT; sau ~300 ms nếu WT chưa sẵn sàng thì mở thêm WS; dùng cái thành công trước, đóng cái còn lại.
+* Ghi nhớ lựa chọn theo mạng (localStorage, hết hạn 24 h). Trình duyệt không có `WebTransport` → WS ngay.
+* Mất kết nối → reconnect với backoff (0,5 s → 8 s), gửi `JOIN_ROOM` kèm `session_token`.
+
+## 4. Luồng màn hình
+
+**Host:** Chọn file → (chặn file vượt `limits`) → Màn hình phòng: mã `4821-913507` + QR + nút sao chép link → Danh sách thiết bị (chờ duyệt / SAS / Duyệt / Kick / Khóa phòng) → Tiến độ theo từng người nhận × từng file → Hoàn tất.
+
+**Người nhận:** Nhập mã / mở link QR → Kết nối & ghép đôi (hiển thị SAS) → Chờ host duyệt → Danh sách file (tick chọn, hiện dung lượng trống) → Tiến độ → Lưu (save picker / share / tải về).
+
+**Trạng thái lỗi cần thiết kế:** mất mạng (đang kết nối lại), host vắng mặt, phòng bị khóa / đầy / đóng, vượt quota (kèm `retry_after`), thiếu dung lượng, hash không khớp, app bị đưa xuống nền (iOS).
+
+## 5. Lưu trữ
+
+| Dữ liệu | Nơi | Xóa khi |
+| :--- | :--- | :--- |
+| Chunk đã nhận | OPFS `/{room}/{file_id}.part` | Sau khi lưu thành công / hủy / quá 7 ngày |
+| Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
+| `session_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
+| Transport ưu tiên | localStorage | 24 h |
+
+## 6. PWA & cập nhật
+
+* `vite-plugin-pwa`, chiến lược `prompt` khi có bản mới: **không tự cập nhật giữa lúc đang truyền**.
+* CSP nghiêm ngặt, không script bên thứ ba ([security-guidelines](../security/security-guidelines.md)).
+* Ngôn ngữ mặc định: tiếng Việt; chuỗi UI đặt trong file i18n để thêm tiếng Anh sau.
+
+## Lưu ý nền tảng (rủi ro với mục tiêu "nguyên bản")
+
+* **iOS – chọn ảnh từ Photos:** iOS có thể tự chuyển HEIC → JPEG hoặc bỏ thông tin vị trí khi chọn qua `<input type="file">`. Cần kiểm chứng sớm; hướng xử lý: để `accept` không giới hạn kiểu ảnh, hướng dẫn chọn qua ứng dụng Files khi cần bản gốc tuyệt đối.
+* **Android:** photo picker có thể ẩn GPS trong EXIF. Cần kiểm chứng tương tự.
+* **iOS PWA chạy nền:** kết nối bị treo gần như ngay khi chuyển app → bù chunk / resume là bắt buộc; hiển thị cảnh báo "giữ màn hình mở" + Wake Lock. Đặc biệt quan trọng khi **host là iPhone**: host vào nền thì cả phòng dừng.
+* **Lưu trên iOS:** không có `showSaveFilePicker`; quota OPFS hạn chế → kiểm tra dung lượng trước khi `FILE_ACCEPT`.
+* **`lastModified`** của file không được giữ khi tải về (giới hạn trình duyệt) — nội dung byte và EXIF vẫn nguyên vẹn.
+* **Hỗ trợ WebTransport** khác nhau theo trình duyệt/phiên bản → fallback WebSocket luôn phải hoạt động đầy đủ.
+* **Host xử lý nhiều người nhận:** host phải chạy PAKE, bọc khóa và theo dõi tiến độ cho tối đa 5 người → giữ logic này trong Web Worker để UI không bị giật.

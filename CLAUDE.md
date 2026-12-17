@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project state
+
+QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebTransport with WebSocket fallback. The repo is at **Phase 0 (spec & spike)**: the directory skeleton, docs and deploy/config files exist, but there is **no `Cargo.toml` / `package.json` or source code yet** (directories hold `.gitkeep`). The workspace and app scaffolding is planned for Phase 1/2 — see `docs/plan/roadmap.md` before starting work.
+
+The docs in `docs/` are the source of truth (written in Vietnamese). `docs/plan/master-plan.md` is the original consolidated plan and is historical only; topic docs win on conflict.
+
+## Commands (planned — valid once Phase 1/2 scaffolding exists)
+
+```bash
+# Rust workspace (crates/)
+cargo test --workspace
+cargo test -p qqs-relay <test_name>            # single test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo deny check && cargo audit
+cargo run -p qqs-relay -- --config config/relay.example.toml
+
+# Web (web/, pnpm)
+pnpm install && pnpm dev
+pnpm lint && pnpm typecheck && pnpm test
+pnpm vitest run src/core/transfer/chunker.test.ts   # single test file
+```
+
+Toolchain: stable Rust, edition 2024, targets `aarch64-unknown-linux-gnu` (production relay) and `wasm32-unknown-unknown` (`qqs-crypto-wasm`) — see `rust-toolchain.toml`.
+
+## Architecture (big picture)
+
+- **crates/qqs-protocol** — 12-byte frame header (`version | msg_type | flags | reserved | length u32 | peer_id u32`), message types, codec, validation. Library, no tokio dependency. Spec: `docs/design/03-wire-protocol.md`.
+- **crates/qqs-relay** — WT (UDP 443) + WS (TCP 443, axum) listeners feeding a **per-room actor** (one tokio task owns all room state; `DashMap` is only a `room_code → handle` lookup). Fans out `DATA_CHUNK` to subscribed receivers via per-receiver byte-bounded queues; a receiver whose queue stays full ~2 s is marked *lagging* and skipped, then catches up via `RESUME_REQUEST`. `QuotaManager` (per IP) and `BudgetManager` (daily/monthly egress, persisted to disk) enforce `docs/design/07-limits-and-quota.md`. Design: `docs/design/05-relay-server.md`.
+- **crates/qqs-crypto-wasm** — SPAKE2 compiled to WASM for the browser.
+- **crates/qqs-loadtest** — simulated host/receivers for integration tests and benchmarks.
+- **web/** — `features/` (send, receive, room) → `core/` (protocol, transport, crypto, transfer, storage; must not import React) → `lib/`. Heavy work (AES-GCM, SHA-256 via `hash-wasm`, OPFS writes) runs in `workers/transfer.worker`. Design: `docs/design/06-web-client.md`.
+- **protocol/test-vectors/** — JSON vectors shared by the Rust and TS codecs/crypto; both must pass the same vectors.
+
+Key invariants that span multiple files:
+- **The relay is untrusted.** It may see `file_id`, sizes, chunk counts, accept/reject and ACKs (plaintext), but never file contents, names, MIME or hashes. Pairing uses SPAKE2 with a PIN/QR secret that never reaches the relay; each file has a random `file_key` that is encrypted once and wrapped per receiver (`KEY_WRAP`). Exact KDF labels, nonces and AAD are in `docs/security/crypto-spec.md`; never improvise crypto.
+- **`peer_id` routing:** host → relay means destination (`0` = relay or broadcast to the file's subscribers); relay → client means source. A receiver is subscribed to a file only after the relay forwards the host's `KEY_WRAP`.
+- **Resume state lives on clients** (OPFS chunks + IndexedDB bitmap/keys); the relay keeps only rooms, subscriptions and counters in RAM, plus a disconnect grace period.
+- **All limits come from config** (`config/relay.example.toml`; real `relay.toml` is never committed; env override `QQS_<SECTION>__<KEY>`) or, on the web side, from `limits` in `ROOM_JOINED` — never hard-code them.
+- Target host is Oracle Cloud A1, 1 OCPU / 6 GB, 10 TB/month egress for the whole account: fan-out must be zero-copy (`bytes::Bytes`), actors must never `await` network I/O, and every channel must be bounded.
+
+## Rules for changes
+
+- **Protocol or crypto changes go in one PR** that updates the spec doc, `protocol/test-vectors`, the Rust codec **and** the TS codec; incompatible changes bump the header `version` and use a `!` commit (`docs/conventions/code-conventions.md` §6).
+- Behaviour/limit changes must update the matching doc in the same PR; new or reversed architectural decisions get an ADR in `docs/adr/`.
+- Rust: `#![forbid(unsafe_code)]`, `thiserror` in libs / `anyhow` only at binary edges, no `unwrap()` outside tests, no guards held across `.await`. TS: strict mode, no `any`, network data validated before use, exhaustive `switch` on message unions.
+- Never log PIN/secret, keys, `session_token`, file names or raw IPs.
+- Language: code, identifiers and commit messages in English; docs and UI strings in Vietnamese.
+
+## Git
+
+Trunk-based, protected `main`, squash merge only. Conventional Commits with scopes `protocol | relay | crypto | web | loadtest | deploy | docs | ci` (e.g. `feat(relay): ...`). Branch prefixes `feat/ fix/ refactor/ perf/ docs/ test/ chore/ spike/`. Never add a `Claude-Session:` trailer or claude.ai session link; `Co-Authored-By:` is fine. Details: `docs/conventions/git-conventions.md`. The directory is not yet a git repository.

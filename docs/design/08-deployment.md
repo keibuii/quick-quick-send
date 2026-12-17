@@ -1,0 +1,67 @@
+# 08 — Triển khai, Hiệu năng & Vận hành
+
+> Trạng thái: **Draft v0.1** · File liên quan: [`deploy/`](../../deploy), [`config/relay.example.toml`](../../config/relay.example.toml)
+
+## Máy chủ mục tiêu
+* **Oracle Cloud Always Free — `VM.Standard.A1.Flex`, 1 OCPU (Arm Ampere, 1 core) / 6 GB RAM**, Ubuntu aarch64.
+* **Region Singapore** (RTT từ Việt Nam ~30–50 ms).
+* Egress miễn phí **10 TB/tháng cho cả tài khoản** → được quản lý bằng `[budget]` ở [07-limits-and-quota](07-limits-and-quota.md).
+* MVP chạy **1 instance** (state trong RAM).
+
+## Hiệu năng ước tính (cần xác nhận bằng benchmark)
+Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số người nhận), mỗi lần đều mã hóa/giải mã TLS hoặc QUIC → tải CPU ∝ `kích thước × (1 + N)`.
+
+| Thành phần | Ước tính | Nút thắt? |
+| :--- | :--- | :--- |
+| Mạng VM | ~1 Gbit/s (shape Flex, cần đo) | Ít khi |
+| CPU — WebSocket (TLS/TCP) | ~1 Gbit/s+ tổng vào + ra | Thường không |
+| CPU — WebTransport/QUIC (user-space, gói ~1,2 KB) | ~**300–600 Mbit/s** tổng vào + ra | **Có** |
+| RAM 6 GB | `global_buffer` 2 GiB → hàng trăm người nhận đồng thời | Không |
+| Ngân sách egress 8 TB/tháng | trung bình ~25 Mbit/s liên tục | **Giới hạn dài hạn** |
+
+| Tình huống (VN → Singapore) | Nút thắt | Thời gian ước tính |
+| :--- | :--- | :--- |
+| 10 ảnh × 5 MB, 1 người nhận, Wi-Fi | Upload người gửi | 5–10 giây |
+| 1 GB, 1 người nhận, host Wi-Fi (80–150 Mbit/s) | Upload người gửi | 1–2 phút |
+| 1 GB, 1 người nhận, host 4G (15–30 Mbit/s) | Upload người gửi | 5–9 phút |
+| 1 GB, 5 người nhận, host Wi-Fi 100 Mbit/s | Relay gửi ra 500 Mbit/s: WS kịp, QUIC chạm trần CPU | WS ~1,5 phút; QUIC ~2–3 phút |
+| Kết nối + ghép đôi + bắt đầu truyền | Vài RTT | < 0,5–1 giây |
+
+* Relay chịu ~**5–10 phòng chạy hết tốc độ** cùng lúc (host 4G, 1–2 người nhận); vượt mức đó các phòng **chia băng thông**, không lỗi.
+* Trên máy 1 core, **WebTransport có thể chậm hơn WebSocket** do tốn CPU; lợi thế của QUIC nằm ở mạng di động mất gói. Lựa chọn transport ưu tiên được quyết định bằng benchmark Giai đoạn 0.
+* Phía trình duyệt (AES-GCM Web Crypto, SHA-256 WASM, OPFS) xử lý hàng trăm MB/s → không phải nút thắt ở tốc độ < 100 Mbit/s.
+
+## Tối ưu cho 1 core
+* tokio 1 worker; **fan-out không copy** (`Bytes` đếm tham chiếu); client dùng chunk 1 MiB.
+* Bật **UDP GSO/GRO** trong `quinn`/`wtransport`; thử BBR cho QUIC.
+* *(Tuỳ chọn)* Khi CPU relay > 80%, relay báo client mới **ưu tiên WebSocket** qua `HELLO`.
+* sysctl:
+  ```bash
+  net.core.rmem_max = 16777216
+  net.core.wmem_max = 16777216
+  net.ipv4.tcp_congestion_control = bbr
+  net.core.default_qdisc = fq
+  ```
+
+## Triển khai
+* **Build** cho `aarch64-unknown-linux-gnu` (`rustls`, `quinn`/`wtransport` chạy tốt trên Arm, có tăng tốc AES phần cứng). Đóng gói bằng Docker / script để chuyển máy nhanh khi cần.
+* **Mở cổng ở 2 nơi:** `443/TCP` và `443/UDP` trong VCN Security List / NSG **và** trong `iptables` của OS (image Ubuntu của Oracle chặn sẵn). SSH giới hạn theo IP.
+* Relay phải **lắng nghe trực tiếp 443/UDP** — nginx và phần lớn CDN/reverse proxy không proxy được WebTransport. Nếu 443/TCP đứng sau proxy, lấy IP thật từ header tin cậy để tính quota.
+* **TLS** Let's Encrypt; có cơ chế **nạp lại chứng chỉ** khi gia hạn (hoặc restart có kiểm soát). Môi trường dev: `serverCertificateHashes` (cert ECDSA, hạn ≤ 14 ngày).
+* **Tài khoản Oracle:** nâng lên **Pay As You Go** (vẫn miễn phí trong hạn mức) để tránh instance Always Free bị thu hồi khi tải thấp; `[budget]` ngăn phát sinh phí vượt 10 TB.
+* Frontend PWA là file tĩnh: phục vụ từ relay hoặc từ hosting tĩnh miễn phí.
+
+## Giám sát
+* **Metrics:** số phòng / phòng đang truyền, người nhận mỗi phòng, kết nối theo transport (WT/WS), throughput vào/ra, CPU, bộ nhớ hàng đợi, số người "tụt lại", số lần bù chunk, PAKE thất bại, vượt quota theo loại, **egress đã dùng trong ngày/tháng và chế độ ngân sách hiện hành**.
+* **Cảnh báo:** CPU > 80% kéo dài, egress tháng đạt 70% / 80% / 100%, relay mất kết nối.
+
+## Checklist triển khai lần đầu
+
+1. Tạo instance `VM.Standard.A1.Flex` 1 OCPU / 6 GB, Ubuntu aarch64, region Singapore; nâng tài khoản lên Pay As You Go.
+2. Gán IP public tĩnh (reserved), trỏ DNS `relay.<domain>` (A record).
+3. Security List / NSG: mở `443/TCP`, `443/UDP`; `22/TCP` chỉ cho IP quản trị.
+4. Trong VM: mở `iptables` tương ứng (xem `deploy/oracle/`), áp `deploy/sysctl/99-quicquicsend.conf`.
+5. Cài chứng chỉ Let's Encrypt (certbot standalone / DNS-01), cấu hình hook nạp lại cert.
+6. Copy binary `aarch64` + `relay.toml` (từ `config/relay.example.toml`), cài service `deploy/systemd/`.
+7. Kiểm tra: `curl https://relay.<domain>/healthz`, kết nối WT và WS từ trình duyệt, `/metrics`.
+8. Cấu hình cảnh báo: CPU > 80%, egress tháng 70 / 80 / 100%, relay down.

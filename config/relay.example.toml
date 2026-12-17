@@ -1,0 +1,67 @@
+# QuicQuicSend relay — cấu hình mẫu cho Oracle Cloud A1 (1 OCPU / 6 GB RAM).
+# Sao chép thành relay.toml (KHÔNG commit). Giải thích: docs/design/07-limits-and-quota.md
+# Biến môi trường ghi đè: QQS_<SECTION>__<KEY>, vd QQS_BUDGET__MONTHLY_EGRESS=6TB
+
+[server]
+public_host       = "relay.example.com"
+ws_listen         = "0.0.0.0:443"      # TCP: HTTPS + WebSocket
+wt_listen         = "0.0.0.0:443"      # UDP: HTTP/3 + WebTransport
+tls_cert          = "/etc/quicquicsend/tls/fullchain.pem"
+tls_key           = "/etc/quicquicsend/tls/privkey.pem"
+state_dir         = "/var/lib/quicquicsend"   # nơi lưu budget.json
+
+[runtime]
+worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
+
+[frame]
+chunk_size_min      = "256KiB"
+chunk_size_max      = "1MiB"        # client mặc định dùng 1 MiB để giảm tải CPU
+control_frame_max   = "64KiB"
+
+[file]
+max_file_size        = "2GiB"       # 2 GB qua 4G mất ~10–18 phút; lớn hơn dễ đứt giữa chừng
+max_files_per_room   = 200
+max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 1 phòng
+retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
+
+[room]
+max_receivers         = 5           # fan-out 5 người là mức 1 core xử lý ổn với QUIC
+max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
+max_room_lifetime     = "3h"
+idle_ttl              = "15m"       # chưa có người nhận
+disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume
+max_pake_failures     = 3           # sau đó khóa phòng không nhận người mới
+
+[capacity]
+max_connections           = 2000
+max_rooms                 = 1000    # mã phòng 4 số cho phép 10 000; giới hạn thấp hơn cho máy nhỏ
+max_active_transfer_rooms = 20      # phòng đang truyền dữ liệu; vượt → SERVER_BUSY
+per_receiver_queue        = "4MiB"
+global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
+
+[bandwidth]
+global_egress        = "400Mbit/s"  # chỉnh sau benchmark (WebSocket có thể cao hơn)
+room_egress_max      = "200Mbit/s"  # một phòng không chiếm quá nửa băng thông
+# Các phòng đang truyền chia đều global_egress (fair share); phòng nhỏ không bị phòng lớn chèn.
+
+[budget]                             # chống đốt hết 10 TB egress của tài khoản
+monthly_egress       = "8TB"        # chừa ~2 TB an toàn cho các dịch vụ khác trong tài khoản
+daily_egress         = "400GiB"     # 8 TB / 30 ≈ 270 GB/ngày, cho phép ngày cao điểm ×1,5
+soft_threshold       = 0.8          # ≥ 80% → chế độ tiết kiệm
+hard_threshold       = 1.0          # 100% → tạm dừng nhận phòng mới
+billing_cycle_day    = 1            # ngày reset ngân sách tháng, khớp chu kỳ tính tiền Oracle
+timezone             = "Asia/Ho_Chi_Minh"   # ngân sách ngày reset lúc 00:00
+persist_interval     = "1m"         # ghi bộ đếm xuống đĩa; restart không làm mất số liệu
+
+[per_ip]
+max_open_rooms       = 2
+daily_upload         = "10GiB"
+daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
+room_create_rate     = "10/hour"
+join_rate            = "30/min"
+
+[transport.quic]
+receive_window       = "4MiB"       # trên mỗi kết nối
+send_window          = "4MiB"
+max_idle_timeout     = "30s"
+keep_alive           = "10s"

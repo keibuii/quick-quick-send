@@ -1,0 +1,37 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / web
+node_modules/
+web/dist/
+web/dev-dist/
+*.tsbuildinfo
+.pnpm-store/
+
+# WASM build output
+crates/qqs-crypto-wasm/pkg/
+web/src/core/crypto/wasm/
+
+# Secrets & local config (KHÔNG commit)
+.env
+.env.*
+!.env.example
+relay.toml
+*.pem
+*.key
+*.crt
+
+# Runtime state
+/state/
+*.log
+
+# Benchmark / test artefacts
+/scripts/out/
+*.bin
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

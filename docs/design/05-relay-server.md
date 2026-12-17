@@ -1,0 +1,91 @@
+# 05 — Thiết kế Relay Server (`crates/qqs-relay`)
+
+> Trạng thái: **Draft v0.1** · Liên quan: [02-room-model](02-room-model.md), [07-limits-and-quota](07-limits-and-quota.md)
+
+## 1. Cấu trúc crate
+
+```text
+crates/
+├── qqs-protocol/            # lib: header, MsgType, codec, schema JSON, validate — không phụ thuộc tokio
+│   └── src/{lib.rs, frame.rs, msg.rs, codec.rs, error.rs}
+└── qqs-relay/               # bin
+    └── src/
+        ├── main.rs          # đọc config, khởi tạo runtime, tracing, graceful shutdown
+        ├── config.rs        # struct ánh xạ relay.toml (serde) + validate
+        ├── transport/
+        │   ├── mod.rs       # trait PeerConn: recv_frame / send_frame / close
+        │   ├── wt.rs        # WebTransport: control bi-stream + uni-streams dữ liệu
+        │   └── ws.rs        # WebSocket qua axum
+        ├── http/            # REST: POST /rooms, GET /healthz, GET /metrics
+        ├── room/
+        │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>
+        │   ├── actor.rs     # vòng lặp actor, xử lý RoomCmd
+        │   ├── state.rs     # peers, subscriptions, file table, bộ đếm
+        │   └── fanout.rs    # hàng đợi theo người nhận, chính sách tụt lại
+        ├── quota/
+        │   ├── ip.rs        # QuotaManager theo IP / IPv6 /64
+        │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, ghi đĩa
+        │   └── rate.rs      # token bucket (governor)
+        └── metrics.rs
+```
+
+## 2. Mô hình task
+
+```text
+[conn task / kết nối] ──RoomCmd──► [room actor] ──Outbound──► [writer task / kết nối]
+        ▲ đọc frame, validate                │ quyết định định tuyến, đếm byte
+        └────────────────────────────────────┘
+```
+
+* **Conn task:** đọc frame từ transport, kiểm tra header & giới hạn, gửi `RoomCmd` vào actor. Một kết nối = 1 reader task + 1 writer task.
+* **Room actor:** sở hữu toàn bộ `RoomState`, xử lý tuần tự → **không lock**. Không bao giờ `await` I/O mạng trực tiếp trong actor; chỉ đẩy vào hàng đợi outbound (`try_send` + chính sách đầy).
+* **Writer task:** rút hàng đợi outbound của peer, áp token bucket, ghi ra transport.
+* **Registry:** `DashMap` chỉ dùng tra cứu `room_code → RoomHandle`; không giữ guard qua `.await`.
+
+```rust
+enum RoomCmd {
+    Join { peer: PeerInit, reply: oneshot::Sender<Result<Joined, RelayError>> },
+    Frame { from: PeerId, frame: Frame },          // Frame chứa Bytes (zero-copy)
+    Disconnected { peer: PeerId },
+    Tick,                                           // TTL, grace, lagging timeout
+}
+```
+
+## 3. Fan-out & hàng đợi
+
+* `DATA_CHUNK` broadcast: payload là `Bytes`; clone chỉ tăng refcount, không copy dữ liệu.
+* Mỗi người nhận có `OutboundQueue { bytes_in_queue, limit = per_receiver_queue }`.
+* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): tạm ngừng đọc từ host tối đa ~2 s → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%.
+* Bản tin điều khiển có hàng đợi ưu tiên riêng, không bị chặn bởi dữ liệu.
+* Gửi lại riêng (`peer_id = X`) ưu tiên thấp hơn broadcast.
+
+## 4. Quota & ngân sách
+
+* Bộ đếm theo phòng nằm trong `RoomState`.
+* `QuotaManager` (IP) và `BudgetManager` (egress ngày / tháng) dùng atomic counters, dùng chung qua `Arc`.
+* `BudgetManager` ghi `state/budget.json` mỗi `persist_interval` (ghi file tạm rồi `rename` để an toàn), nạp lại khi khởi động.
+* Chi tiết giới hạn: [07-limits-and-quota](07-limits-and-quota.md).
+
+## 5. Xử lý lỗi
+
+* `qqs-protocol`: `thiserror`, lỗi giải mã có kiểu rõ ràng (`FrameTooLarge`, `UnknownVersion`, ...).
+* `qqs-relay`: `RelayError` ánh xạ 1-1 sang `code` trong bản tin `ERROR` ([03-wire-protocol](03-wire-protocol.md)).
+* Lỗi của một kết nối **không bao giờ** làm sập actor hay process; panic trong task được bắt và ghi log.
+
+## 6. Quan sát (observability)
+
+* `tracing` với span theo `room_code` (đã băm) và `peer_id`. **Không log** IP thô, `device_name`, `session_token`.
+* `/metrics` (Prometheus): xem danh sách ở [08-deployment](08-deployment.md#giám-sát).
+* `/healthz`: trả 200 khi listener WT/WS đang chạy và `BudgetManager` đã nạp trạng thái.
+
+## 7. Khởi động & dừng
+
+* Khởi động: đọc & validate `relay.toml` → nạp budget → mở listener WS (TCP) và WT (UDP) → sẵn sàng.
+* Dừng (`SIGTERM`): ngừng nhận phòng mới → gửi `ERROR SERVER_BUSY` cho phòng mới → chờ tối đa 30 s cho phòng đang truyền → ghi budget → thoát.
+* Nạp lại chứng chỉ TLS: theo dõi file cert (hoặc `SIGHUP`) và áp cho kết nối mới.
+
+## 8. Kiểm thử
+
+* Unit: codec + test vectors, `RoomState` (thuần, không I/O), chính sách fan-out, quota.
+* Integration: relay thật + client giả lập (`crates/qqs-loadtest` ở chế độ test): 1 host + N người nhận, người nhận chậm, người vào muộn, kick, reconnect.
+* Load / benchmark: [test-plan](../plan/test-plan.md).

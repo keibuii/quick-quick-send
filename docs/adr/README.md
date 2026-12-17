@@ -1,0 +1,12 @@
+# Architecture Decision Records (ADR)
+
+Mỗi quyết định kiến trúc quan trọng được ghi thành một file `NNNN-<slug>.md` theo [template](template.md). ADR đã *Accepted* không sửa nội dung; muốn đổi thì viết ADR mới và đánh dấu ADR cũ là *Superseded by ADR-XXXX*.
+
+| # | Quyết định | Trạng thái |
+| :--- | :--- | :--- |
+| [0001](0001-relay-instead-of-p2p-for-mvp.md) | Dùng relay server thay vì P2P cho MVP | Accepted |
+| [0002](0002-webtransport-primary-websocket-fallback.md) | WebTransport làm transport chính, WebSocket làm fallback | Accepted (xem lại sau benchmark Giai đoạn 0) |
+| [0003](0003-pake-pairing.md) | Ghép đôi bằng PAKE (SPAKE2) với PIN / secret không đi qua relay | Accepted |
+| [0004](0004-multi-receiver-fanout-with-file-key.md) | Phòng nhiều người nhận: fan-out tại relay với `file_key` bọc theo người nhận | Accepted |
+| [0005](0005-room-actor-model.md) | Relay dùng mô hình actor theo phòng | Accepted |
+| [0006](0006-egress-budget-and-degraded-modes.md) | Ngân sách egress ngày / tháng với chế độ tiết kiệm / tạm dừng | Accepted |
