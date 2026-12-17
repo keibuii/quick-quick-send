@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebTransport with WebSocket fallback. The repo is at **Phase 0 (spec & spike)**: the Cargo workspace exists with only `crates/qqs-protocol` (codec + `protocol/test-vectors/frames.json`); the other crates and `web/` (no `package.json` yet) are still `.gitkeep` placeholders. See `docs/plan/roadmap.md` before starting work. The repo is local-only for now (no remote): work on a branch and squash-merge into `main` locally.
+QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebTransport with WebSocket fallback. The repo is at **Phase 0 (spec & spike)**: the Cargo workspace has `crates/qqs-protocol` (codec + `protocol/test-vectors/frames.json`), a **benchmark-only** `crates/qqs-relay` (real data path: transports, room actor, fan-out, lagging; no pairing/quota/policy yet) and `crates/qqs-loadtest` (benchmark: `deploy/bench/run.sh`); `qqs-crypto-wasm` and `web/` (no `package.json` yet) are still `.gitkeep` placeholders. See `docs/plan/roadmap.md` before starting work. The repo is local-only for now (no remote): work on a branch and squash-merge into `main` locally.
 
 The docs in `docs/` are the source of truth (written in Vietnamese). `docs/plan/master-plan.md` is the original consolidated plan and is historical only; topic docs win on conflict.
 
-## Commands (web/ and crates other than qqs-protocol are planned, not yet scaffolded)
+## Commands (web/ and qqs-crypto-wasm are planned, not yet scaffolded)
 
 ```bash
 # Rust workspace (crates/)
@@ -19,7 +19,8 @@ python3 scripts/check-doc-links.py             # check relative links/anchors in
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo deny check && cargo audit
-cargo run -p qqs-relay -- --config config/relay.example.toml
+cargo run -p qqs-relay                         # benchmark relay; flags/env only for now (--help)
+deploy/bench/run.sh                            # Docker benchmark matrix (relay pinned to 1 CPU)
 
 # Web (web/, pnpm)
 pnpm install && pnpm dev
@@ -32,7 +33,7 @@ Toolchain: stable Rust, edition 2024, targets `aarch64-unknown-linux-gnu` (produ
 ## Architecture (big picture)
 
 - **crates/qqs-protocol** — 12-byte frame header (`version | msg_type | flags | reserved | length u32 | peer_id u32`), message types, codec, validation. Library, no tokio dependency. Spec: `docs/design/03-wire-protocol.md`; REST API, endpoints and step-by-step send/receive flow: `docs/design/09-api-and-data-flow.md`.
-- **crates/qqs-relay** — WT (UDP 443) + WS (TCP 443, axum) listeners feeding a **per-room actor** (one tokio task owns all room state; `DashMap` is only a `room_code → handle` lookup). Fans out `DATA_CHUNK` to subscribed receivers via per-receiver byte-bounded queues; a receiver whose queue stays full ~2 s is marked *lagging* and skipped, then catches up via `RESUME_REQUEST`. `QuotaManager` (per IP) and `BudgetManager` (daily/monthly egress, persisted to disk) enforce `docs/design/07-limits-and-quota.md`. Design: `docs/design/05-relay-server.md`.
+- **crates/qqs-relay** — WT (UDP 443) + WS (TCP 443, axum) listeners feeding a **per-room actor** (one tokio task owns all room state; `DashMap` is only a `room_code → handle` lookup). Fans out `DATA_CHUNK` to subscribed receivers via per-receiver byte-bounded queues; a receiver that has held back the file owner ~2 s in total (decaying hold debt, only while others keep up) is marked *lagging* and skipped, then catches up via `RESUME_REQUEST`. `QuotaManager` (per IP) and `BudgetManager` (daily/monthly egress, persisted to disk) enforce `docs/design/07-limits-and-quota.md`. Design: `docs/design/05-relay-server.md`.
 - **crates/qqs-crypto-wasm** — SPAKE2 compiled to WASM for the browser.
 - **crates/qqs-loadtest** — simulated host/receivers for integration tests and benchmarks.
 - **web/** — `features/` (send, receive, room) → `core/` (protocol, transport, crypto, transfer, storage; must not import React) → `lib/`. Heavy work (AES-GCM, SHA-256 via `hash-wasm`, OPFS writes) runs in `workers/transfer.worker`. Design: `docs/design/06-web-client.md`.

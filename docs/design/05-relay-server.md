@@ -65,7 +65,7 @@ enum RoomCmd {
 
 * `DATA_CHUNK` broadcast: payload là `Bytes`; clone chỉ tăng refcount, không copy dữ liệu.
 * Mỗi người nhận có `OutboundQueue { bytes_in_queue, limit = per_receiver_queue }`.
-* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): tạm ngừng đọc từ chủ file tối đa ~2 s → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%.
+* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): mỗi subscriber được giữ chân chủ file tổng cộng tối đa `lag_timeout` (~2 s, nợ giảm 10% theo thời gian) → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%. Nếu không subscriber nào nhận được chunk (tất cả đều chậm) thì chỉ backpressure, không đánh dấu ai.
 * Bản tin điều khiển có hàng đợi ưu tiên riêng, không bị chặn bởi dữ liệu.
 * Gửi lại riêng (`peer_id = X`) ưu tiên thấp hơn broadcast.
 

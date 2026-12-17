@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/qqs-protocol"]
+members = ["crates/qqs-protocol", "crates/qqs-relay", "crates/qqs-loadtest"]
 
 [workspace.package]
 version = "0.1.0"

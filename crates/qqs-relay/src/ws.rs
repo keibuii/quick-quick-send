@@ -1,0 +1,68 @@
+//! WebSocket transport: HTTP/1.1 Upgrade (RFC 6455), one frame per binary message.
+
+use axum::extract::State;
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::response::IntoResponse;
+use futures_util::{SinkExt, StreamExt};
+use qqs_protocol::{FrameLimits, decode_frame};
+use tokio::sync::mpsc;
+
+use crate::outbound::Outgoing;
+use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
+
+#[derive(Debug, Clone)]
+pub struct WsState {
+    pub session: SessionConfig,
+    pub frame_limits: FrameLimits,
+}
+
+pub async fn upgrade(ws: WebSocketUpgrade, State(state): State<WsState>) -> impl IntoResponse {
+    let max = state.frame_limits.chunk_size as usize + 1024;
+    ws.protocols(["qqs.v1"])
+        .max_message_size(max)
+        .max_frame_size(max)
+        .on_upgrade(move |socket| handle(socket, state))
+}
+
+async fn handle(socket: WebSocket, state: WsState) {
+    let (mut sink, mut stream) = socket.split();
+    let (out, mut out_rx) = session::outbound(&state.session);
+    let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);
+
+    let writer = tokio::spawn(async move {
+        while let Some(item) = out_rx.next().await {
+            let (bytes, data_len) = match item {
+                Outgoing::Control(b) => (b, None),
+                Outgoing::Data(b) => {
+                    let n = b.len();
+                    (b, Some(n))
+                }
+            };
+            if sink.send(WsMessage::Binary(bytes)).await.is_err() {
+                break;
+            }
+            if let Some(n) = data_len {
+                out_rx.written(n);
+            }
+        }
+    });
+
+    let limits = state.frame_limits;
+    let reader = tokio::spawn(async move {
+        while let Some(Ok(msg)) = stream.next().await {
+            let WsMessage::Binary(bytes) = msg else {
+                continue;
+            };
+            let Ok(frame) = decode_frame(&bytes, &limits) else {
+                break;
+            };
+            if in_tx.send(frame).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    session::run(state.session, in_rx, out).await;
+    reader.abort();
+    writer.abort();
+}

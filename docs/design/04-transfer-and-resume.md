@@ -48,8 +48,8 @@ flowchart TD
 
 ## Backpressure & người nhận chậm
 * Mỗi người nhận có hàng đợi riêng giới hạn theo byte (vd **4 MB**).
-* Relay **ngừng đọc từ chủ file** khi có subscriber "live" bị đầy hàng đợi, nhưng chỉ chờ tối đa **~2 giây**.
-* Quá thời gian đó, subscriber bị đánh dấu **"tụt lại"**: relay **bỏ qua** các chunk broadcast cho người này (không chặn người khác) cho tới khi hàng đợi của họ rút xuống dưới 50%, rồi cho nhận live tiếp.
+* Relay **ngừng đọc từ chủ file** khi có subscriber "live" bị đầy hàng đợi, nhưng mỗi subscriber chỉ được **giữ chân chủ file tổng cộng ~2 giây** (`lag_timeout`). Relay cộng dồn thời gian chờ vào "nợ giữ chân" của subscriber đó; nợ giảm dần 10% theo thời gian thực. Tính *tổng* chứ không tính *mỗi lần chờ*: người nhận chậm nhưng vẫn rút dữ liệu đều đặn thì lần chờ nào cũng ngắn, nhưng vẫn kéo cả phòng xuống tốc độ của họ (phát hiện khi benchmark, xem [kết quả](../plan/benchmarks/2026-12-17-docker-mac.md)).
+* Hết hạn mức đó, subscriber bị đánh dấu **"tụt lại"**: relay **bỏ qua** các chunk broadcast cho người này (không chặn người khác) cho tới khi hàng đợi của họ rút xuống dưới 50%, rồi cho nhận live tiếp.
 * Các chunk bị bỏ qua tạo thành "lỗ" trong bitmap của người nhận → được bù theo mục *Bù chunk thiếu* bên dưới. Relay không cần lưu gì thêm và **không ghi đĩa**.
 * Nếu **mọi** subscriber đều chậm → relay đơn giản chạy theo tốc độ của họ (backpressure thuần).
 

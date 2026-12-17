@@ -34,9 +34,10 @@
 - [ ] Kiểm chứng picker ảnh iOS / Android: HEIC, EXIF, GPS có bị đổi không.
 
 **0.5 Benchmark bằng Docker trên Mac**
-- [ ] Relay tối thiểu cho benchmark (WS + WT, fan-out N người nhận) + `qqs-loadtest`.
-- [ ] `deploy/bench/`: relay ghim 1 core / 6 GB, client ở core khác, `tc netem` (RTT 40 ms, mất 1%).
-- [ ] Đo theo [test-plan §2](test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0); kết quả ở `docs/plan/benchmarks/`. Core M1 nhanh hơn Oracle A1 → áp hệ số an toàn 0,5–0,6.
+- [x] Relay tối thiểu cho benchmark (WS + WT, fan-out N người nhận) + `qqs-loadtest`.
+- [x] `deploy/bench/`: relay ghim 1 core, client ở core khác, `tc netem` (RTT 40 ms, mất 1%). VM Colima chỉ có 2 CPU / 2 GB nên relay giới hạn 1,5 GB RAM (relay dùng < 100 MB, không ảnh hưởng kết quả).
+- [x] Đo theo [test-plan §2](test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0); kết quả ở [`benchmarks/2026-12-17-docker-mac.md`](benchmarks/2026-12-17-docker-mac.md). Core M1 nhanh hơn Oracle A1 → áp hệ số an toàn 0,5–0,6. Tóm tắt: WT tốn ~2× CPU/GB nhưng CPU dư ở tải dự kiến; mạng sạch WS nhanh hơn, mất 1% thì WT nhanh hơn 2–4×.
+- [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật (mất gói 0,1% trong netem cho kết quả quá dao động).
 - [ ] *(Khi có VPS)* Chạy cùng image trên Oracle A1 ~10 phút để lấy hệ số quy đổi + `iperf3` từ Việt Nam.
 
 **0.6 Chốt**

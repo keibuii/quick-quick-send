@@ -1,0 +1,207 @@
+//! Per-peer outbound queue: a small priority channel for control frames and a
+//! byte-bounded channel for `DATA_CHUNK` (docs/design/05-relay-server.md §4).
+//!
+//! The room actor pushes without awaiting network I/O; the connection's writer
+//! task drains the queue onto the transport and reports progress.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use bytes::Bytes;
+use tokio::sync::{Notify, mpsc};
+
+/// Max queued control frames per peer; control traffic is tiny.
+const CONTROL_CAPACITY: usize = 256;
+/// Frame-count bound for the data channel; the real bound is `limit` bytes.
+const DATA_CAPACITY: usize = 4096;
+
+/// Sending half, held by the room actor.
+#[derive(Debug, Clone)]
+pub struct Outbound {
+    control: mpsc::Sender<Bytes>,
+    data: mpsc::Sender<Bytes>,
+    queued: Arc<AtomicUsize>,
+    drained: Arc<Notify>,
+    limit: usize,
+}
+
+/// Receiving half, owned by the connection's writer task.
+#[derive(Debug)]
+pub struct OutboundRx {
+    control: mpsc::Receiver<Bytes>,
+    data: mpsc::Receiver<Bytes>,
+    queued: Arc<AtomicUsize>,
+    drained: Arc<Notify>,
+}
+
+/// A frame ready for the wire and which lane it belongs to.
+#[derive(Debug)]
+pub enum Outgoing {
+    Control(Bytes),
+    Data(Bytes),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PushError {
+    /// The byte budget is used up; retry after the writer drains.
+    Full,
+    /// The connection is gone.
+    Closed,
+}
+
+/// Creates a queue holding at most `limit` bytes of data frames.
+#[must_use]
+pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
+    let (control_tx, control_rx) = mpsc::channel(CONTROL_CAPACITY);
+    let (data_tx, data_rx) = mpsc::channel(DATA_CAPACITY);
+    let queued = Arc::new(AtomicUsize::new(0));
+    let drained = Arc::new(Notify::new());
+    (
+        Outbound {
+            control: control_tx,
+            data: data_tx,
+            queued: queued.clone(),
+            drained: drained.clone(),
+            limit,
+        },
+        OutboundRx {
+            control: control_rx,
+            data: data_rx,
+            queued,
+            drained,
+        },
+    )
+}
+
+impl Outbound {
+    /// Queues a control frame. Control frames are never dropped for space;
+    /// a full control lane means the peer is stuck and is reported as closed.
+    pub fn push_control(&self, frame: Bytes) -> Result<(), PushError> {
+        self.control.try_send(frame).map_err(|_| PushError::Closed)
+    }
+
+    /// Queues a data frame if it fits in the byte budget. An empty queue always
+    /// accepts one frame so a frame larger than `limit` cannot block forever.
+    pub fn try_push_data(&self, frame: Bytes) -> Result<(), PushError> {
+        let len = frame.len();
+        let queued = self.queued.load(Ordering::Acquire);
+        if queued > 0 && queued + len > self.limit {
+            return Err(PushError::Full);
+        }
+        self.queued.fetch_add(len, Ordering::AcqRel);
+        self.data.try_send(frame).map_err(|e| {
+            self.queued.fetch_sub(len, Ordering::AcqRel);
+            match e {
+                mpsc::error::TrySendError::Full(_) => PushError::Full,
+                mpsc::error::TrySendError::Closed(_) => PushError::Closed,
+            }
+        })
+    }
+
+    /// Bytes currently waiting for the writer.
+    #[must_use]
+    pub fn queued_bytes(&self) -> usize {
+        self.queued.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.data.is_closed()
+    }
+
+    /// Waits until `len` more bytes fit, the peer closes, or `timeout` passes.
+    /// Returns `true` if there is room now.
+    pub async fn wait_for_room(&self, len: usize, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.drained.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let queued = self.queued_bytes();
+            if queued == 0 || queued + len <= self.limit {
+                return true;
+            }
+            if self.is_closed() {
+                return false;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                return false;
+            }
+        }
+    }
+}
+
+impl OutboundRx {
+    /// Next frame to write, control first. `None` once both lanes are closed.
+    pub async fn next(&mut self) -> Option<Outgoing> {
+        tokio::select! {
+            biased;
+            Some(c) = self.control.recv() => Some(Outgoing::Control(c)),
+            Some(d) = self.data.recv() => Some(Outgoing::Data(d)),
+            else => None,
+        }
+    }
+
+    /// Call after a data frame of `len` bytes has been written.
+    pub fn written(&self, len: usize) {
+        self.queued.fetch_sub(len, Ordering::AcqRel);
+        self.drained.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn byte_budget_is_enforced_and_released() {
+        let (out, mut rx) = channel(10);
+        assert_eq!(out.try_push_data(Bytes::from_static(&[0; 6])), Ok(()));
+        assert_eq!(
+            out.try_push_data(Bytes::from_static(&[0; 6])),
+            Err(PushError::Full)
+        );
+        let Some(Outgoing::Data(b)) = rx.next().await else {
+            panic!("expected data")
+        };
+        rx.written(b.len());
+        assert_eq!(out.try_push_data(Bytes::from_static(&[0; 6])), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn oversized_frame_fits_into_empty_queue() {
+        let (out, _rx) = channel(4);
+        assert_eq!(out.try_push_data(Bytes::from_static(&[0; 9])), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn control_overtakes_queued_data() {
+        let (out, mut rx) = channel(100);
+        out.try_push_data(Bytes::from_static(b"data")).unwrap();
+        out.push_control(Bytes::from_static(b"ctl")).unwrap();
+        assert!(matches!(rx.next().await, Some(Outgoing::Control(_))));
+        assert!(matches!(rx.next().await, Some(Outgoing::Data(_))));
+    }
+
+    #[tokio::test]
+    async fn wait_for_room_wakes_on_drain_and_times_out() {
+        let (out, mut rx) = channel(8);
+        out.try_push_data(Bytes::from_static(&[0; 8])).unwrap();
+        assert!(!out.wait_for_room(4, Duration::from_millis(20)).await);
+        let waiter = tokio::spawn({
+            let out = out.clone();
+            async move { out.wait_for_room(4, Duration::from_secs(5)).await }
+        });
+        let Some(Outgoing::Data(b)) = rx.next().await else {
+            panic!("expected data")
+        };
+        rx.written(b.len());
+        assert!(waiter.await.unwrap());
+    }
+}
