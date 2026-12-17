@@ -4,7 +4,7 @@
 
 | Giai đoạn | Nội dung | Thời lượng | Mốc phát hành |
 | :--- | :--- | :--- | :--- |
-| 0 | Đặc tả & spike & benchmark | 3–5 ngày | — |
+| 0 | Đặc tả & spike & benchmark | 5–7 ngày | — |
 | 1 | Core relay (WebSocket) | 2,5–3,5 tuần | `relay-v0.1.0` |
 | 2 | PWA + ghép đôi + E2EE + truyền file | 2,5–3,5 tuần | `web-v0.1.0` (alpha nội bộ) |
 | 3 | WebTransport + bù chunk / resume + deploy Oracle | 1–2 tuần | `v0.2.0` (beta) |
@@ -12,17 +12,35 @@
 
 ---
 
-## Giai đoạn 0 — Đặc tả, Spike & Benchmark (3–5 ngày)
+## Giai đoạn 0 — Đặc tả, Spike & Benchmark (5–7 ngày)
 
-**Việc**
-- [ ] Chốt [03-wire-protocol](../design/03-wire-protocol.md), [02-room-model](../design/02-room-model.md), [crypto-spec](../security/crypto-spec.md), [07-limits-and-quota](../design/07-limits-and-quota.md).
-- [ ] Viết bộ `protocol/test-vectors` đầu tiên (header, mỗi `msg_type` 1 vector).
-- [ ] Spike `wtransport`: echo server, kết nối từ Chrome / Safari / Firefox (dev cert bằng `serverCertificateHashes`).
-- [ ] Spike `spake2` → WASM chạy trên iOS Safari, Android Chrome.
+> Repo chỉ ở local cho tới khi quyết định đưa lên GitHub; vẫn làm theo nhánh + squash merge vào `main` như [git-conventions](../conventions/git-conventions.md).
+
+**0.1 Hạ tầng repo**
+- [ ] *(Hoãn)* Tạo repo GitHub private, bảo vệ `main`, secret scanning, Dependabot, nhãn, milestone.
+
+**0.2 Nền protocol**
+- [ ] Cargo workspace + crate `qqs-protocol`: header 12 byte, `MsgType`, encode / decode, kiểm tra header, layout `DATA_CHUNK`.
+- [ ] Bộ `protocol/test-vectors` đầu tiên (header, mỗi `msg_type` 1 vector, frame lỗi).
+- [ ] CI: fmt, clippy, test, `cargo deny`, kiểm tra link docs.
+
+**0.3 Spike WebTransport**
+- [ ] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); bảng hỗ trợ Chrome / Firefox / Safari trên Mac, iPhone, Android.
+
+**0.4 Spike PAKE & ảnh**
+- [ ] `spake2` → WASM chạy trên iOS Safari, Android Chrome; 2 bên ra cùng khóa và cùng SAS.
 - [ ] Kiểm chứng picker ảnh iOS / Android: HEIC, EXIF, GPS có bị đổi không.
-- [ ] Benchmark Oracle A1 (1 OCPU / 6 GB) theo [test-plan §2](test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0).
 
-**Tiêu chí hoàn thành:** tài liệu thiết kế ở trạng thái *Accepted*; có số liệu benchmark và đã cập nhật `config/relay.example.toml`; quyết định transport ưu tiên được ghi vào ADR.
+**0.5 Benchmark bằng Docker trên Mac**
+- [ ] Relay tối thiểu cho benchmark (WS + WT, fan-out N người nhận) + `qqs-loadtest`.
+- [ ] `deploy/bench/`: relay ghim 1 core / 6 GB, client ở core khác, `tc netem` (RTT 40 ms, mất 1%).
+- [ ] Đo theo [test-plan §2](test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0); kết quả ở `docs/plan/benchmarks/`. Core M1 nhanh hơn Oracle A1 → áp hệ số an toàn 0,5–0,6.
+- [ ] *(Khi có VPS)* Chạy cùng image trên Oracle A1 ~10 phút để lấy hệ số quy đổi + `iperf3` từ Việt Nam.
+
+**0.6 Chốt**
+- [ ] Cập nhật `config/relay.example.toml`, ADR-0002 (transport ưu tiên), đổi tài liệu thiết kế sang *Accepted*.
+
+**Tiêu chí hoàn thành:** `qqs-protocol` qua toàn bộ test vectors, CI xanh; có bảng hỗ trợ WebTransport và kết quả PAKE / ảnh trên thiết bị thật; có số đo relay giới hạn 1 core (WS và WT); đã cập nhật ADR-0002, config và trạng thái tài liệu.
 
 ## Giai đoạn 1 — Core Relay (WebSocket) (2,5–3,5 tuần)
 
