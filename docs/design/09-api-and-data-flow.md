@@ -14,6 +14,7 @@
 | WebSocket | `wss://relay.<domain>/v1/ws` (subprotocol `qqs.v1`) | Kết nối thời gian thực (fallback) |
 | Vận hành | `GET /healthz`, `GET /metrics` | Healthcheck công khai; metrics chỉ cho mạng nội bộ / token |
 
+* WebSocket mở bằng **HTTP/1.1 Upgrade** (RFC 6455, `GET` → `101`), mỗi client một kết nối TCP riêng. Relay **không** bật WebSocket qua HTTP/2 (RFC 8441): mỗi client chỉ có 1 WS nên không lợi gì từ việc dùng chung kết nối, còn flow-control của HTTP/2 thêm một chỗ có thể giới hạn tốc độ. REST vẫn có thể dùng HTTP/2.
 * Mọi endpoint chỉ qua HTTPS / HTTP/3. Relay kiểm tra header `Origin` của REST, WS và WT với `server.allowed_origins`.
 * **Không có** API tra cứu phòng theo mã (`GET /rooms/{code}`) để tránh dò phòng; người nhận vào phòng trực tiếp bằng `JOIN_ROOM`.
 

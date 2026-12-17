@@ -15,7 +15,7 @@ crates/
         ├── transport/
         │   ├── mod.rs       # trait PeerConn: recv_frame / send_frame / close
         │   ├── wt.rs        # WebTransport: control bi-stream + uni-streams dữ liệu
-        │   └── ws.rs        # WebSocket qua axum
+        │   └── ws.rs        # WebSocket qua axum: HTTP/1.1 Upgrade (RFC 6455), không bật WS qua HTTP/2 (RFC 8441)
         ├── http/            # REST: GET /api/v1/limits, POST /api/v1/rooms, GET /healthz, GET /metrics (API: 09-api-and-data-flow)
         ├── room/
         │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>
