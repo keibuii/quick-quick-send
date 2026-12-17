@@ -30,6 +30,9 @@ use wtransport::endpoint::IncomingSession;
 use wtransport::{Endpoint, Identity, ServerConfig};
 
 const WT_PORT: u16 = 4433;
+/// Second endpoint, identical except for a larger per-stream receive window.
+const WT_PORT_BIG_WINDOW: u16 = 4434;
+const BIG_STREAM_WINDOW: u32 = 16 * 1024 * 1024;
 const HTTPS_PORT: u16 = 8443;
 const HTTP_PORT: u16 = 8080;
 const CHUNK_SIZE: u32 = 1024 * 1024;
@@ -49,7 +52,7 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,wtransport=debug,quinn=debug,quinn_proto=debug".into()),
+                .unwrap_or_else(|_| "warn".into()),
         )
         .with_target(true)
         .init();
@@ -85,13 +88,23 @@ async fn main() -> Result<()> {
         sealed: Bytes::from((0..CHUNK_SIZE + 16).map(|i| (i % 251) as u8).collect::<Vec<u8>>()),
     };
 
-    let wt = Endpoint::server(
-        ServerConfig::builder()
-            .with_bind_default(WT_PORT)
-            .with_identity(identity)
-            .keep_alive_interval(Some(Duration::from_secs(3)))
-            .build(),
-    )?;
+    let make_endpoint = |port: u16, stream_window: Option<u32>| {
+        let mut transport = wtransport::config::QuicTransportConfig::default();
+        if let Some(w) = stream_window {
+            transport.stream_receive_window(w.into());
+            transport.send_window(8 * u64::from(w));
+        }
+        Endpoint::server(
+            ServerConfig::builder()
+                .with_bind_default(port)
+                .with_custom_transport(identity.clone_identity(), transport)
+                .keep_alive_interval(Some(Duration::from_secs(3)))
+                .build(),
+        )
+    };
+    let wt = make_endpoint(WT_PORT, None)?;
+    let wt_big = make_endpoint(WT_PORT_BIG_WINDOW, Some(BIG_STREAM_WINDOW))?;
+    println!("WebTransport  udp/{WT_PORT_BIG_WINDOW}  (same, stream_receive_window = {BIG_STREAM_WINDOW} bytes)");
 
     let app = Router::new()
         .route("/", get(page))
@@ -114,7 +127,8 @@ async fn main() -> Result<()> {
     tokio::select! {
         r = https => r.context("https")?,
         r = http => r.context("http")?,
-        () = accept_wt(wt, state) => {}
+        () = accept_wt(wt, state.clone(), "default-window") => {}
+        () = accept_wt(wt_big, state, "big-window") => {}
     }
     Ok(())
 }
@@ -276,11 +290,16 @@ async fn ws_session(socket: WebSocket, state: AppState) {
 
 // ------------------------------------------------------------- WebTransport
 
-async fn accept_wt(endpoint: Endpoint<wtransport::endpoint::endpoint_side::Server>, state: AppState) {
+async fn accept_wt(
+    endpoint: Endpoint<wtransport::endpoint::endpoint_side::Server>,
+    state: AppState,
+    name: &'static str,
+) {
     loop {
         let incoming = endpoint.accept().await;
         let state = state.clone();
         tokio::spawn(async move {
+            println!("[{name}] new wt connection");
             if let Err(e) = wt_session(incoming, state).await {
                 eprintln!("wt session ended: {e:#}");
             }

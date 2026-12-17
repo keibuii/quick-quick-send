@@ -30,7 +30,7 @@
 <script>
 "use strict";
 const CERT_HASH = new Uint8Array([__CERT_HASH__]);
-const WT_PORT = __WT_PORT__;
+const WT_PORT = +(new URLSearchParams(location.search).get("port") || __WT_PORT__);
 const CHUNK_SIZE = __CHUNK_SIZE__;
 const TEST_CHUNKS = 32;               // 32 MiB each way
 const T = { PING: 0x0E, PONG: 0x0F, FILE_ANNOUNCE: 0x20, FILE_ACCEPT: 0x22, DATA_CHUNK: 0x25,
@@ -247,7 +247,7 @@ $("run").onclick = async () => {
     page_scheme: location.protocol,
   };
   log("has WebTransport: " + result.has_webtransport + ", secure: " + isSecureContext);
-  result.params = { slice: SLICE, only: ONLY, keep: KEEP };
+  result.params = { slice: SLICE, only: ONLY, keep: KEEP, port: WT_PORT };
   for (const [name, fn] of [["ws", testWebSocket], ["wt", testWebTransport]].filter(([n]) => !ONLY || n === ONLY)) {
     log(`--- ${name} ---`);
     try { result[name] = await withTimeout(fn(), 90000, name + " test"); }
