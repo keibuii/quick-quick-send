@@ -5,6 +5,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # curve25519-dalek AVX-512 backend (via spake2 0.4, which pins ^4; every
+  # version 1.1.0-5.0.0 is listed). For 4.x the backend needs a nightly build
+  # on an x86 CPU with AVX-512; we build on stable for wasm32 and aarch64 only.
+  # Re-check when moving to spake2 0.5 / curve25519-dalek 5.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend unreachable: stable toolchain, wasm32/aarch64 targets" },
+]
 
 [licenses]
 version = 2

@@ -1,0 +1,29 @@
+[package]
+name = "qqs-crypto-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hkdf = "0.12"
+hmac = "0.12"
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.10"
+spake2 = "0.4"
+subtle = "2.6.1"
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+hex = "0.4.3"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+getrandom = { version = "0.2", features = ["js"] }

@@ -54,7 +54,7 @@ Host tạo mã và gửi cho người nhận (nói trực tiếp, cho quét QR, 
 ### Xác nhận đúng thiết bị khi duyệt
 
 Màn hình host hiển thị mỗi thiết bị chờ duyệt với:
-* **SAS — 4 emoji** (dẫn xuất từ `pair_key`); cùng 4 emoji hiện to trên màn hình thiết bị kia. Khớp = host đang nói chuyện trực tiếp với đúng màn hình đó.
+* **SAS — 4 emoji** (dẫn xuất từ `K_pake` qua `sas_seed`, [crypto-spec §3](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)); cùng 4 emoji hiện to trên màn hình thiết bị kia. Khớp = host đang nói chuyện trực tiếp với đúng màn hình đó.
 * Tên: tên lời mời (do host đặt) nếu vào bằng lời mời; ngược lại tên thiết bị tự khai (đánh dấu ⚠️ nếu trùng tên).
 * Gợi ý phụ (chỉ tham khảo, do relay / client báo): thời điểm vào, loại thiết bị / trình duyệt, "cùng mạng với bạn" (IP công khai trùng host).
 

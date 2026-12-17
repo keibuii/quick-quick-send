@@ -34,6 +34,10 @@ context = "qqs/v1|" || room_code || "|" || u32_be(peer_id) || "|" || invite_id  
 SPAKE2(password, idA, idB) → K_pake (32 B)
 ```
 
+* Hiện thực: crate `spake2` 0.4 (RustCrypto), `Ed25519Group`; host là phía **A** (`start_a`), thành viên là phía **B** (`start_b`). Bản tin SPAKE2 dài **33 byte** (1 byte phía + điểm nén 32 byte).
+* Payload `PAKE_MSG`: của host = bản tin SPAKE2 (33 B); của thành viên = `mode` (1 B) ‖ bản tin SPAKE2 (33 B).
+* Sai mật khẩu **không** làm SPAKE2 báo lỗi: 2 bên chỉ ra `K_pake` khác nhau, và `KEY_CONFIRM` sẽ sai.
+
 * Mỗi thành viên một phiên SPAKE2 độc lập (`peer_id` khác nhau → `context` khác nhau).
 * Dẫn xuất (HKDF-SHA256, `salt = context`, `IKM = K_pake`):
 
@@ -44,10 +48,22 @@ SPAKE2(password, idA, idB) → K_pake (32 B)
 | `confirm_member` | `"qqs/v1/confirm/member"` | 32 B |
 | `sas_seed` | `"qqs/v1/sas"` | 8 B |
 
-* `transcript = SHA-256(context || pake_msg_host || pake_msg_member)`.
+* `transcript = SHA-256(context || pake_msg_host || pake_msg_member)`, trong đó `pake_msg_*` là **payload `PAKE_MSG` đúng như đã gửi** (của thành viên gồm cả byte `mode`, nên `mode` cũng được xác nhận).
 * `KEY_CONFIRM` từ host = `HMAC(confirm_host, transcript)`; từ thành viên = `HMAC(confirm_member, transcript)`. So sánh hằng thời gian.
 * Sai → host tăng bộ đếm thất bại, kick peer; đủ `max_pake_failures` → `LOCK_ROOM`. Lời mời riêng bị dùng sai PIN không áp dụng (secret 128-bit), nhưng `KEY_CONFIRM` sai với `mode = 0x03` → host **thu hồi lời mời** đó.
-* SAS: 4 emoji chọn từ bảng 64 emoji cố định bằng 24 bit đầu của `sas_seed`.
+* SAS: `n = u24_be(sas_seed[0..3])`; emoji thứ `i` (i = 0..3, trái sang phải) là `SAS[(n >> (18 − 6i)) & 63]`, với bảng dưới (dựa trên bảng SAS của Matrix — 64 emoji dễ phân biệt, có trên mọi nền tảng; đã kiểm tra hiển thị trên iOS 18 Safari, Android Firefox, macOS Chrome).
+
+| | +0 | +1 | +2 | +3 | +4 | +5 | +6 | +7 |
+| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0** | 🐶 | 🐱 | 🦁 | 🐎 | 🦄 | 🐷 | 🐘 | 🐰 |
+| **8** | 🐼 | 🐓 | 🐧 | 🐢 | 🐟 | 🐙 | 🦋 | 🌷 |
+| **16** | 🌳 | 🌵 | 🍄 | 🌏 | 🌙 | ☁️ | 🔥 | 🍌 |
+| **24** | 🍎 | 🍓 | 🌽 | 🍕 | 🎂 | ❤️ | 😀 | 🤖 |
+| **32** | 🎩 | 👓 | 🔧 | 🎅 | 👍 | ☂️ | ⌛ | ⏰ |
+| **40** | 🎁 | 💡 | 📕 | ✏️ | 📎 | ✂️ | 🔒 | 🔑 |
+| **48** | 🔨 | ☎️ | 🏁 | 🚂 | 🚲 | ✈️ | 🚀 | 🏆 |
+| **56** | ⚽ | 🎸 | 🎺 | 🔔 | ⚓ | 🎧 | 📁 | 📌 |
+
 
 ## 4. Khóa file & bọc khóa
 
@@ -95,7 +111,7 @@ Xóa toàn bộ khóa của phòng khi: phòng đóng, người dùng bấm "H�
 
 ## 7. Test vectors bắt buộc
 
-`protocol/test-vectors/crypto/`: HKDF labels, `KEY_CONFIRM` (3 `mode`), `KEY_WRAP` (`wrap_alg = 0x01`, cả chiều host → thành viên và thành viên → host), `MANIFEST`, chunk (nonce / AAD / ciphertext), `FILE_DONE`, SAS. Cả Rust (`qqs-crypto-wasm`, `qqs-loadtest`) và TS chạy chung.
+`protocol/test-vectors/crypto/` (sinh bằng `scripts/gen-crypto-vectors.py`, độc lập với Rust/TS; không sửa tay). Đã có: `pairing.json` — `context`, HKDF labels, transcript, `KEY_CONFIRM` (3 `mode`), SAS. Còn thiếu: `KEY_CONFIRM` (3 `mode`), `KEY_WRAP` (`wrap_alg = 0x01`, cả chiều host → thành viên và thành viên → host), `MANIFEST`, chunk (nonce / AAD / ciphertext), `FILE_DONE`, SAS. Cả Rust (`qqs-crypto-wasm`, `qqs-loadtest`) và TS chạy chung.
 
 ## 8. Tương lai: khóa danh tính cho `mesh`
 

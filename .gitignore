@@ -39,3 +39,6 @@ relay.toml
 # Spike build output and results
 spikes/*/target/
 spikes/*/results.jsonl
+spikes/*/cert/
+spikes/*/results-*.jsonl
+__pycache__/

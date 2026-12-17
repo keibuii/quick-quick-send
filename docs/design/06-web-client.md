@@ -79,8 +79,10 @@ interface Transport {
 
 ## Lưu ý nền tảng (rủi ro với mục tiêu "nguyên bản")
 
-* **iOS – chọn ảnh từ Photos:** iOS có thể tự chuyển HEIC → JPEG hoặc bỏ thông tin vị trí khi chọn qua `<input type="file">`. Cần kiểm chứng sớm; hướng xử lý: để `accept` không giới hạn kiểu ảnh, hướng dẫn chọn qua ứng dụng Files khi cần bản gốc tuyệt đối.
-* **Android:** photo picker có thể ẩn GPS trong EXIF. Cần kiểm chứng tương tự.
+* **Ảnh: hệ điều hành có thể sửa file trước khi trình duyệt đọc** (đã đo, [spike 0.4](../plan/spikes/2026-12-17-pake-and-photos.md)). App chỉ cam kết được *giữ nguyên từng byte của file trình duyệt nhận được* (kiểm bằng SHA-256 đầu-cuối):
+  * **iOS, chọn từ Thư viện ảnh:** ảnh HEIC bị **chuyển sang JPEG** (giữ vị trí). **Chọn qua Tệp** thì nhận **HEIC gốc, đủ GPS**.
+  * **Android (Firefox):** chọn từ thư viện hay Files đều nhận file đã bị **xoá toạ độ GPS** (ghi đè về 0, giữ kích thước) — cơ chế `ACCESS_MEDIA_LOCATION` của Android, web app không xin được quyền này. Chưa đo Android Chrome.
+  * Hướng xử lý: không đặt `accept` cho input chọn file; UI gợi ý "Muốn gửi ảnh gốc trên iPhone: chọn qua **Tệp**"; nói rõ trong trợ giúp rằng Android có thể bỏ vị trí khỏi ảnh. Video và file khác không bị ảnh hưởng.
 * **iOS PWA chạy nền:** kết nối bị treo gần như ngay khi chuyển app → bù chunk / resume là bắt buộc; hiển thị cảnh báo "giữ màn hình mở" + Wake Lock. Đặc biệt quan trọng khi **host là iPhone**: host vào nền thì cả phòng dừng.
 * **Lưu trên iOS:** không có `showSaveFilePicker`; quota OPFS hạn chế → kiểm tra dung lượng trước khi `FILE_ACCEPT`.
 * **`lastModified`** của file không được giữ khi tải về (giới hạn trình duyệt) — nội dung byte và EXIF vẫn nguyên vẹn.
