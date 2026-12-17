@@ -5,7 +5,7 @@
 //! the channel fills and the sender's transport stops being read, which
 //! pushes back on the file owner.
 //!
-//! Not yet enforced: invites, `send_policy` targets and file / room quotas.
+//! Not yet enforced: per-IP quotas, the egress budget and its economy mode.
 
 mod actor;
 mod policy;
@@ -37,6 +37,23 @@ pub struct RoomConfig {
     pub max_receivers: u32,
     /// Unapproved members rejected or kicked before the room locks itself.
     pub max_pake_failures: u32,
+    /// Distinct file owners with a file still being sent.
+    pub max_concurrent_senders: u32,
+    /// Registered per-person invites not used yet.
+    pub max_invites: u32,
+    pub files: FileLimits,
+}
+
+/// What a `FILE_ANNOUNCE` may ask for (docs/design/07-limits-and-quota.md).
+#[derive(Debug, Clone, Copy)]
+pub struct FileLimits {
+    pub max_file_size: u64,
+    /// Files announced over the room's life.
+    pub max_files: u32,
+    /// Bytes announced over the room's life.
+    pub max_room_upload: u64,
+    pub chunk_size_min: u32,
+    pub chunk_size_max: u32,
 }
 
 /// Per-room state fixed at creation.
@@ -60,6 +77,8 @@ pub struct JoinRequest {
     pub role: Role,
     pub device_name: String,
     pub host_token: Option<String>,
+    /// Present when joining by a per-person invite.
+    pub invite_id: Option<String>,
     /// Present when reconnecting.
     pub session_token: Option<String>,
 }
@@ -102,6 +121,8 @@ pub enum JoinError {
     RoomFull,
     #[error("the room is locked")]
     RoomLocked,
+    #[error("unknown, used or revoked invite, or the room needs one")]
+    InviteInvalid,
     #[error("the relay cannot issue a session right now")]
     Unavailable,
 }
@@ -114,6 +135,7 @@ impl JoinError {
             Self::BadHostToken | Self::UnknownSession => ErrorCode::ProtocolViolation,
             Self::HostTaken | Self::RoomFull => ErrorCode::RoomFull,
             Self::RoomLocked => ErrorCode::RoomLocked,
+            Self::InviteInvalid => ErrorCode::InviteInvalid,
             Self::Unavailable => ErrorCode::ServerBusy,
         }
     }
@@ -152,6 +174,15 @@ impl RoomConfig {
             max_lifetime: Duration::from_secs(3 * 3600),
             max_receivers: 5,
             max_pake_failures: 3,
+            max_concurrent_senders: 2,
+            max_invites: 3,
+            files: FileLimits {
+                max_file_size: 1 << 30,
+                max_files: 4,
+                max_room_upload: 3 << 29,
+                chunk_size_min: 1024,
+                chunk_size_max: 1 << 20,
+            },
         }
     }
 }

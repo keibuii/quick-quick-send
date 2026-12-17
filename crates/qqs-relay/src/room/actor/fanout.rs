@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use qqs_protocol::{DataChunk, Frame};
+use qqs_protocol::Frame;
 
 use super::RoomActor;
 use crate::outbound::PushError;
@@ -44,23 +44,14 @@ impl Flow {
 
 impl RoomActor {
     pub(super) async fn on_data_chunk(&mut self, from: u32, frame: Frame) {
-        let Ok(chunk) = DataChunk::decode(&frame.payload) else {
-            return;
-        };
-        let Some(file) = self.files.get(&chunk.file_id) else {
-            return;
-        };
-        if file.owner != from || chunk.chunk_index >= file.total_chunks {
-            return;
+        match self.chunk_receivers(from, &frame) {
+            // Rewrite destination → source once; every subscriber shares these bytes.
+            Ok(targets) => {
+                self.fan_out(targets, frame.with_peer_id(from).to_bytes())
+                    .await
+            }
+            Err(refusal) => self.refuse(from, refusal),
         }
-        // Rewrite destination → source once; every subscriber shares these bytes.
-        let wire = frame.with_peer_id(from).to_bytes();
-        let targets: Vec<u32> = match frame.peer_id {
-            0 => file.subscribers.clone(),
-            to if file.subscribers.contains(&to) => vec![to],
-            _ => return,
-        };
-        self.fan_out(targets, wire).await;
     }
 
     /// Fan-out policy (docs/design/04-transfer-and-resume.md, backpressure):
@@ -161,7 +152,7 @@ mod tests {
 
     use bytes::BytesMut;
     use qqs_protocol::{
-        ControlMessage, FileAnnounce, FileId, KeyWrap, MsgType, Role, TAG_LEN, WrapAlg,
+        ControlMessage, DataChunk, FileAnnounce, FileId, KeyWrap, MsgType, Role, TAG_LEN, WrapAlg,
     };
 
     use super::super::tests::{approve, request};

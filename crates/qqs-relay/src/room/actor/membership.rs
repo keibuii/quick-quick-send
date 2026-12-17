@@ -39,6 +39,7 @@ impl RoomActor {
         if self.locked {
             return Err(JoinError::RoomLocked);
         }
+        self.check_invite(request.invite_id.as_deref())?;
         let members = self
             .peers
             .values()
@@ -50,6 +51,9 @@ impl RoomActor {
         let peer_id = self.next_peer;
         self.next_peer += 1;
         let joined = self.seat(peer_id, Role::Member, out)?;
+        if let Some(peer) = self.peers.get_mut(&peer_id) {
+            peer.invite_id = request.invite_id;
+        }
         self.idle_deadline = None;
         self.announce_member(peer_id, request.device_name, false);
         Ok(joined)
@@ -124,7 +128,7 @@ impl RoomActor {
         let msg = ControlMessage::PeerJoined(PeerJoined {
             peer_id,
             device_name,
-            invite_id: None,
+            invite_id: self.peers.get(&peer_id).and_then(|p| p.invite_id.clone()),
             reconnect,
         });
         self.send_control(HOST, &Frame::control(peer_id, &msg));
@@ -158,7 +162,9 @@ impl RoomActor {
         let was_pending = !peer.approved;
         peer.approved = approve.approved;
         self.forward(HOST, frame);
-        if !approve.approved {
+        if approve.approved {
+            self.use_invite(member);
+        } else {
             self.remove_member(member, None);
             if was_pending {
                 self.record_pairing_failure();

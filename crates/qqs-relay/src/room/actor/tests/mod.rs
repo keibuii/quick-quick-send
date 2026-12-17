@@ -1,6 +1,8 @@
 //! Room actor behaviour, driven without sockets. Shared helpers live here;
 //! the tests are split by topic.
 
+mod files;
+mod invites;
 mod lifecycle;
 mod membership;
 
@@ -12,14 +14,16 @@ use futures_util::FutureExt;
 use qqs_protocol::{
     ControlMessage, DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileAnnounce, FileId, Frame, FrameLimits,
     KeyWrap, Kick, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason, Ping, Role,
-    RoomClosedReason, WrapAlg, decode_frame,
+    RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::{HOST, RoomActor};
 use crate::outbound::{self, Outbound, OutboundRx, Outgoing};
-use crate::room::{ConnId, JoinError, JoinRequest, RoomCmd, RoomConfig, RoomInit, Token};
+use crate::room::{
+    ConnId, JoinError, JoinRequest, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token,
+};
 use crate::stats::Stats;
 
 const FILE: FileId = FileId([7; 16]);
@@ -59,6 +63,14 @@ impl Client {
         self.received().into_iter().map(|f| f.msg_type).collect()
     }
 
+    /// `(ok, code)` of the first `FILE_ANNOUNCE_ACK` queued so far.
+    fn announce_ack(&mut self) -> Option<(bool, Option<ErrorCode>)> {
+        self.messages().into_iter().find_map(|(_, m)| match m {
+            ControlMessage::FileAnnounceAck(a) => Some((a.ok, a.code)),
+            _ => None,
+        })
+    }
+
     fn error_code(&mut self) -> Option<ErrorCode> {
         self.messages().into_iter().find_map(|(_, m)| match m {
             ControlMessage::Error(e) => Some(e.code),
@@ -80,6 +92,7 @@ pub(super) fn request(role: Role) -> JoinRequest {
         role,
         device_name: "device".into(),
         host_token: None,
+        invite_id: None,
         session_token: None,
     }
 }
@@ -131,11 +144,16 @@ fn key_wrap(to: u32) -> Frame {
 }
 
 fn announce(targets: Vec<u32>) -> Frame {
+    announce_file(FILE, 10, targets)
+}
+
+fn announce_file(file_id: FileId, size: u64, targets: Vec<u32>) -> Frame {
+    let chunk_size = 1024;
     let msg = ControlMessage::FileAnnounce(FileAnnounce {
-        file_id: FILE,
-        size: 10,
-        chunk_size: 1024,
-        total_chunks: 1,
+        file_id,
+        size,
+        chunk_size,
+        total_chunks: u32::try_from(size.div_ceil(u64::from(chunk_size))).expect("small test file"),
         targets,
     });
     Frame::control(0, &msg)

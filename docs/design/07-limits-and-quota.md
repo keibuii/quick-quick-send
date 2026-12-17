@@ -92,7 +92,7 @@ keep_alive           = "10s"
 
 ## Kiểm tra ở nhiều lớp
 1. **Client (trải nghiệm):** app của host chặn file vượt giới hạn **ngay khi chọn file** và báo rõ lý do ("File tối đa 2 GB"), không đợi upload rồi mới lỗi.
-2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `ERROR`, file không được phép gửi.
+2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `FILE_ANNOUNCE_ACK(ok = false, code)` kèm mã lỗi bên dưới, file không được phép gửi. Số file và tổng dung lượng cộng dồn trên cả đời phòng.
 3. **Relay trong lúc truyền (không tin client):**
    * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
    * Đếm byte upload thực tế của host và byte gửi ra (egress) theo phòng, theo IP, theo ngày/tháng. Vượt hạn mức → `CANCEL` file / đóng phòng kèm `ERROR`.
@@ -104,7 +104,7 @@ keep_alive           = "10s"
 | :--- | :--- |
 | `FILE_TOO_LARGE` | File vượt `max_file_size` (của chế độ hiện hành) |
 | `TOO_MANY_FILES` | Vượt `max_files_per_room` |
-| `ROOM_QUOTA_EXCEEDED` | Vượt tổng upload / egress / thời gian sống của phòng |
+| `ROOM_QUOTA_EXCEEDED` | Vượt tổng upload / egress / thời gian sống của phòng, hoặc vượt `max_invites` lời mời chưa dùng |
 | `ROOM_FULL` | Đủ `max_receivers` |
 | `ROOM_LOCKED` | Host đã khóa phòng |
 | `IP_QUOTA_EXCEEDED` | Vượt hạn mức theo IP (kèm `retry_after`) |

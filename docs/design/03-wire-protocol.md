@@ -53,7 +53,7 @@ Protocol được thiết kế cho **phòng nhiều chiều** (mọi thành viê
 | `host_and_members` | Host; thành viên | host → thành viên; thành viên → **chỉ host** (`targets = [1]`) | Không | **Mặc định MVP** |
 | `mesh` | Mọi thành viên đã duyệt | bất kỳ peer đã duyệt (≠ chính mình) | Có (qua `ROSTER`) | **Tương lai** — relay MVP từ chối với `POLICY_NOT_SUPPORTED` |
 
-Bản tin vi phạm chính sách → `ERROR POLICY_VIOLATION`.
+Bản tin vi phạm chính sách → `ERROR POLICY_VIOLATION` (riêng `FILE_ANNOUNCE`: `FILE_ANNOUNCE_ACK(ok = false, POLICY_VIOLATION)`). Ngoài `mesh`, thành viên không gửi được bản tin nào có `peer_id` là thành viên khác (một bên luôn là host); `IDENTITY_KEY` / `ROSTER` → `ERROR POLICY_NOT_SUPPORTED`.
 
 ## Danh sách `msg_type`
 
@@ -157,14 +157,17 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | `msg_type` không biết | `ERROR PROTOCOL_VIOLATION`, bỏ qua frame, **giữ** kết nối |
 | Payload sai layout (vd `KEY_CONFIRM` ≠ 32 B, `KEY_WRAP` với `wrap_alg` đã biết mà phần bọc ≠ 60 B, `FILE_DONE` ≠ 64 B) | `ERROR PROTOCOL_VIOLATION`, giữ kết nối |
 | `FILE_ANNOUNCE` có `targets` rỗng hoặc `total_chunks ≠ ⌈size / chunk_size⌉`; khoảng chunk chưa sắp xếp / chưa gộp | `ERROR PROTOCOL_VIOLATION` |
+| `FILE_ANNOUNCE` đúng định dạng nhưng bị từ chối (`file_id` trùng, `chunk_size` ngoài `[chunk_size_min, chunk_size_max]`, vượt giới hạn file / phòng, `max_concurrent_senders`, `send_policy`) | `FILE_ANNOUNCE_ACK(ok = false, code)` — `code` theo [07-limits-and-quota](07-limits-and-quota.md#mã-lỗi); `targets` trùng lặp được gộp |
 | Bản tin đầu tiên không phải `HELLO` hoặc quá 5 s chưa có `HELLO` | Đóng kết nối |
 | `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
 | `JOIN_ROOM` với `invite_id` không còn hiệu lực, hoặc không có `invite_id` khi `shared_code = false` | `ERROR INVITE_INVALID` |
 | Thành viên gửi bản tin chỉ host được gửi (`PEER_APPROVE`, `KICK`, `LOCK_ROOM`, `INVITE_UPDATE`, `ROSTER`) | `ERROR PROTOCOL_VIOLATION`, kick |
 | Thành viên chưa được duyệt gửi bản tin ngoài `HELLO`, `PAKE_MSG`, `KEY_CONFIRM`, `PING` | `ERROR PROTOCOL_VIOLATION` |
-| `FILE_ANNOUNCE` có `targets` vi phạm `send_policy` (vd thành viên gửi cho thành viên khác trong MVP) | `ERROR POLICY_VIOLATION` |
+| `FILE_ANNOUNCE` có `targets` vi phạm `send_policy` (vd thành viên gửi cho thành viên khác trong MVP), đích không ở trong phòng / chưa duyệt / là chính chủ file | `FILE_ANNOUNCE_ACK(ok = false, POLICY_VIOLATION)` |
 | Bản tin file từ peer không phải chủ file (`MANIFEST`, `KEY_WRAP`, `DATA_CHUNK`, `FILE_DONE`) | `ERROR PROTOCOL_VIOLATION` |
-| `KEY_WRAP` / `MANIFEST` tới peer không nằm trong `targets` | `ERROR POLICY_VIOLATION` |
+| `KEY_WRAP` / `MANIFEST` tới peer không nằm trong `targets` (`MANIFEST` không có `file_id` dạng rõ: đích phải thuộc `targets` của ít nhất một file của người gửi) | `ERROR POLICY_VIOLATION` |
+| Phản hồi file (`FILE_ACCEPT`, `FILE_REJECT`, `CHUNK_ACK`, `RESUME_REQUEST`, `FILE_VERIFIED`) từ peer không thuộc `targets` | `ERROR POLICY_VIOLATION` |
+| `DATA_CHUNK` có phần mã hóa dài hơn `chunk_size + 16` | `ERROR PROTOCOL_VIOLATION` |
 | Bản tin chưa đúng trạng thái (vd `DATA_CHUNK` trước `FILE_ANNOUNCE_ACK`) | `ERROR PROTOCOL_VIOLATION` |
 | `chunk_index ≥ total_chunks`, `file_id` lạ | `ERROR PROTOCOL_VIOLATION` |
 | JSON sai schema / quá kích thước | `ERROR PROTOCOL_VIOLATION` |

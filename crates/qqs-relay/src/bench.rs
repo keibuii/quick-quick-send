@@ -13,7 +13,7 @@ use axum::routing::get;
 use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, FrameLimits};
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::room::{Admission, Registry, RegistryConfig, RoomConfig};
+use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig};
 use crate::session::{self, SessionConfig};
 use crate::stats::Stats;
 use crate::tls::Tls;
@@ -111,6 +111,15 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>) -> Registry {
             max_lifetime: MAX_LIFETIME,
             max_receivers: MAX_RECEIVERS,
             max_pake_failures: u32::MAX,
+            max_concurrent_senders: u32::MAX,
+            max_invites: 0,
+            files: FileLimits {
+                max_file_size: u64::MAX,
+                max_files: u32::MAX,
+                max_room_upload: u64::MAX,
+                chunk_size_min: 1,
+                chunk_size_max: u32::MAX,
+            },
         },
         max_rooms: MAX_ROOMS,
         idle_ttl: IDLE_TTL,

@@ -1,0 +1,128 @@
+//! `FILE_ANNOUNCE`: the send policy, the room's file limits and the cap on
+//! concurrent senders, then a new entry in the file table
+//! (docs/design/07-limits-and-quota.md). A well-formed announce is always
+//! answered with `FILE_ANNOUNCE_ACK`, refusals included.
+
+use std::collections::HashSet;
+
+use qqs_protocol::{ControlMessage, ErrorCode, FileAnnounce, FileAnnounceAck, Frame, Message};
+
+use super::RoomActor;
+use super::files::FileEntry;
+use crate::room::FileLimits;
+use crate::room::policy::{self, Denied, Party};
+
+/// Totals over the room's life: leaving does not give files or bytes back.
+#[derive(Debug, Default)]
+pub(super) struct Announced {
+    files: u32,
+    bytes: u64,
+}
+
+impl RoomActor {
+    pub(super) fn on_announce(&mut self, from: u32, frame: &Frame) {
+        let Ok(Message::Control(ControlMessage::FileAnnounce(announce))) = frame.message() else {
+            return self.send_error(from, ErrorCode::ProtocolViolation, "bad FILE_ANNOUNCE");
+        };
+        let mut targets = announce.targets.clone();
+        targets.sort_unstable();
+        targets.dedup();
+        let verdict = self.admit(from, &announce, &targets);
+        if verdict.is_ok() {
+            self.record(from, &announce, targets);
+        }
+        let ack = ControlMessage::FileAnnounceAck(FileAnnounceAck {
+            file_id: announce.file_id,
+            ok: verdict.is_ok(),
+            code: verdict.err().map(|d| d.code),
+            message: verdict.err().map(|d| d.reason.to_owned()),
+        });
+        self.send_control(from, &Frame::control(0, &ack));
+    }
+
+    fn admit(&self, from: u32, announce: &FileAnnounce, targets: &[u32]) -> Result<(), Denied> {
+        if self.files.contains_key(&announce.file_id) {
+            return Err(refused(
+                ErrorCode::ProtocolViolation,
+                "file_id already announced",
+            ));
+        }
+        let owner = self
+            .party(from)
+            .ok_or(refused(ErrorCode::ProtocolViolation, "no such peer"))?;
+        let parties: Vec<(u32, Option<Party>)> =
+            targets.iter().map(|&id| (id, self.party(id))).collect();
+        policy::check_targets(self.settings.send_policy, from, owner, &parties)?;
+        check_limits(&self.config.files, &self.announced, announce)?;
+        self.check_senders(from)
+    }
+
+    /// A new owner may start only while fewer than `max_concurrent_senders`
+    /// owners are sending.
+    fn check_senders(&self, from: u32) -> Result<(), Denied> {
+        let sending: HashSet<u32> = self
+            .files
+            .values()
+            .filter(|f| f.sending)
+            .map(|f| f.owner)
+            .collect();
+        if sending.contains(&from) || sending.len() < self.config.max_concurrent_senders as usize {
+            Ok(())
+        } else {
+            Err(refused(
+                ErrorCode::ServerBusy,
+                "too many senders in this room",
+            ))
+        }
+    }
+
+    fn record(&mut self, from: u32, announce: &FileAnnounce, targets: Vec<u32>) {
+        self.announced.files += 1;
+        self.announced.bytes = self.announced.bytes.saturating_add(announce.size);
+        let entry = FileEntry {
+            owner: from,
+            chunk_size: announce.chunk_size,
+            total_chunks: announce.total_chunks,
+            targets,
+            subscribers: Vec::new(),
+            sending: true,
+        };
+        self.files.insert(announce.file_id, entry);
+    }
+}
+
+fn check_limits(
+    limits: &FileLimits,
+    announced: &Announced,
+    announce: &FileAnnounce,
+) -> Result<(), Denied> {
+    if !(limits.chunk_size_min..=limits.chunk_size_max).contains(&announce.chunk_size) {
+        return Err(refused(
+            ErrorCode::ProtocolViolation,
+            "chunk_size out of range",
+        ));
+    }
+    if announce.size > limits.max_file_size {
+        return Err(refused(
+            ErrorCode::FileTooLarge,
+            "file larger than max_file_size",
+        ));
+    }
+    if announced.files >= limits.max_files {
+        return Err(refused(
+            ErrorCode::TooManyFiles,
+            "max_files_per_room reached",
+        ));
+    }
+    if announced.bytes.saturating_add(announce.size) > limits.max_room_upload {
+        return Err(refused(
+            ErrorCode::RoomQuotaExceeded,
+            "max_room_upload reached",
+        ));
+    }
+    Ok(())
+}
+
+const fn refused(code: ErrorCode, reason: &'static str) -> Denied {
+    Denied { code, reason }
+}

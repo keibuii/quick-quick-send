@@ -123,6 +123,7 @@ async fn enter_room(
             role: join.role,
             device_name: join.device_name,
             host_token: join.host_token,
+            invite_id: join.invite_id,
             session_token: join.session_token,
         },
         out: out.clone(),

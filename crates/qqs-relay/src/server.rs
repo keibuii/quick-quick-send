@@ -10,7 +10,7 @@ use wtransport::{Endpoint, ServerConfig};
 use crate::config::{Config, WtMode};
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
-use crate::room::{Admission, Registry, RegistryConfig, RoomConfig};
+use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig};
 use crate::session::SessionConfig;
 use crate::stats::Stats;
 use crate::tls::Tls;
@@ -101,6 +101,15 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
             max_lifetime: config.room.max_room_lifetime.0,
             max_receivers: config.room.max_receivers,
             max_pake_failures: config.room.max_pake_failures,
+            max_concurrent_senders: config.room.max_concurrent_senders,
+            max_invites: config.room.max_invites,
+            files: FileLimits {
+                max_file_size: config.file.max_file_size.0,
+                max_files: config.file.max_files_per_room,
+                max_room_upload: config.file.max_room_upload.0,
+                chunk_size_min: u32::try_from(config.frame.chunk_size_min.0)?,
+                chunk_size_max: u32::try_from(config.frame.chunk_size_max.0)?,
+            },
         },
         max_rooms: usize::try_from(config.capacity.max_rooms)?,
         idle_ttl: config.room.idle_ttl.0,

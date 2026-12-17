@@ -37,7 +37,9 @@ Host tạo mã và gửi cho người nhận (nói trực tiếp, cho quét QR, 
 | Khi bị chuyển tiếp / lộ | Người lạ vào được, chỉ bị chặn ở bước duyệt | Người lạ dùng trước → Lan không vào được → host biết link bị lộ, thu hồi |
 
 * Host có thể **tắt mã chung** (`shared_code = false`) để phòng chỉ nhận người có lời mời.
-* Lời mời được đăng ký với relay bằng `INVITE_UPDATE` (chỉ `invite_id`, không có secret); relay từ chối `JOIN_ROOM` có `invite_id` lạ / đã thu hồi.
+* Lời mời được đăng ký với relay bằng `INVITE_UPDATE` (chỉ `invite_id`, không có secret); relay từ chối `JOIN_ROOM` có `invite_id` lạ / đã dùng / đã thu hồi, hoặc không có `invite_id` khi `shared_code = false` (`INVITE_INVALID`).
+* Phía relay, một lời mời **bị giữ** bởi thành viên đã vào bằng nó (người khác không vào bằng nó được), **hết hiệu lực** khi host duyệt thành viên đó (`PEER_APPROVE(true)`), và **được trả lại** nếu thành viên đó bị từ chối hoặc rời phòng trước khi được duyệt. `INVITE_UPDATE(remove)` của host sau đó không còn bắt buộc nhưng vô hại.
+* `INVITE_UPDATE` được áp dụng trọn vẹn hoặc không gì cả: `invite_id` sai dạng (base64url, 1–32 ký tự) → `ERROR PROTOCOL_VIOLATION`; vượt `max_invites` lời mời chưa dùng → `ERROR ROOM_QUOTA_EXCEEDED`.
 
 ### Mã chung
 
@@ -135,7 +137,9 @@ sequenceDiagram
 * **Rời phòng:** thành viên rời không ảnh hưởng ai khác; các file **do thành viên đó làm chủ** bị hủy (`CANCEL`) sau `disconnect_grace`. Host mất kết nối → phòng giữ trong thời gian ân hạn; hết hạn → đóng phòng, báo cho mọi thành viên.
 * **Kick:** host gửi `KICK(peer_id)` → relay ngắt kết nối, hủy mọi subscription và mọi file do peer đó làm chủ; không ai cấp `file_key` mới cho peer bị kick.
 * **Chủ file giữ file:** chủ file cần giữ quyền truy cập file cho tới khi mọi subscriber đã `FILE_VERIFIED`, rời phòng hoặc hết thời gian chờ.
-* **Đồng thời:** tối đa `max_concurrent_senders` chủ file đang truyền trong một phòng (mặc định 2); vượt → `FILE_ANNOUNCE_ACK(ok = false, SERVER_BUSY)`.
+* **Đồng thời:** tối đa `max_concurrent_senders` chủ file đang truyền trong một phòng (mặc định 2); vượt → `FILE_ANNOUNCE_ACK(ok = false, SERVER_BUSY)`. Một file được tính là "đang truyền" từ `FILE_ANNOUNCE` tới khi chủ file gửi `FILE_DONE` hoặc `CANCEL` nó; phần gửi lại sau `FILE_DONE` (theo `RESUME_REQUEST`) không chiếm chỗ.
+* **Giới hạn file tính trên cả đời phòng:** `max_files_per_room` và `max_room_upload` cộng dồn mọi `FILE_ANNOUNCE` được chấp nhận; file bị hủy hoặc chủ file rời phòng không trả lại hạn mức.
+* **Hủy file:** `CANCEL` của chủ file gửi tới **mọi đích** của file và dừng fan-out; `CANCEL` của một đích chỉ hủy đăng ký đích đó và được chuyển cho chủ file. `CANCEL` không có `file_id` áp dụng cho mọi file mà người gửi làm chủ hoặc là đích; relay chuyển tiếp thành từng `CANCEL` có `file_id`.
 
 ## Vòng đời phòng
 

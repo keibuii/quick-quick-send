@@ -1,15 +1,18 @@
 //! The room actor: owns all room state and handles one command at a time.
-//! Membership lives in [`membership`], the file table in [`files`] and data
-//! fan-out in [`fanout`]; every frame passes [`policy::check`] first.
+//! Membership lives in [`membership`] and [`invites`], the file table in
+//! [`files`] and [`announce`], and data fan-out in [`fanout`]; every frame
+//! passes [`policy::check`] first.
 
+mod announce;
 mod fanout;
 mod files;
+mod invites;
 mod membership;
 mod peer;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use qqs_protocol::{
@@ -18,6 +21,7 @@ use qqs_protocol::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use self::announce::Announced;
 use self::files::FileEntry;
 use self::peer::Peer;
 use super::policy::{self, Party};
@@ -42,7 +46,11 @@ pub(super) struct RoomActor {
     closing: Option<RoomClosedReason>,
     stats: Arc<Stats>,
     peers: HashMap<u32, Peer>,
+    /// Registered `invite_id`s not used yet.
+    invites: HashSet<String>,
     files: HashMap<FileId, FileEntry>,
+    /// Totals over the room's life, for the room's file limits.
+    announced: Announced,
     next_peer: u32,
     next_conn: u64,
 }
@@ -61,7 +69,9 @@ impl RoomActor {
             closing: None,
             stats,
             peers: HashMap::new(),
+            invites: HashSet::new(),
             files: HashMap::new(),
+            announced: Announced::default(),
             next_peer: HOST + 1,
             next_conn: 0,
         }
@@ -133,21 +143,34 @@ impl RoomActor {
                 None => return self.send_error(from, ErrorCode::ProtocolViolation, "no such peer"),
             },
         };
-        if let Err(denied) = policy::check(sender, frame.msg_type, to) {
+        let send_policy = self.settings.send_policy;
+        if let Err(denied) = policy::check(send_policy, sender, frame.msg_type, to) {
             return self.send_error(from, denied.code, denied.reason);
         }
+        self.dispatch(from, frame).await;
+    }
+
+    async fn dispatch(&mut self, from: u32, frame: Frame) {
         match frame.msg_type {
             MsgType::Ping => self.on_ping(from, &frame),
             MsgType::PeerApprove => self.on_approve(&frame),
             MsgType::Kick => self.on_kick(&frame),
             MsgType::LockRoom => self.on_lock(&frame),
-            // Invites are registered in the next Phase 1 step.
-            MsgType::InviteUpdate => {}
+            MsgType::InviteUpdate => self.on_invite_update(&frame),
             MsgType::FileAnnounce => self.on_announce(from, &frame),
-            MsgType::KeyWrap => self.on_key_wrap(from, frame),
+            MsgType::Manifest => self.on_manifest(from, &frame),
+            MsgType::KeyWrap => self.on_key_wrap(from, &frame),
             MsgType::DataChunk => self.on_data_chunk(from, frame).await,
-            MsgType::FileDone if frame.peer_id == 0 => self.on_file_done(from, &frame),
-            _ if frame.peer_id != 0 => self.forward(from, &frame),
+            MsgType::FileDone => self.on_file_done(from, &frame),
+            MsgType::FileAccept
+            | MsgType::FileReject
+            | MsgType::ChunkAck
+            | MsgType::ResumeRequest
+            | MsgType::FileVerified => self.on_feedback(from, &frame),
+            MsgType::Cancel => self.on_cancel(from, &frame),
+            MsgType::PakeMsg | MsgType::KeyConfirm | MsgType::Error if frame.peer_id != 0 => {
+                self.forward(from, &frame);
+            }
             _ => {}
         }
     }

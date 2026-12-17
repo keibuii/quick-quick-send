@@ -1,7 +1,10 @@
-//! The file table: who owns each file and who is subscribed to it
-//! (docs/design/02-room-model.md, rules).
+//! The file table (owner, targets, subscribers) and the routing of file
+//! messages by it (docs/design/03-wire-protocol.md, `peer_id` routing and
+//! relay checks). New entries come from [`super::announce`].
 
-use qqs_protocol::{Cancel, ControlMessage, ErrorCode, FileAnnounceAck, FileId, Frame, Message};
+use qqs_protocol::{
+    Cancel, ControlMessage, DataChunk, ErrorCode, FileId, Frame, Message, MsgType, TAG_LEN,
+};
 
 use super::RoomActor;
 
@@ -11,67 +14,175 @@ const OWNER_LEFT: &str = "owner_left";
 #[derive(Debug)]
 pub(super) struct FileEntry {
     pub(super) owner: u32,
+    pub(super) chunk_size: u32,
     pub(super) total_chunks: u32,
+    /// Peers the owner announced the file to.
+    pub(super) targets: Vec<u32>,
+    /// Targets given the file key (`KEY_WRAP`); data fans out to them.
     pub(super) subscribers: Vec<u32>,
+    /// Until `FILE_DONE` or the owner cancels; counts towards
+    /// `max_concurrent_senders`.
+    pub(super) sending: bool,
 }
 
+/// Why a file message is refused, sent back as `ERROR`.
+pub(super) type Refusal = (ErrorCode, &'static str);
+
+const UNKNOWN_FILE: Refusal = (ErrorCode::ProtocolViolation, "unknown file_id");
+const NOT_OWNER: Refusal = (ErrorCode::ProtocolViolation, "not the file owner");
+const NOT_A_TARGET: Refusal = (ErrorCode::PolicyViolation, "not a target of this file");
+
 impl RoomActor {
-    pub(super) fn on_announce(&mut self, from: u32, frame: &Frame) {
-        let Ok(Message::Control(ControlMessage::FileAnnounce(a))) = frame.message() else {
-            return self.send_error(from, ErrorCode::ProtocolViolation, "bad FILE_ANNOUNCE");
-        };
-        let entry = FileEntry {
-            owner: from,
-            total_chunks: a.total_chunks,
-            subscribers: Vec::new(),
-        };
-        self.files.insert(a.file_id, entry);
-        let ack = ControlMessage::FileAnnounceAck(FileAnnounceAck {
-            file_id: a.file_id,
-            ok: true,
-            code: None,
-            message: None,
-        });
-        self.send_control(from, &Frame::control(0, &ack));
+    fn owned_file(&mut self, from: u32, file_id: FileId) -> Result<&mut FileEntry, Refusal> {
+        match self.files.get_mut(&file_id) {
+            None => Err(UNKNOWN_FILE),
+            Some(file) if file.owner != from => Err(NOT_OWNER),
+            Some(file) => Ok(file),
+        }
+    }
+
+    /// Only to a peer the owner announced one of its files to.
+    pub(super) fn on_manifest(&self, from: u32, frame: &Frame) {
+        let to = frame.peer_id;
+        let invited = self
+            .files
+            .values()
+            .any(|f| f.owner == from && f.targets.contains(&to));
+        if invited {
+            self.forward(from, frame);
+        } else {
+            self.refuse(from, NOT_A_TARGET);
+        }
     }
 
     /// Forwards the owner's `KEY_WRAP` and subscribes its target to the file.
-    pub(super) fn on_key_wrap(&mut self, from: u32, frame: Frame) {
+    pub(super) fn on_key_wrap(&mut self, from: u32, frame: &Frame) {
         let Ok(Message::KeyWrap(wrap)) = frame.message() else {
-            return;
+            return self.send_error(from, ErrorCode::ProtocolViolation, "bad KEY_WRAP");
         };
-        let to = frame.peer_id;
-        let Some(file) = self.files.get_mut(&wrap.file_id) else {
-            return;
-        };
-        if file.owner != from || !self.peers.contains_key(&to) {
-            return;
+        match self.subscribe(from, wrap.file_id, frame.peer_id) {
+            Ok(()) => self.forward(from, frame),
+            Err(refusal) => self.refuse(from, refusal),
+        }
+    }
+
+    fn subscribe(&mut self, from: u32, file_id: FileId, to: u32) -> Result<(), Refusal> {
+        let file = self.owned_file(from, file_id)?;
+        if !file.targets.contains(&to) {
+            return Err(NOT_A_TARGET);
         }
         if !file.subscribers.contains(&to) {
             file.subscribers.push(to);
         }
-        self.send_control(to, &frame.with_peer_id(from));
+        Ok(())
     }
 
-    pub(super) fn on_file_done(&self, from: u32, frame: &Frame) {
+    /// Who gets the owner's `DATA_CHUNK`: every subscriber for a broadcast,
+    /// else the one subscriber it is addressed to.
+    pub(super) fn chunk_receivers(&self, from: u32, frame: &Frame) -> Result<Vec<u32>, Refusal> {
+        let chunk = DataChunk::decode(&frame.payload)
+            .map_err(|_| (ErrorCode::ProtocolViolation, "bad DATA_CHUNK"))?;
+        let file = self.files.get(&chunk.file_id).ok_or(UNKNOWN_FILE)?;
+        if file.owner != from {
+            return Err(NOT_OWNER);
+        }
+        if chunk.chunk_index >= file.total_chunks {
+            return Err((ErrorCode::ProtocolViolation, "chunk_index out of range"));
+        }
+        if chunk.sealed.len() > file.chunk_size as usize + TAG_LEN {
+            return Err((ErrorCode::ProtocolViolation, "chunk larger than chunk_size"));
+        }
+        Ok(addressed(&file.subscribers, frame.peer_id))
+    }
+
+    pub(super) fn on_file_done(&mut self, from: u32, frame: &Frame) {
         let Ok(Message::FileDone(done)) = frame.message() else {
-            return;
+            return self.send_error(from, ErrorCode::ProtocolViolation, "bad FILE_DONE");
+        };
+        let receivers = match self.owned_file(from, done.file_id) {
+            Ok(file) => {
+                file.sending = false;
+                addressed(&file.subscribers, frame.peer_id)
+            }
+            Err(refusal) => return self.refuse(from, refusal),
         };
         let out = frame.with_peer_id(from);
-        for to in self.subscribers(done.file_id) {
+        for to in receivers {
             self.send_control(to, &out);
         }
     }
 
-    fn subscribers(&self, file_id: FileId) -> Vec<u32> {
-        self.files
-            .get(&file_id)
-            .map(|f| f.subscribers.clone())
-            .unwrap_or_default()
+    /// `FILE_ACCEPT`, `FILE_REJECT`, `CHUNK_ACK`, `RESUME_REQUEST` and
+    /// `FILE_VERIFIED` go to the file's owner, whatever `peer_id` says.
+    pub(super) fn on_feedback(&mut self, from: u32, frame: &Frame) {
+        let Some(file_id) = feedback_file_id(frame) else {
+            return self.send_error(from, ErrorCode::ProtocolViolation, "bad file feedback");
+        };
+        let rejects = frame.msg_type == MsgType::FileReject;
+        match self.owner_for_target(from, file_id, rejects) {
+            Ok(owner) => self.send_control(owner, &frame.with_peer_id(from)),
+            Err(refusal) => self.refuse(from, refusal),
+        }
+    }
+
+    fn owner_for_target(&mut self, from: u32, id: FileId, leave: bool) -> Result<u32, Refusal> {
+        let file = self.files.get_mut(&id).ok_or(UNKNOWN_FILE)?;
+        if !file.targets.contains(&from) {
+            return Err(NOT_A_TARGET);
+        }
+        if leave {
+            file.subscribers.retain(|&s| s != from);
+        }
+        Ok(file.owner)
+    }
+
+    /// The owner cancels a file for every target; a target stops receiving
+    /// it. Without `file_id`: every file `from` owns or is a target of.
+    pub(super) fn on_cancel(&mut self, from: u32, frame: &Frame) {
+        let Ok(Message::Control(ControlMessage::Cancel(cancel))) = frame.message() else {
+            return self.send_error(from, ErrorCode::ProtocolViolation, "bad CANCEL");
+        };
+        let involved = |f: &FileEntry| f.owner == from || f.targets.contains(&from);
+        let files: Vec<FileId> = match cancel.file_id {
+            Some(id) if self.files.get(&id).is_some_and(involved) => vec![id],
+            Some(_) => return self.refuse(from, UNKNOWN_FILE),
+            None => self
+                .files
+                .iter()
+                .filter(|(_, f)| involved(f))
+                .map(|(id, _)| *id)
+                .collect(),
+        };
+        for file_id in files {
+            self.cancel_file(from, file_id, &cancel.reason);
+        }
+    }
+
+    /// Sends one `CANCEL` per file, so receivers always learn which file.
+    fn cancel_file(&mut self, from: u32, file_id: FileId, reason: &str) {
+        let Some(file) = self.files.get_mut(&file_id) else {
+            return;
+        };
+        let receivers = if file.owner == from {
+            file.sending = false;
+            file.subscribers.clear();
+            file.targets.clone()
+        } else {
+            file.subscribers.retain(|&s| s != from);
+            vec![file.owner]
+        };
+        let cancel = ControlMessage::Cancel(Cancel {
+            file_id: Some(file_id),
+            reason: reason.to_owned(),
+        });
+        let frame = Frame::control(from, &cancel);
+        for to in receivers {
+            self.send_control(to, &frame);
+        }
     }
 
     /// Forgets `peer` in the file table: files it owns are cancelled for
-    /// their subscribers, and it stops receiving everyone else's.
+    /// their targets, and it stops receiving everyone else's.
     pub(super) fn drop_peer(&mut self, peer: u32) {
         let owned: Vec<FileId> = self
             .files
@@ -80,18 +191,38 @@ impl RoomActor {
             .map(|(id, _)| *id)
             .collect();
         for file_id in owned {
-            let cancel = ControlMessage::Cancel(Cancel {
-                file_id: Some(file_id),
-                reason: OWNER_LEFT.into(),
-            });
-            let frame = Frame::control(peer, &cancel);
-            for to in self.subscribers(file_id) {
-                self.send_control(to, &frame);
-            }
+            self.cancel_file(peer, file_id, OWNER_LEFT);
             self.files.remove(&file_id);
         }
         for file in self.files.values_mut() {
             file.subscribers.retain(|&s| s != peer);
         }
+    }
+
+    pub(super) fn refuse(&self, to: u32, (code, reason): Refusal) {
+        self.send_error(to, code, reason);
+    }
+}
+
+/// `peer_id` 0 addresses every subscriber; otherwise only a subscriber.
+fn addressed(subscribers: &[u32], to: u32) -> Vec<u32> {
+    match to {
+        0 => subscribers.to_vec(),
+        to if subscribers.contains(&to) => vec![to],
+        _ => Vec::new(),
+    }
+}
+
+fn feedback_file_id(frame: &Frame) -> Option<FileId> {
+    let Ok(Message::Control(msg)) = frame.message() else {
+        return None;
+    };
+    match msg {
+        ControlMessage::FileAccept(m) => Some(m.file_id),
+        ControlMessage::FileReject(m) => Some(m.file_id),
+        ControlMessage::ChunkAck(m) => Some(m.file_id),
+        ControlMessage::ResumeRequest(m) => Some(m.file_id),
+        ControlMessage::FileVerified(m) => Some(m.file_id),
+        _ => None,
     }
 }
