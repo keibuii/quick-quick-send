@@ -11,6 +11,22 @@
 * **Không** commit code chết, code bị comment-out, `console.log` / `dbg!` debug.
 * **Hằng số giới hạn** (kích thước, timeout, quota) không hard-code: đọc từ config (relay) hoặc từ `limits` của server (web).
 
+### Đặt tên
+* Tên nói lên ý định, không viết tắt khó hiểu (`per_receiver_queue`, không `prq`); tên ngắn một chữ cái chỉ dùng cho biến lặp / closure vài dòng.
+* Hàm là **động từ** (`create_room`, `enter_room`, `flush`); kiểu và biến là **danh từ** (`RoomSettings`, `host_token`).
+* Hàm / biến kiểu bool đọc như câu hỏi: `is_closed`, `has_host`, `allows(origin)`, `matches(token)`.
+* Đơn vị nằm trong tên hoặc trong kiểu: `lag_timeout_ms: u64` hoặc `lag_timeout: Duration`, không `lag_timeout: u64`.
+
+### Kích thước
+| Đơn vị | Giới hạn | Ghi chú |
+| :--- | :--- | :--- |
+| File | ≤ ~400 dòng (kể cả test) | Quá thì tách theo trách nhiệm (vd `config/{env,units,validate}.rs`) |
+| Hàm | ≤ ~50 dòng (không tính test) | Quá thì tách thành hàm con đặt tên theo từng bước (vd `session::run` → `handshake`, `enter_room`, `forward`). Ngoại lệ: bảng khai báo dài (danh sách route, `match` ánh xạ 1-1) |
+| Dòng | 100 ký tự | Theo mặc định của `rustfmt` / Prettier `printWidth: 100` |
+| Lồng khối | ≤ 3 cấp | Dùng `let ... else`, return sớm thay vì `if` lồng nhau |
+
+Áp dụng cho code mới và code đang sửa; code cũ vượt giới hạn được tách khi có thay đổi chạm tới nó.
+
 ## 2. Rust (`crates/`)
 
 ### Công cụ
@@ -30,7 +46,31 @@
   * Mọi channel phải **bounded**; ghi rõ chính sách khi đầy.
 * **Bộ nhớ:** dùng `bytes::Bytes` cho payload; không `clone()` dữ liệu chunk (chỉ clone `Bytes`).
 * **Log:** `tracing` với field có cấu trúc (`info!(room = %room_hash, peer_id, "peer joined")`); không log dữ liệu nhạy cảm ([security-guidelines](../security/security-guidelines.md)).
-* **Module:** một file ≤ ~400 dòng; tách theo trách nhiệm như [05-relay-server](../design/05-relay-server.md).
+* **Module:** tách theo trách nhiệm như [05-relay-server](../design/05-relay-server.md); giới hạn kích thước ở [§1](#kích-thước).
+
+### Hướng phụ thuộc (đường đi của lời gọi)
+Lời gọi chỉ đi **từ tầng trên xuống tầng dưới**; tầng dưới không `use` tầng trên, không có vòng phụ thuộc giữa các module.
+
+* **Giữa các crate:** `qqs-relay`, `qqs-loadtest` → `qqs-protocol`. `qqs-protocol` và `qqs-crypto-wasm` là thư viện lá: không phụ thuộc crate nào của repo, `qqs-protocol` không phụ thuộc tokio.
+* **Trong `qqs-relay`:**
+
+```text
+main
+ └─ server | bench                 khởi động: dựng state từ config / cờ, mở listener
+     ├─ http                       REST + route WS + /healthz, /metrics
+     │   └─ ws                     (route /v1/ws)
+     ├─ ws | wt                    transport: đọc/ghi frame, không biết về phòng
+     │   └─ session                HELLO → JOIN_ROOM → chuyển frame vào phòng
+     │       └─ room               registry + actor + fan-out
+     │           └─ outbound, stats
+     └─ tls
+lá (ai cũng dùng được, không import module nào của crate): config, origin, outbound, stats
+```
+
+* Transport (`ws`, `wt`) chỉ nói chuyện với `session`, không gọi thẳng `room`. Room actor không biết transport hay HTTP: nó chỉ đẩy byte vào `Outbound`.
+* Logic thuần (`config::validate`, `room` state, `policy`, quota) không phụ thuộc mạng để test được không cần socket.
+* Ngoại lệ duy nhất: code test (`#[cfg(test)]`) được dùng tầng trên để dựng state thật (vd `http/tests.rs` gọi `server::build`).
+* Module con thấy được phần private của module cha; dùng điều đó (vd `room/actor/fanout.rs`) thay vì mở `pub(crate)` cho cả crate.
 
 ### Test
 * Unit test đặt trong `#[cfg(test)] mod tests` cùng file; integration test trong `crates/<crate>/tests/`.
