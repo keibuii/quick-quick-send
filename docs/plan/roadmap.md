@@ -20,9 +20,9 @@
 - [ ] *(Hoãn)* Tạo repo GitHub private, bảo vệ `main`, secret scanning, Dependabot, nhãn, milestone.
 
 **0.2 Nền protocol**
-- [ ] Cargo workspace + crate `qqs-protocol`: header 12 byte, `MsgType`, encode / decode, kiểm tra header, layout `DATA_CHUNK`.
-- [ ] Bộ `protocol/test-vectors` đầu tiên (header, mỗi `msg_type` 1 vector, frame lỗi).
-- [ ] CI: fmt, clippy, test, `cargo deny`, kiểm tra link docs.
+- [x] Cargo workspace + crate `qqs-protocol`: header 12 byte, `MsgType`, encode / decode, kiểm tra header, layout `DATA_CHUNK`.
+- [x] Bộ `protocol/test-vectors` đầu tiên (header, mỗi `msg_type` 1 vector, frame lỗi).
+- [ ] CI: fmt, clippy, test, `cargo deny`, kiểm tra link docs. *(Đã viết `.github/workflows/ci.yml`, các bước chạy xanh ở local; chưa chạy trên GitHub vì repo chưa có remote.)*
 
 **0.3 Spike WebTransport**
 - [ ] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); bảng hỗ trợ Chrome / Firefox / Safari trên Mac, iPhone, Android.

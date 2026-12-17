@@ -4,16 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebTransport with WebSocket fallback. The repo is at **Phase 0 (spec & spike)**: the directory skeleton, docs and deploy/config files exist, but there is **no `Cargo.toml` / `package.json` or source code yet** (directories hold `.gitkeep`). The workspace and app scaffolding is planned for Phase 1/2 — see `docs/plan/roadmap.md` before starting work.
+QuicQuicSend is a PWA + Rust relay for sending files byte-for-byte from 1 host to up to 5 receivers, end-to-end encrypted, over WebTransport with WebSocket fallback. The repo is at **Phase 0 (spec & spike)**: the Cargo workspace exists with only `crates/qqs-protocol` (codec + `protocol/test-vectors/frames.json`); the other crates and `web/` (no `package.json` yet) are still `.gitkeep` placeholders. See `docs/plan/roadmap.md` before starting work. The repo is local-only for now (no remote): work on a branch and squash-merge into `main` locally.
 
 The docs in `docs/` are the source of truth (written in Vietnamese). `docs/plan/master-plan.md` is the original consolidated plan and is historical only; topic docs win on conflict.
 
-## Commands (planned — valid once Phase 1/2 scaffolding exists)
+## Commands (web/ and crates other than qqs-protocol are planned, not yet scaffolded)
 
 ```bash
 # Rust workspace (crates/)
 cargo test --workspace
-cargo test -p qqs-relay <test_name>            # single test
+cargo test -p qqs-protocol <test_name>         # single test
+python3 scripts/gen-frame-vectors.py           # regenerate frame vectors (never edit frames.json by hand)
+python3 scripts/check-doc-links.py             # check relative links/anchors in docs
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo deny check && cargo audit

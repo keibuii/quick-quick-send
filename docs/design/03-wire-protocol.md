@@ -20,7 +20,9 @@ Protocol được thiết kế cho **phòng nhiều chiều** (mọi thành viê
 | `payload` | `length` B | nội dung |
 
 * Trường `length` **bắt buộc** để tách frame trên stream của WebTransport.
-* Relay từ chối frame có `length` vượt giới hạn (`chunk_size + 64` B cho `DATA_CHUNK`, `64 KiB` cho bản tin điều khiển) và đóng kết nối.
+* Relay từ chối frame có `length` vượt giới hạn (`chunk_size + 64` B cho `DATA_CHUNK`, `control_frame_max` = 64 KiB cho mọi loại khác, kể cả `msg_type` không biết) và đóng kết nối. Giới hạn được kiểm tra **ngay khi đọc xong 12 byte header**, trước khi nhận payload.
+* `reserved` khác `0x00` hoặc bit `flags` chưa định nghĩa → lỗi framing.
+* Cờ `ENCRYPTED` phải khớp loại bản tin: **= 1** cho `IDENTITY_KEY`, `ROSTER`, `MANIFEST`, `KEY_WRAP`, `DATA_CHUNK`, `FILE_DONE`; **= 0** cho mọi bản tin khác (JSON, `PAKE_MSG`, `KEY_CONFIRM`). `msg_type` không biết chấp nhận cờ bất kỳ.
 
 ## Định danh trong phòng
 
@@ -122,7 +124,10 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
   "peer_id": 3,
   "session_token": "b64url-32-bytes",
   "send_policy": "host_and_members",
-  "limits": { "max_file_size": 2147483648, "max_receivers": 5, "mode": "normal" }
+  "limits": {
+    "mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200,
+    "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": 1048576
+  }
 }
 ```
 
@@ -146,7 +151,11 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | Kiểm tra | Hành động khi sai |
 | :--- | :--- |
 | `version` không hỗ trợ | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
+| `reserved` ≠ 0, bit `flags` lạ, cờ `ENCRYPTED` không khớp loại bản tin | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
 | `length` > giới hạn theo loại bản tin | Đóng kết nối ngay, không đọc payload |
+| `msg_type` không biết | `ERROR PROTOCOL_VIOLATION`, bỏ qua frame, **giữ** kết nối |
+| Payload sai layout (vd `KEY_CONFIRM` ≠ 32 B, `KEY_WRAP` với `wrap_alg` đã biết mà phần bọc ≠ 60 B, `FILE_DONE` ≠ 64 B) | `ERROR PROTOCOL_VIOLATION`, giữ kết nối |
+| `FILE_ANNOUNCE` có `targets` rỗng hoặc `total_chunks ≠ ⌈size / chunk_size⌉`; khoảng chunk chưa sắp xếp / chưa gộp | `ERROR PROTOCOL_VIOLATION` |
 | Bản tin đầu tiên không phải `HELLO` hoặc quá 5 s chưa có `HELLO` | Đóng kết nối |
 | `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
 | `JOIN_ROOM` với `invite_id` không còn hiệu lực, hoặc không có `invite_id` khi `shared_code = false` | `ERROR INVITE_INVALID` |
@@ -169,4 +178,9 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 
 ## Test vectors
 
-`protocol/test-vectors/*.json` — mỗi vector gồm `name`, `hex` (frame đầy đủ), `decoded` (cấu trúc mong đợi). Cả hai codec chạy chung bộ vector trong CI để đảm bảo tương thích byte-by-byte.
+`protocol/test-vectors/frames.json` — sinh bằng `scripts/gen-frame-vectors.py` (viết độc lập với cả hai codec, không sửa tay):
+
+* `valid[]`: `name`, `hex` (frame đầy đủ), `decoded` (`msg_type`, `flags`, `peer_id`, `payload`). Payload nhị phân phải mã hóa lại **giống từng byte**; payload JSON so theo giá trị (thứ tự khóa / khoảng trắng không chuẩn hóa).
+* `invalid[]`: `name`, `hex`, `stage`, `error`. `stage = "frame"`: lỗi framing → đóng kết nối; `stage = "message"`: frame hợp lệ nhưng payload sai → trả `ERROR`, giữ kết nối. `error` là mã ổn định dùng chung cho Rust / TS (`unsupported_version`, `length_exceeds_limit`, `invalid_payload`, ...).
+
+Cả hai codec chạy chung bộ vector trong CI; CI cũng sinh lại vector và báo lỗi nếu khác bản đã commit.
