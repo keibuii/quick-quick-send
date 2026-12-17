@@ -57,7 +57,14 @@ Theo RFC 9000 §3.1, ở trạng thái *Data Sent* bên gửi **có thể nhận
 
 Cách tránh đã đưa vào thiết kế: uni stream dữ liệu sống suốt phiên, không FIN giữa phiên ([03-wire-protocol](../../design/03-wire-protocol.md#ánh-xạ-lên-transport), [06-web-client](../../design/06-web-client.md#3-transportadapter)). Nên báo lỗi cho WebKit (bugs.webkit.org) kèm log trên.
 
-**Vấn đề riêng, chưa giải quyết:** tải lên WT chậm trên Safari / Chrome di động; log server có `peer claims to be blocked at stream level` ở ~2,5 MB đầu → nghi cửa sổ flow-control phía server. Đo ở 0.5.
+## Tốc độ WT tải lên — giả thuyết flow-control bị bác bỏ
+* Số "Safari tải lên WT 66 Mbit/s" ban đầu đo bằng trang còn đóng stream (dính lỗi WebKit ở trên); giữ stream mở thì Safari tải lên **~165–183 Mbit/s** (WS ~255–275).
+* Thí nghiệm (Safari iOS, `keep=1`, xen kẽ A/B, 2 lần mỗi bên): server có 2 endpoint WT chỉ khác `stream_receive_window` — mặc định quinn 1,25 MB (A: 169, 183 Mbit/s) và 16 MiB (B: 166, 163 Mbit/s). **Không khác biệt** → cửa sổ stream không phải điểm nghẽn; log `blocked at stream level` chỉ xuất hiện lúc khởi động.
+
+## Lưu ý về độ tin cậy của số đo trên Mac này
+* Lần đo đầu (Chrome macOS, loopback) cho WT 534 / 485 Mbit/s; về sau **cùng bản code gốc** (`974709d`, build lại) chỉ còn ~225 / ~98 Mbit/s, kể cả khi máy rảnh (load ~2,3). Tải xuống trên Safari iOS cũng giảm từ 288 xuống ~78 trong cùng khoảng thời gian → **môi trường Mac thay đổi, không phải do code**.
+* Có lúc Microsoft Defender (`wdavdaemon`, `epsext` — có lọc mạng) chiếm 70–80% CPU khi quét file build mới. Nguyên nhân chính xác của việc giảm tốc chưa xác định (mạng khác, chính sách lọc mạng, trạng thái VPN...).
+* Hệ quả cho [benchmark 0.5](../roadmap.md#giai-đoạn-0--đặc-tả-spike--benchmark-57-ngày): chạy relay và client giả lập **cùng trong VM Docker** (lưu lượng nằm trong VM, không qua bộ lọc mạng của macOS); ghi lại load máy trước mỗi lần đo; chỉ so sánh tương đối trong cùng một phiên đo; số tuyệt đối lấy trên Oracle.
 
 ## Hệ quả cho thiết kế
 0. Uni stream dữ liệu sống suốt phiên, không FIN giữa phiên (né lỗi WebKit ở trên).
