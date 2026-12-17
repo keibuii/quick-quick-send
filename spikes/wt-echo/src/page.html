@@ -43,7 +43,7 @@ $("label").value = guessDevice();
 function guessDevice() {
   const ua = navigator.userAgent;
   const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : "?";
-  const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "?";
+  const br = /Edg\/|EdgiOS/.test(ua) ? "Edge" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "?";
   return `${os} ${br}`;
 }
 
@@ -121,10 +121,11 @@ async function runSuite(name, ctl, sendChunk, finishUpload) {
     const ts = Date.now() * 1000 + i, t0 = performance.now();
     const pong = ctl.wait(T.PONG, m => m.ts === ts);
     await ctl.send(jsonFrame(T.PING, { ts }));
-    await withTimeout(pong, 5000, "pong");
+    await withTimeout(pong, 5000, "pong #" + i);
     rtts.push(performance.now() - t0);
   }
   r.rtt_ms = +median(rtts).toFixed(1);
+  log(`${name}: rtt ok`);
   $(name + "-rtt").textContent = r.rtt_ms + " ms";
 
   // Upload
@@ -138,6 +139,7 @@ async function runSuite(name, ctl, sendChunk, finishUpload) {
   await finishUpload();
   await withTimeout(verified, 120000, "upload");
   r.up_mbps = mbps(total, performance.now() - t0);
+  log(`${name}: upload ok`);
   $(name + "-up").textContent = r.up_mbps + " Mbit/s";
 
   // Download
@@ -159,11 +161,16 @@ async function testWebTransport() {
   const url = `https://${location.hostname}:${WT_PORT}/v1/wt`;
   const t0 = performance.now();
   const wt = new WebTransport(url, { serverCertificateHashes: [{ algorithm: "sha-256", value: CERT_HASH }] });
+  log("wt: new WebTransport ok, waiting ready");
+  wt.closed.then(i => log("wt: closed " + JSON.stringify(i)), e => log("wt: closed with error " + e));
   await withTimeout(wt.ready, 10000, "connect");
+  log("wt: ready");
   const connectMs = +(performance.now() - t0).toFixed(0);
   $("wt-connect").textContent = `OK (${connectMs} ms)`; $("wt-connect").className = "ok";
   try {
-    const bidi = await wt.createBidirectionalStream();
+    log("wt: opening bidi stream");
+    const bidi = await withTimeout(wt.createBidirectionalStream(), 10000, "createBidirectionalStream");
+    log("wt: bidi stream open");
     const w = bidi.writable.getWriter();
     const ctl = new Control(async (b) => { await w.ready; await w.write(b); });
     const pump = async (readable) => {
@@ -187,7 +194,7 @@ async function testWebTransport() {
     let uw = null;
     const r = await runSuite("wt", ctl,
       async (b) => {
-        if (!uw) uw = (await wt.createUnidirectionalStream()).getWriter();
+        if (!uw) { log("wt: opening uni stream"); uw = (await withTimeout(wt.createUnidirectionalStream(), 10000, "createUnidirectionalStream")).getWriter(); log("wt: uni stream open"); }
         await uw.ready; await uw.write(b);
       },
       async () => { await uw.close(); });
@@ -220,8 +227,10 @@ $("run").onclick = async () => {
     secure_context: isSecureContext, has_webtransport: typeof WebTransport !== "undefined",
     page_scheme: location.protocol,
   };
-  for (const [name, fn] of [["wt", testWebTransport], ["ws", testWebSocket]]) {
-    try { result[name] = await fn(); }
+  log("has WebTransport: " + result.has_webtransport + ", secure: " + isSecureContext);
+  for (const [name, fn] of [["ws", testWebSocket], ["wt", testWebTransport]]) {
+    log(`--- ${name} ---`);
+    try { result[name] = await withTimeout(fn(), 90000, name + " test"); }
     catch (e) {
       result[name] = { error: String(e?.message || e) };
       const cell = $(name + "-connect");
