@@ -90,7 +90,8 @@ async fn main() -> Result<()> {
         .route("/", get(page))
         .route("/ws", get(ws_upgrade))
         .route("/report", post(report))
-        .with_state(state.clone());
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn(log_request));
 
     println!("WebTransport  udp/{WT_PORT}  (cert valid 13 days, SANs: {})", sans.join(", "));
     println!("Mac:          http://localhost:{HTTP_PORT}/");
@@ -109,6 +110,13 @@ async fn main() -> Result<()> {
         () = accept_wt(wt, state) => {}
     }
     Ok(())
+}
+
+async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let line = format!("{} {}", req.method(), req.uri().path());
+    let res = next.run(req).await;
+    println!("http {line} -> {}", res.status().as_u16());
+    res
 }
 
 /// The interface address used for the default route (no packet is sent).
