@@ -9,6 +9,8 @@ wt_listen         = "0.0.0.0:443"      # UDP: HTTP/3 + WebTransport
 tls_cert          = "/etc/quicquicsend/tls/fullchain.pem"
 tls_key           = "/etc/quicquicsend/tls/privkey.pem"
 state_dir         = "/var/lib/quicquicsend"   # nơi lưu budget.json
+allowed_origins   = ["https://quicquicsend.example.com"]   # kiểm tra Origin cho REST, WS, WT
+metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # /metrics chỉ cho các dải này
 
 [runtime]
 worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi

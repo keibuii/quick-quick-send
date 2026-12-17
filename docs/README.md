@@ -21,6 +21,7 @@
 | [06-web-client](design/06-web-client.md) | Cấu trúc `web/`, worker, TransportAdapter, màn hình, lưu trữ, lưu ý nền tảng |
 | [07-limits-and-quota](design/07-limits-and-quota.md) | `relay.toml`, chế độ ngân sách, mã lỗi |
 | [08-deployment](design/08-deployment.md) | Oracle A1, hiệu năng ước tính, tối ưu, triển khai, giám sát |
+| [09-api-and-data-flow](design/09-api-and-data-flow.md) | REST API, endpoint WT/WS, schema bản tin, cách gửi / nhận dữ liệu từng bước, reconnect, xử lý lỗi |
 
 ### Bảo mật (`security/`)
 | Tài liệu | Nội dung |

@@ -11,14 +11,15 @@
 ## Luồng chính
 ```text
 Host                         Relay                         Receiver X
- |-- POST /rooms ------------->|  (kiểm tra quota IP)          |
- |<- room_code, limits --------|                               |
- |-- JOIN_ROOM(host) --------->|                               |
+ |-- POST /api/v1/rooms ------>|  (kiểm tra quota IP)          |
+ |<- room_code, host_token ----|                               |
+ |-- JOIN_ROOM(host_token) --->|                               |
  |                             |<---------- JOIN_ROOM(receiver)|
  |<- PEER_JOINED(X) -----------|---- ROOM_JOINED(peer_id=X) -->|
  |<========== PAKE_MSG / KEY_CONFIRM (định tuyến theo peer_id) ===========>|
  |-- PEER_APPROVE(X) --------->|-------------------------------->|
  |-- FILE_ANNOUNCE (rõ) ------>|  (kiểm tra giới hạn, ghi nhận)  |
+ |<- FILE_ANNOUNCE_ACK(ok) ----|                               |
  |-- MANIFEST (mã hóa riêng X)->|------------------------------->|
  |                             |<-------- FILE_ACCEPT(file_id) --|
  |<- FILE_ACCEPT(X) -----------|                               |
@@ -52,7 +53,7 @@ Host                         Relay                         Receiver X
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Waiting: POST /rooms + JOIN_ROOM(host)
+    [*] --> Waiting: POST /api/v1/rooms + JOIN_ROOM(host_token)
     Waiting --> Active: có người nhận được KEY_WRAP
     Waiting --> Closed: idle_ttl hết hạn
     Active --> Active: người nhận vào / rời

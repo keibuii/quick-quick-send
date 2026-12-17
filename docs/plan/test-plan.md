@@ -67,6 +67,8 @@
 - [ ] 3 lần PAKE thất bại → phòng khóa, host được cảnh báo, phòng đang truyền không ảnh hưởng.
 - [ ] Người chưa được duyệt không nhận `MANIFEST` / `KEY_WRAP`.
 - [ ] Dò `room_code` hàng loạt bị rate limit.
+- [ ] `JOIN_ROOM(role=host)` thiếu / sai `host_token` bị từ chối.
+- [ ] Request / kết nối có `Origin` lạ bị từ chối (`ORIGIN_NOT_ALLOWED`).
 - [ ] Phát lại / tráo chunk bị phát hiện.
 - [ ] Frame `length` vượt giới hạn → bị từ chối, không tốn bộ nhớ.
 - [ ] Log production không chứa IP thô, token, tên file.

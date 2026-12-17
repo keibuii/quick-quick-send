@@ -29,7 +29,7 @@ Toolchain: stable Rust, edition 2024, targets `aarch64-unknown-linux-gnu` (produ
 
 ## Architecture (big picture)
 
-- **crates/qqs-protocol** — 12-byte frame header (`version | msg_type | flags | reserved | length u32 | peer_id u32`), message types, codec, validation. Library, no tokio dependency. Spec: `docs/design/03-wire-protocol.md`.
+- **crates/qqs-protocol** — 12-byte frame header (`version | msg_type | flags | reserved | length u32 | peer_id u32`), message types, codec, validation. Library, no tokio dependency. Spec: `docs/design/03-wire-protocol.md`; REST API, endpoints and step-by-step send/receive flow: `docs/design/09-api-and-data-flow.md`.
 - **crates/qqs-relay** — WT (UDP 443) + WS (TCP 443, axum) listeners feeding a **per-room actor** (one tokio task owns all room state; `DashMap` is only a `room_code → handle` lookup). Fans out `DATA_CHUNK` to subscribed receivers via per-receiver byte-bounded queues; a receiver whose queue stays full ~2 s is marked *lagging* and skipped, then catches up via `RESUME_REQUEST`. `QuotaManager` (per IP) and `BudgetManager` (daily/monthly egress, persisted to disk) enforce `docs/design/07-limits-and-quota.md`. Design: `docs/design/05-relay-server.md`.
 - **crates/qqs-crypto-wasm** — SPAKE2 compiled to WASM for the browser.
 - **crates/qqs-loadtest** — simulated host/receivers for integration tests and benchmarks.

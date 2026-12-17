@@ -20,7 +20,7 @@
 | Quét QR / mở link | 16 byte secret trong `#k=` (base64url) |
 | Nhập tay | 6 chữ số PIN, mã hóa ASCII |
 
-* Host sinh: `room_secret = random(16)`; `PIN` = 6 chữ số ngẫu nhiên đều (rejection sampling, không dùng `% 10`). Host chấp nhận **cả hai** password cho phòng (chạy PAKE với password tương ứng mà người nhận khai báo trong `PAKE_MSG` đầu tiên: `mode = "qr" | "pin"`).
+* Host sinh: `room_secret = random(16)`; `PIN` = 6 chữ số ngẫu nhiên đều (rejection sampling, không dùng `% 10`). Host chấp nhận **cả hai** password cho phòng (chạy PAKE với password tương ứng mà người nhận khai báo bằng byte đầu của `PAKE_MSG` đầu tiên: `0x01` = PIN, `0x02` = QR — xem [09-api-and-data-flow](../design/09-api-and-data-flow.md#52-bản-tin-nhị-phân-cờ-encrypted--1-trừ-pake_msg-key_confirm)).
 * PIN và secret **không bao giờ** được gửi tới relay hoặc ghi log.
 
 ## 3. PAKE với từng người nhận

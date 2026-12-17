@@ -1,6 +1,8 @@
 # 03 — Wire Protocol
 
 > Trạng thái: **Draft v0.1** · Protocol version: `0x01` · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
+>
+> REST API, endpoint kết nối, schema đầy đủ và hướng dẫn gửi dữ liệu từng bước: [09-api-and-data-flow](09-api-and-data-flow.md).
 
 Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) và **WebSocket** (mỗi frame = 1 binary message).
 
@@ -33,7 +35,7 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | client ↔ relay | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
-| `0x02` | `JOIN_ROOM` | client → relay | `room_code`, `role`, `device_name`, `session_token?` | Vào phòng; có `session_token` = reconnect |
+| `0x02` | `JOIN_ROOM` | client → relay | `room_code`, `role`, `device_name`, `host_token?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; có `session_token` = reconnect |
 | `0x03` | `ROOM_JOINED` | relay → client | `peer_id`, `session_token`, `limits` | Xác nhận, cấp token reconnect, báo giới hạn áp dụng |
 | `0x04` | `PEER_JOINED` | relay → host | `peer_id`, `device_name` | Có người nhận vào phòng / kết nối lại |
 | `0x05` | `PEER_LEFT` | relay → host | `peer_id`, `reason`, `grace_seconds` | Người nhận rời / mất kết nối |
@@ -53,6 +55,7 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
 | `0x20` | `FILE_ANNOUNCE` | host → relay | rõ: `file_id`, `size`, `chunk_size`, `total_chunks` | Đăng ký file với relay để kiểm tra giới hạn; relay không chuyển tiếp |
+| `0x2A` | `FILE_ANNOUNCE_ACK` | relay → host | rõ: `file_id`, `ok`, `code?`, `message?` | Kết quả kiểm tra giới hạn; host chỉ gửi `MANIFEST` / dữ liệu sau khi `ok = true` |
 | `0x21` | `MANIFEST` | host → X | mã hóa `pair_key[X]`: danh sách `{file_id, name, size, mime, last_modified, chunk_size, total_chunks}` | Danh sách file cho người nhận X |
 | `0x22` | `FILE_ACCEPT` | X → host | rõ: `file_id` | X muốn nhận file (đã kiểm tra dung lượng trống) |
 | `0x23` | `FILE_REJECT` | X → host | rõ: `file_id`, `reason` | X không nhận file |
@@ -109,6 +112,8 @@ Một lớp framing nhị phân dùng chung cho **WebTransport** (luồng byte) 
 | `length` > giới hạn theo loại bản tin | đóng kết nối ngay, không đọc payload |
 | Bản tin chưa đúng trạng thái (vd `DATA_CHUNK` trước `FILE_ANNOUNCE`) | `ERROR PROTOCOL_VIOLATION` |
 | Receiver gửi bản tin chỉ host được gửi (`KICK`, `KEY_WRAP`, `DATA_CHUNK`, ...) | `ERROR PROTOCOL_VIOLATION`, kick |
+| `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
+| Bản tin đầu tiên không phải `HELLO` hoặc quá 5 s chưa có `HELLO` | Đóng kết nối |
 | `chunk_index ≥ total_chunks`, `file_id` lạ | `ERROR PROTOCOL_VIOLATION` |
 | JSON sai schema / trường lạ quá kích thước | `ERROR PROTOCOL_VIOLATION` |
 

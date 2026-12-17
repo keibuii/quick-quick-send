@@ -103,7 +103,8 @@ keep_alive           = "10s"
 | `RATE_LIMITED` | Tạo phòng / vào phòng quá nhanh |
 | `SERVER_BUSY` | Hết `global_buffer`, `max_rooms` hoặc `max_active_transfer_rooms` |
 | `BUDGET_EXHAUSTED` | Hết ngân sách egress ngày / tháng (kèm `retry_after`) |
-| `PROTOCOL_VIOLATION` | Frame sai định dạng, chunk không hợp lệ |
+| `PROTOCOL_VIOLATION` | Frame sai định dạng, chunk không hợp lệ, thiếu / sai `host_token` |
+| `ORIGIN_NOT_ALLOWED` | Header `Origin` không nằm trong `server.allowed_origins` |
 
 ## Triển khai trong code
 * **Bộ đếm theo phòng** nằm trong room actor (không cần lock).

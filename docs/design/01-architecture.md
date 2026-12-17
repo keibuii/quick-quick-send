@@ -42,7 +42,7 @@
 | :--- | :--- | :--- | :--- |
 | Web client (PWA) | Vite + React + TS, Web Worker, WASM | UI, đọc / ghi file, mã hóa, hash, transport | [06-web-client](06-web-client.md) |
 | Relay server | Rust, tokio, wtransport, axum | Phòng, định tuyến, fan-out, backpressure, quota | [05-relay-server](05-relay-server.md) |
-| Wire protocol | Framing nhị phân 12 byte | Hợp đồng giữa client và relay | [03-wire-protocol](03-wire-protocol.md) |
+| Wire protocol & API | Framing nhị phân 12 byte, REST `/api/v1` | Hợp đồng giữa client và relay | [03-wire-protocol](03-wire-protocol.md), [09-api-and-data-flow](09-api-and-data-flow.md) |
 | Crypto | SPAKE2 (WASM), HKDF, AES-256-GCM | Ghép đôi, E2EE | [crypto-spec](../security/crypto-spec.md) |
 | Hạ tầng | Oracle A1, Let's Encrypt | Chạy relay, TLS, giám sát | [08-deployment](08-deployment.md) |
 
