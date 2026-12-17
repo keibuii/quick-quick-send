@@ -1,6 +1,6 @@
 # 02 — Mô hình Phòng
 
-> Trạng thái: **Draft v0.1** · Liên quan: [03-wire-protocol](03-wire-protocol.md), [09-api-and-data-flow](09-api-and-data-flow.md), [crypto-spec](../security/crypto-spec.md), ADR [0007](../adr/0007-mesh-ready-room-with-phased-send-policy.md), [0008](../adr/0008-shared-code-and-per-person-invites.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Liên quan: [03-wire-protocol](03-wire-protocol.md), [09-api-and-data-flow](09-api-and-data-flow.md), [crypto-spec](../security/crypto-spec.md), ADR [0007](../adr/0007-mesh-ready-room-with-phased-send-policy.md), [0008](../adr/0008-shared-code-and-per-person-invites.md)
 
 ## Vai trò & định danh
 

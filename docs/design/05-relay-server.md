@@ -1,6 +1,6 @@
 # 05 — Thiết kế Relay Server (`crates/qqs-relay`)
 
-> Trạng thái: **Draft v0.1** · Liên quan: [02-room-model](02-room-model.md), [07-limits-and-quota](07-limits-and-quota.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Liên quan: [02-room-model](02-room-model.md), [07-limits-and-quota](07-limits-and-quota.md)
 
 ## 1. Cấu trúc crate
 

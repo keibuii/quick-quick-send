@@ -1,6 +1,6 @@
 # 07 — Giới hạn Dung lượng & Quota
 
-> Trạng thái: **Draft v0.1** · File cấu hình mẫu: [`config/relay.example.toml`](../../config/relay.example.toml)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · File cấu hình mẫu: [`config/relay.example.toml`](../../config/relay.example.toml)
 
 Relay không có tài khoản người dùng ở MVP, nên giới hạn được áp theo **file**, **phòng**, **IP** (IPv4 theo từng IP, IPv6 gộp theo `/64`) và **ngân sách băng thông của server**. Mọi giá trị đọc từ `relay.toml` (ghi đè được bằng biến môi trường), đổi mà không cần sửa code.
 
@@ -9,6 +9,9 @@ Giá trị dưới đây được tính cho máy chủ mục tiêu ở [08-deplo
 ## Cấu hình `relay.toml`
 
 ```toml
+[transport]
+wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: chỉ khi người dùng bật "Mạng yếu: thử QUIC"
+
 [runtime]
 worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
 
@@ -24,7 +27,7 @@ max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 
 retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
 
 [room]
-max_receivers         = 5           # fan-out 5 người là mức 1 core xử lý ổn với QUIC
+max_receivers         = 5           # đã đo: 1 → 5 dư CPU cả WS và WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
 max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
 max_room_lifetime     = "3h"
 idle_ttl              = "15m"       # chưa có người nhận
@@ -39,6 +42,7 @@ max_connections           = 2000
 max_rooms                 = 1000    # mã phòng 4 số cho phép 10 000; giới hạn thấp hơn cho máy nhỏ
 max_active_transfer_rooms = 20      # phòng đang truyền dữ liệu; vượt → SERVER_BUSY
 per_receiver_queue        = "4MiB"
+lag_timeout               = "2s"    # tổng thời gian 1 người nhận được giữ chân chủ file trước khi bị coi là tụt lại
 global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
 
 [bandwidth]

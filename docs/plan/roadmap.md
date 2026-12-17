@@ -26,7 +26,7 @@
 
 **0.3 Spike WebTransport**
 - [x] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); chạy được trên Chrome macOS ([kết quả](spikes/2026-12-17-webtransport.md)).
-- [x] Thử trên điện thoại: iPhone Safari, Android Chrome / Firefox kết nối được WT (kể cả `serverCertificateHashes`) và WS; **Firefox iOS (WebKit nhúng) chết phiên WT khi tải lên**; WT tải lên chậm hơn WS ~4 lần trên Safari / Chrome di động ([kết quả](spikes/2026-12-17-webtransport.md)).
+- [x] Thử trên điện thoại: iPhone Safari, Android Chrome / Firefox kết nối được WT (kể cả `serverCertificateHashes`) và WS; **Firefox iOS (WebKit nhúng) chết phiên WT khi tải lên**; WT tải lên chậm hơn WS ~1,5 lần trên Safari (con số ~4 lần ban đầu đo sai, đã sửa trong spike) ([kết quả](spikes/2026-12-17-webtransport.md)).
 - [ ] Safari / Firefox trên Mac; đo lặp trên mạng thật khi relay lên VPS (Giai đoạn 3).
 
 **0.4 Spike PAKE & ảnh**
@@ -37,13 +37,12 @@
 - [x] Relay tối thiểu cho benchmark (WS + WT, fan-out N người nhận) + `qqs-loadtest`.
 - [x] `deploy/bench/`: relay ghim 1 core, client ở core khác, `tc netem` (RTT 40 ms, mất 1%). VM Colima chỉ có 2 CPU / 2 GB nên relay giới hạn 1,5 GB RAM (relay dùng < 100 MB, không ảnh hưởng kết quả).
 - [x] Đo theo [test-plan §2](test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0); kết quả ở [`benchmarks/2026-12-17-docker-mac.md`](benchmarks/2026-12-17-docker-mac.md). Core M1 nhanh hơn Oracle A1 → áp hệ số an toàn 0,5–0,6. Tóm tắt: WT tốn ~2× CPU/GB nhưng CPU dư ở tải dự kiến; mạng sạch WS nhanh hơn, mất 1% thì WT nhanh hơn 2–4×.
-- [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật (mất gói 0,1% trong netem cho kết quả quá dao động).
 - [ ] *(Khi có VPS)* Chạy cùng image trên Oracle A1 ~10 phút để lấy hệ số quy đổi + `iperf3` từ Việt Nam.
 
 **0.6 Chốt**
-- [ ] Cập nhật `config/relay.example.toml`, ADR-0002 (transport ưu tiên), đổi tài liệu thiết kế sang *Accepted*.
+- [x] Cập nhật `config/relay.example.toml` (`transport.wt_mode`, `lag_timeout`), [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) thay ADR-0002, đổi tài liệu thiết kế sang *Accepted*. Tài liệu bảo mật (`docs/security/`) vẫn *Draft* tới khi có người thứ hai review ([crypto-spec](../security/crypto-spec.md)).
 
-**Tiêu chí hoàn thành:** `qqs-protocol` qua toàn bộ test vectors, CI xanh; có bảng hỗ trợ WebTransport và kết quả PAKE / ảnh trên thiết bị thật; có số đo relay giới hạn 1 core (WS và WT); đã cập nhật ADR-0002, config và trạng thái tài liệu.
+**Tiêu chí hoàn thành:** `qqs-protocol` qua toàn bộ test vectors, CI xanh (*chưa chạy: repo chưa có remote; các bước CI đã chạy tay ở local và đều qua*); có bảng hỗ trợ WebTransport và kết quả PAKE / ảnh trên thiết bị thật; có số đo relay giới hạn 1 core (WS và WT); đã cập nhật ADR-0002, config và trạng thái tài liệu.
 
 ## Giai đoạn 1 — Core Relay (WebSocket) (2,5–3,5 tuần)
 
@@ -77,8 +76,9 @@
 ## Giai đoạn 3 — WebTransport, Resume & Deploy (1–2 tuần)
 
 **Việc**
-- [ ] `transport/wt.rs` trong relay; chuyển đổi WT ↔ WS.
-- [ ] `WebTransportConn` + race WT/WS + ghi nhớ lựa chọn.
+- [ ] `transport/wt.rs` trong relay; chuyển đổi WT ↔ WS; `transport.wt_mode`.
+- [ ] `WebTransportConn` theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) (WS mặc định, WT có điều kiện, không race) + ghi nhớ "WT hỏng".
+- [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
 - [ ] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.
 
@@ -100,8 +100,8 @@
 
 | Rủi ro | Ảnh hưởng | Phương án |
 | :--- | :--- | :--- |
-| QUIC quá tốn CPU trên 1 OCPU | Tốc độ thấp hơn WS | Ưu tiên WS khi CPU cao; quyết định bằng benchmark (Giai đoạn 0) |
-| Safari / iOS hỗ trợ WebTransport hạn chế | Không dùng được WT | WS fallback luôn đầy đủ tính năng |
+| QUIC tốn CPU trên 1 OCPU | Đã đo: ~2× CPU/GB so với WS, vẫn dư ở tải dự kiến | WS mặc định, WT có điều kiện (ADR-0009) |
+| iOS WebKit: WT có lỗi stream, chậm hơn WS | Phiên WT chết | Không dùng WT trên iOS/WebKit; WS luôn đầy đủ tính năng |
 | iOS tự chuyển HEIC → JPEG | Vi phạm "nguyên bản" | Hướng dẫn chọn qua Files; ghi rõ giới hạn |
 | Oracle thu hồi / hết máy A1 | Gián đoạn dịch vụ | Nâng PAYG; deploy bằng script để chuyển VPS nhanh |
 | Hết ngân sách egress | Tạm dừng dịch vụ | Chế độ tiết kiệm / tạm dừng; cảnh báo sớm 70% |

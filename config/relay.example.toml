@@ -12,6 +12,9 @@ state_dir         = "/var/lib/quicquicsend"   # nơi lưu budget.json
 allowed_origins   = ["https://quicquicsend.example.com"]   # kiểm tra Origin cho REST, WS, WT
 metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # /metrics chỉ cho các dải này
 
+[transport]
+wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: chỉ khi người dùng bật "Mạng yếu: thử QUIC"
+
 [runtime]
 worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
 
@@ -27,7 +30,7 @@ max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 
 retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
 
 [room]
-max_receivers         = 5           # fan-out 5 người là mức 1 core xử lý ổn với QUIC
+max_receivers         = 5           # đã đo: 1 → 5 dư CPU cả WS và WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
 max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
 max_room_lifetime     = "3h"
 idle_ttl              = "15m"       # chưa có người nhận

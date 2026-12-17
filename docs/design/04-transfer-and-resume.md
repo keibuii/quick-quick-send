@@ -1,6 +1,6 @@
 # 04 — Truyền file, Fan-out & Resume
 
-> Trạng thái: **Draft v0.1** · Liên quan: [03-wire-protocol](03-wire-protocol.md), [07-limits-and-quota](07-limits-and-quota.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Liên quan: [03-wire-protocol](03-wire-protocol.md), [07-limits-and-quota](07-limits-and-quota.md)
 
 ## Pipeline phía chủ file
 

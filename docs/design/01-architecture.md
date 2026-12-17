@@ -1,10 +1,10 @@
 # 01 — Kiến trúc tổng thể
 
-> Trạng thái: **Draft v0.1** · Nguồn: [master-plan](../plan/master-plan.md) · Liên quan: [ADR](../adr/README.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Nguồn: [master-plan](../plan/master-plan.md) · Liên quan: [ADR](../adr/README.md)
 
 ## 1. Mục tiêu
 
-**QuicQuicSend** là PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua một **Rust Relay Server** dùng **WebTransport (HTTP/3 + QUIC)** làm luồng chính và **WebSocket** làm fallback.
+**QuicQuicSend** là PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua một **Rust Relay Server** dùng **WebSocket** làm đường mặc định và **WebTransport (HTTP/3 + QUIC)** khi mạng xấu ([ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md)).
 
 ### Phạm vi MVP
 * 1 host → tối đa 5 thành viên / phòng; accept / reject từng file; vào phòng bằng mã chung hoặc **lời mời riêng** (dùng 1 lần).
@@ -54,7 +54,7 @@ flowchart LR
 1. **Giữ nguyên byte:** không nén, không re-encode. Toàn vẹn = AES-GCM tag từng chunk + SHA-256 toàn file.
 2. **Upload một lần, relay fan-out:** băng thông upload của host không tăng theo số người nhận.
 3. **Người chậm không kéo cả phòng:** hàng đợi riêng từng người nhận; người tụt lại tự bù chunk sau.
-4. **WebTransport mặc định, WebSocket fallback:** thử song song, ghi nhớ lựa chọn; hai bên có thể khác transport.
+4. **WebSocket mặc định, WebTransport có điều kiện:** WT chỉ dùng khi relay cho phép (`transport.wt_mode`), trình duyệt hỗ trợ và không phải iOS/WebKit; hai bên có thể khác transport (ADR-0009).
 5. **Relay không phải bên tin cậy:** relay không đọc được nội dung, tên file, hash ([threat-model](../security/threat-model.md)).
 6. **Relay không có trạng thái file:** resume nằm ở client (OPFS + IndexedDB); relay chỉ giữ phòng, subscription, bộ đếm.
 7. **Tài nguyên server có ngân sách:** mọi tài nguyên (RAM, băng thông, egress tháng) đều có giới hạn cấu hình được ([07-limits-and-quota](07-limits-and-quota.md)).
@@ -76,4 +76,4 @@ flowchart LR
 
 ## 7. Quyết định kiến trúc chính
 
-Xem [ADR](../adr/README.md): relay thay vì P2P (0001), WT + WS fallback (0002), PAKE (0003), fan-out với `file_key` (0004), mô hình actor (0005), ngân sách egress (0006), phòng sẵn sàng cho mesh với `send_policy` (0007), mã chung + lời mời riêng (0008).
+Xem [ADR](../adr/README.md): relay thay vì P2P (0001), WS mặc định, WT có điều kiện (0009, thay 0002), PAKE (0003), fan-out với `file_key` (0004), mô hình actor (0005), ngân sách egress (0006), phòng sẵn sàng cho mesh với `send_policy` (0007), mã chung + lời mời riêng (0008).

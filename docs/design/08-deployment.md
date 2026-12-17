@@ -1,6 +1,6 @@
 # 08 — Triển khai, Hiệu năng & Vận hành
 
-> Trạng thái: **Draft v0.1** · File liên quan: [`deploy/`](../../deploy), [`config/relay.example.toml`](../../config/relay.example.toml)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · File liên quan: [`deploy/`](../../deploy), [`config/relay.example.toml`](../../config/relay.example.toml)
 
 ## Máy chủ mục tiêu
 * **Oracle Cloud Always Free — `VM.Standard.A1.Flex`, 1 OCPU (Arm Ampere, 1 core) / 6 GB RAM**, Ubuntu aarch64.
@@ -8,14 +8,14 @@
 * Egress miễn phí **10 TB/tháng cho cả tài khoản** → được quản lý bằng `[budget]` ở [07-limits-and-quota](07-limits-and-quota.md).
 * MVP chạy **1 instance** (state trong RAM).
 
-## Hiệu năng ước tính (cần xác nhận bằng benchmark)
+## Hiệu năng ước tính (từ [benchmark Giai đoạn 0](../plan/benchmarks/2026-12-17-docker-mac.md), cần xác nhận trên A1)
 Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số người nhận), mỗi lần đều mã hóa/giải mã TLS hoặc QUIC → tải CPU ∝ `kích thước × (1 + N)`.
 
 | Thành phần | Ước tính | Nút thắt? |
 | :--- | :--- | :--- |
 | Mạng VM | ~1 Gbit/s (shape Flex, cần đo) | Ít khi |
-| CPU — WebSocket (TLS/TCP) | ~1 Gbit/s+ tổng vào + ra | Thường không |
-| CPU — WebTransport/QUIC (user-space, gói ~1,2 KB) | ~**300–600 Mbit/s** tổng vào + ra | **Có** |
+| CPU — WebSocket (TLS/TCP) | 1,2 Gbit/s ra ≈ 40–45% một core A1 (đo 23% trên M1, hệ số 0,5–0,6) | Không — mạng 1 Gbit/s chạm trước |
+| CPU — WebTransport/QUIC (user-space) | 1,2 Gbit/s ra ≈ 55–65% một core A1 (đo 33% trên M1); ~2× CPU/GB so với WS | Không ở tải dự kiến |
 | RAM 6 GB | `global_buffer` 2 GiB → hàng trăm người nhận đồng thời | Không |
 | Ngân sách egress 8 TB/tháng | trung bình ~25 Mbit/s liên tục | **Giới hạn dài hạn** |
 
@@ -24,11 +24,11 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 | 10 ảnh × 5 MB, 1 người nhận, Wi-Fi | Upload người gửi | 5–10 giây |
 | 1 GB, 1 người nhận, host Wi-Fi (80–150 Mbit/s) | Upload người gửi | 1–2 phút |
 | 1 GB, 1 người nhận, host 4G (15–30 Mbit/s) | Upload người gửi | 5–9 phút |
-| 1 GB, 5 người nhận, host Wi-Fi 100 Mbit/s | Relay gửi ra 500 Mbit/s: WS kịp, QUIC chạm trần CPU | WS ~1,5 phút; QUIC ~2–3 phút |
+| 1 GB, 5 người nhận, host Wi-Fi 100 Mbit/s | Upload người gửi (relay gửi ra 500 Mbit/s, dư CPU) | ~1,5 phút |
 | Kết nối + ghép đôi + bắt đầu truyền | Vài RTT | < 0,5–1 giây |
 
 * Relay chịu ~**5–10 phòng chạy hết tốc độ** cùng lúc (host 4G, 1–2 người nhận); vượt mức đó các phòng **chia băng thông**, không lỗi.
-* Trên máy 1 core, **WebTransport có thể chậm hơn WebSocket** do tốn CPU; lợi thế của QUIC nằm ở mạng di động mất gói. Lựa chọn transport ưu tiên được quyết định bằng benchmark Giai đoạn 0.
+* WebTransport tốn ~2× CPU/GB so với WebSocket nhưng vẫn dư ở tải dự kiến; lợi thế của QUIC nằm ở mạng mất gói (mất 1% → nhanh hơn WS 2–4×). Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md).
 * Phía trình duyệt (AES-GCM Web Crypto, SHA-256 WASM, OPFS) xử lý hàng trăm MB/s → không phải nút thắt ở tốc độ < 100 Mbit/s.
 
 ## Tối ưu cho 1 core

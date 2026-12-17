@@ -2,9 +2,9 @@
 
 > *Gửi ảnh & file nguyên bản tốc độ QUIC.*
 
-PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua **Rust relay** dùng WebTransport (HTTP/3 + QUIC) và WebSocket fallback.
+PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua **Rust relay** dùng WebSocket làm mặc định và WebTransport (HTTP/3 + QUIC) khi mạng xấu.
 
-**Trạng thái:** Giai đoạn 0 — đặc tả & spike. Xem [roadmap](docs/plan/roadmap.md).
+**Trạng thái:** xong Giai đoạn 0 (đặc tả, spike, benchmark); tiếp theo Giai đoạn 1 — relay lõi qua WebSocket. Xem [roadmap](docs/plan/roadmap.md).
 
 ## Cấu trúc thư mục
 

@@ -1,6 +1,6 @@
 # 09 — API & Cách gửi dữ liệu
 
-> Trạng thái: **Draft v0.1** · Liên quan: [03-wire-protocol](03-wire-protocol.md), [04-transfer-and-resume](04-transfer-and-resume.md), [crypto-spec](../security/crypto-spec.md), [07-limits-and-quota](07-limits-and-quota.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Liên quan: [03-wire-protocol](03-wire-protocol.md), [04-transfer-and-resume](04-transfer-and-resume.md), [crypto-spec](../security/crypto-spec.md), [07-limits-and-quota](07-limits-and-quota.md)
 >
 > Tài liệu này là **hướng dẫn tích hợp**: client gọi API nào, mở kết nối ra sao, gửi / nhận từng bản tin theo thứ tự nào. Định nghĩa gốc của header và danh sách `msg_type` nằm ở [03-wire-protocol](03-wire-protocol.md).
 
@@ -10,8 +10,8 @@
 | :--- | :--- | :--- |
 | REST | `GET  /api/v1/limits` | Giới hạn & chế độ ngân sách hiện hành (UI kiểm tra file trước khi tạo phòng) |
 | REST | `POST /api/v1/rooms` | Host tạo phòng, nhận `room_code`, `host_token` |
-| WebTransport | `https://relay.<domain>/v1/wt` | Kết nối thời gian thực (ưu tiên) |
-| WebSocket | `wss://relay.<domain>/v1/ws` (subprotocol `qqs.v1`) | Kết nối thời gian thực (fallback) |
+| WebTransport | `https://relay.<domain>/v1/wt` | Kết nối thời gian thực, có điều kiện (`wt_mode`, ADR-0009) |
+| WebSocket | `wss://relay.<domain>/v1/ws` (subprotocol `qqs.v1`) | Kết nối thời gian thực (mặc định) |
 | Vận hành | `GET /healthz`, `GET /metrics` | Healthcheck công khai; metrics chỉ cho mạng nội bộ / token |
 
 * WebSocket mở bằng **HTTP/1.1 Upgrade** (RFC 6455, `GET` → `101`), mỗi client một kết nối TCP riêng. Relay **không** bật WebSocket qua HTTP/2 (RFC 8441): mỗi client chỉ có 1 WS nên không lợi gì từ việc dùng chung kết nối, còn flow-control của HTTP/2 thêm một chỗ có thể giới hạn tốc độ. REST vẫn có thể dùng HTTP/2.
@@ -71,11 +71,13 @@ Response `201 Created`:
     "wt": "https://relay.example.com/v1/wt",
     "ws": "wss://relay.example.com/v1/ws"
   },
+  "wt_mode": "opt_in",
   "send_policy": "host_and_members",
   "limits": { "mode": "normal", "max_file_size": 2147483648, "max_receivers": 5, "chunk_size": 1048576 }
 }
 ```
 
+* `wt_mode` lấy từ `transport.wt_mode`; khi `off`, relay bỏ `endpoints.wt`. Client chọn transport theo [06-web-client §3](06-web-client.md#3-transportadapter).
 * `host_token` (256-bit ngẫu nhiên) **bắt buộc** trong `JOIN_ROOM` với `role = "host"`; chỉ người tạo phòng có token này → không ai khác chiếm vai trò host được bằng `room_code`.
 * `expires_at` = thời điểm hết `idle_ttl` nếu host chưa kết nối realtime.
 * PIN 6 số, secret QR và secret của lời mời **do client host tự sinh**, không có trong request / response.
@@ -95,7 +97,7 @@ Lời mời được quản lý qua kết nối realtime để không phải l�
 sequenceDiagram
     participant C as Client
     participant R as Relay
-    C->>R: WT CONNECT /v1/wt (hoặc WS upgrade /v1/ws, subprotocol qqs.v1)
+    C->>R: WS upgrade /v1/ws, subprotocol qqs.v1 (hoặc WT CONNECT /v1/wt nếu được phép)
     C->>R: [WT] mở bidirectional stream đầu tiên = control stream
     C->>R: HELLO {protocol_version, capabilities, client}
     R-->>C: HELLO {protocol_version, capabilities, server}
@@ -108,7 +110,7 @@ sequenceDiagram
 ```
 
 * `HELLO` phải là bản tin đầu tiên, trong 5 s sau khi kết nối; nếu không relay đóng kết nối.
-* Client chạy TransportAdapter: thử WT, sau ~300 ms chưa xong thì mở thêm WS, dùng cái thành công trước ([06-web-client](06-web-client.md#3-transportadapter)).
+* Client chạy TransportAdapter: WS mặc định, WT chỉ khi đủ điều kiện của ADR-0009 ([06-web-client](06-web-client.md#3-transportadapter)).
 
 ### 3.2 Sử dụng stream
 

@@ -1,6 +1,6 @@
 # 03 — Wire Protocol
 
-> Trạng thái: **Draft v0.1** · Protocol version: `0x01` · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Protocol version: `0x01` · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
 >
 > REST API, endpoint kết nối, schema đầy đủ và hướng dẫn gửi dữ liệu từng bước: [09-api-and-data-flow](09-api-and-data-flow.md). Vai trò & chính sách gửi trong phòng: [02-room-model](02-room-model.md).
 

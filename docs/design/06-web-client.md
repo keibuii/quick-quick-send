@@ -1,6 +1,6 @@
 # 06 — Thiết kế Web Client (PWA, `web/`)
 
-> Trạng thái: **Draft v0.1** · Liên quan: [03-wire-protocol](03-wire-protocol.md), [04-transfer-and-resume](04-transfer-and-resume.md), [crypto-spec](../security/crypto-spec.md)
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Liên quan: [03-wire-protocol](03-wire-protocol.md), [04-transfer-and-resume](04-transfer-and-resume.md), [crypto-spec](../security/crypto-spec.md)
 
 ## 1. Cấu trúc mã nguồn
 
@@ -13,7 +13,7 @@ web/src/
 │   └── room/            # state phòng dùng chung (peers, files, trạng thái kết nối)
 ├── core/                # KHÔNG phụ thuộc React — test được độc lập
 │   ├── protocol/        # codec frame (khớp crates/qqs-protocol + test vectors)
-│   ├── transport/       # TransportAdapter: WebTransportConn, WebSocketConn, race & ghi nhớ
+│   ├── transport/       # TransportAdapter: WebSocketConn (mặc định), WebTransportConn (có điều kiện)
 │   ├── crypto/          # wrapper SPAKE2 (WASM), HKDF, AES-GCM, KEY_WRAP, SAS
 │   ├── transfer/        # chunker, SenderEngine, ReceiverEngine, bitmap, resume
 │   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
@@ -46,8 +46,8 @@ interface Transport {
 }
 ```
 
-* Kết nối: bắt đầu WT; sau ~300 ms nếu WT chưa sẵn sàng thì mở thêm WS; dùng cái thành công trước, đóng cái còn lại.
-* Ghi nhớ lựa chọn theo mạng (localStorage, hết hạn 24 h). Trình duyệt không có `WebTransport` → WS ngay.
+* Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md): **WS mặc định**, không chạy đua. Dùng WT chỉ khi `wt_mode` của relay cho phép (`opt_in` → người dùng đã bật "Mạng yếu: thử QUIC"), trình duyệt có `WebTransport`, **không phải iOS/WebKit**, và thiết bị chưa bị ghi nhớ "WT hỏng".
+* WT không kết nối được trong ~3 s → dùng WS cho phiên đó.
 * Mất kết nối → reconnect với backoff (0,5 s → 8 s), gửi `JOIN_ROOM` kèm `session_token`.
 * `WebTransportConn` giữ uni stream dữ liệu **mở suốt phiên**, chỉ kết thúc bằng `WebTransport.close()`; không bao giờ `writer.close()` stream gửi giữa phiên (lỗi WebKit iOS, xem [03-wire-protocol](03-wire-protocol.md#ánh-xạ-lên-transport)).
 * Theo dõi `transport.closed`: khi phiên WT chết, hủy ngay mọi `sendData` / chờ đang treo, reconnect (ưu tiên WS nếu WT vừa chết giữa phiên), rồi resume. Lần đầu WT chết giữa phiên trên một thiết bị → ghi nhớ dùng WS.
@@ -86,5 +86,5 @@ interface Transport {
 * **iOS PWA chạy nền:** kết nối bị treo gần như ngay khi chuyển app → bù chunk / resume là bắt buộc; hiển thị cảnh báo "giữ màn hình mở" + Wake Lock. Đặc biệt quan trọng khi **host là iPhone**: host vào nền thì cả phòng dừng.
 * **Lưu trên iOS:** không có `showSaveFilePicker`; quota OPFS hạn chế → kiểm tra dung lượng trước khi `FILE_ACCEPT`.
 * **`lastModified`** của file không được giữ khi tải về (giới hạn trình duyệt) — nội dung byte và EXIF vẫn nguyên vẹn.
-* **Hỗ trợ WebTransport** khác nhau theo trình duyệt/phiên bản → fallback WebSocket luôn phải hoạt động đầy đủ.
+* **WebTransport** khác nhau theo trình duyệt/phiên bản và có lỗi trên iOS WebKit → WS là đường mặc định, luôn đầy đủ tính năng.
 * **Host xử lý nhiều người nhận:** host phải chạy PAKE, bọc khóa và theo dõi tiến độ cho tối đa 5 người → giữ logic này trong Web Worker để UI không bị giật.

@@ -1,6 +1,6 @@
 # ADR-0002: WebTransport làm transport chính, WebSocket làm fallback
 
-* **Trạng thái:** Accepted (xem lại sau benchmark Giai đoạn 0)
+* **Trạng thái:** Superseded by [ADR-0009](0009-websocket-default-webtransport-opt-in.md)
 * **Ngày:** 2026-12-17
 
 ## Bối cảnh
