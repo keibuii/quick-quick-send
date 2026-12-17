@@ -36,7 +36,13 @@ const TEST_CHUNKS = 32;               // 32 MiB each way
 const T = { PING: 0x0E, PONG: 0x0F, FILE_ANNOUNCE: 0x20, FILE_ACCEPT: 0x22, DATA_CHUNK: 0x25,
             RESUME_REQUEST: 0x27, FILE_VERIFIED: 0x29, FILE_ANNOUNCE_ACK: 0x2A, ERROR: 0x3F };
 const $ = (id) => document.getElementById(id);
-const log = (s) => { $("log").textContent += s + "\n"; };
+const LOGS = [], T0 = performance.now();
+const log = (s) => { const line = `+${((performance.now() - T0) / 1000).toFixed(2)}s ${s}`; LOGS.push(line); $("log").textContent += line + "\n"; };
+const PARAMS = new URLSearchParams(location.search);
+const SLICE = +(PARAMS.get("slice") || 0);          // >0: write each frame to the uni stream in slices of this size
+const ONLY = PARAMS.get("only");
+const KEEP = PARAMS.get("keep") === "1";             // do not close() the upload uni stream                     // "wt" | "ws"
+const errInfo = (e) => e ? JSON.stringify({ name: e.name, message: e.message, source: e.source, streamErrorCode: e.streamErrorCode }) : String(e);
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 $("label").value = guessDevice();
@@ -162,7 +168,11 @@ async function testWebTransport() {
   const t0 = performance.now();
   const wt = new WebTransport(url, { serverCertificateHashes: [{ algorithm: "sha-256", value: CERT_HASH }] });
   log("wt: new WebTransport ok, waiting ready");
-  wt.closed.then(i => log("wt: closed " + JSON.stringify(i)), e => log("wt: closed with error " + e));
+  let died;
+  const dead = new Promise((_, rej) => { died = rej; });
+  dead.catch(() => {});
+  wt.closed.then(i => { log("wt: closed " + JSON.stringify(i)); died(new Error("session closed " + JSON.stringify(i))); },
+                 e => { log("wt: closed with error " + errInfo(e)); died(new Error("session died: " + errInfo(e))); });
   await withTimeout(wt.ready, 10000, "connect");
   log("wt: ready");
   const connectMs = +(performance.now() - t0).toFixed(0);
@@ -192,12 +202,21 @@ async function testWebTransport() {
       }
     })().catch(e => log("wt incoming: " + e));
     let uw = null;
-    const r = await runSuite("wt", ctl,
+    let written = 0, nextMark = 0;
+    const r = await Promise.race([dead, runSuite("wt", ctl,
       async (b) => {
         if (!uw) { log("wt: opening uni stream"); uw = (await withTimeout(wt.createUnidirectionalStream(), 10000, "createUnidirectionalStream")).getWriter(); log("wt: uni stream open"); }
-        await uw.ready; await uw.write(b);
+        const parts = [];
+        if (SLICE > 0) for (let o = 0; o < b.length; o += SLICE) parts.push(b.subarray(o, o + SLICE));
+        else parts.push(b);
+        for (const part of parts) {
+          await Promise.race([dead, uw.ready]);
+          await Promise.race([dead, uw.write(part).catch(e => { log("wt: write failed " + errInfo(e)); throw e; })]);
+          written += part.length;
+        }
+        if (written >= nextMark) { log(`wt: written ${written} bytes`); nextMark += 4 * 1024 * 1024; }
       },
-      async () => { await uw.close(); });
+      async () => { if (KEEP) { log("wt: keeping uni stream open"); return; } log("wt: closing uni stream"); await Promise.race([dead, uw.close()]); log("wt: uni stream closed"); })]);
     return { connect_ms: connectMs, ...r };
   } finally { wt.close(); }
 }
@@ -228,7 +247,8 @@ $("run").onclick = async () => {
     page_scheme: location.protocol,
   };
   log("has WebTransport: " + result.has_webtransport + ", secure: " + isSecureContext);
-  for (const [name, fn] of [["ws", testWebSocket], ["wt", testWebTransport]]) {
+  result.params = { slice: SLICE, only: ONLY, keep: KEEP };
+  for (const [name, fn] of [["ws", testWebSocket], ["wt", testWebTransport]].filter(([n]) => !ONLY || n === ONLY)) {
     log(`--- ${name} ---`);
     try { result[name] = await withTimeout(fn(), 90000, name + " test"); }
     catch (e) {
@@ -238,7 +258,8 @@ $("run").onclick = async () => {
       log(`${name}: ${result[name].error}`);
     }
   }
-  log(JSON.stringify(result, null, 2));
+  result.log = LOGS.slice();
+  log(JSON.stringify({ ...result, log: undefined }, null, 2));
   try { await fetch("/report", { method: "POST", body: JSON.stringify(result) }); log("Đã gửi kết quả về server."); }
   catch (e) { log("Không gửi được kết quả: " + e); }
   $("run").disabled = false;

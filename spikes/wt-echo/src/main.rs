@@ -46,6 +46,13 @@ struct AppState {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,wtransport=debug,quinn=debug,quinn_proto=debug".into()),
+        )
+        .with_target(true)
+        .init();
     let lan_ip = std::env::args().nth(1).map(|s| s.parse()).transpose()?.or_else(lan_ip);
     let mut sans = vec!["localhost".to_owned(), "127.0.0.1".to_owned()];
     if let Some(ip) = lan_ip {
@@ -287,8 +294,21 @@ async fn wt_session(incoming: IncomingSession, state: AppState) -> Result<()> {
         request.not_found().await;
         return Ok(());
     }
-    println!("wt session from origin {:?}", request.origin());
+    println!("wt session from origin {:?}, user-agent {:?}", request.origin(), request.user_agent());
     let conn = Arc::new(request.accept().await?);
+    let started = std::time::Instant::now();
+    let received = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    {
+        let (conn, received) = (conn.clone(), received.clone());
+        tokio::spawn(async move {
+            let reason = conn.closed().await;
+            println!(
+                "wt CLOSED after {:.2}s, upload bytes received {}: {reason:?}",
+                started.elapsed().as_secs_f64(),
+                received.load(std::sync::atomic::Ordering::Relaxed)
+            );
+        });
+    }
     let session = Arc::new(Mutex::new(Session::default()));
 
     let (mut ctl_send, mut ctl_recv) = conn.accept_bi().await?;
@@ -306,14 +326,42 @@ async fn wt_session(incoming: IncomingSession, state: AppState) -> Result<()> {
         let (conn, session, tx) = (conn.clone(), session.clone(), tx.clone());
         tokio::spawn(async move {
             while let Ok(mut uni) = conn.accept_uni().await {
-                let (session, tx) = (session.clone(), tx.clone());
+                let (session, tx, received) = (session.clone(), tx.clone(), received.clone());
+                println!("wt uni stream accepted at {:.2}s", started.elapsed().as_secs_f64());
                 tokio::spawn(async move {
                     let mut dec = FrameDecoder::new(LIMITS);
                     let mut buf = BytesMut::with_capacity(2 * CHUNK_SIZE as usize);
                     let mut tmp = vec![0u8; 256 * 1024];
-                    while let Ok(Some(n)) = uni.read(&mut tmp).await {
+                    let mut total: u64 = 0;
+                    let mut next_mark: u64 = 0;
+                    loop {
+                        let n = match uni.read(&mut tmp).await {
+                            Ok(Some(n)) => n,
+                            Ok(None) => {
+                                println!("wt uni stream finished, {total} bytes");
+                                break;
+                            }
+                            Err(e) => {
+                                println!("wt uni stream read error after {total} bytes: {e:?}");
+                                break;
+                            }
+                        };
+                        total += n as u64;
+                        received.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+                        if total >= next_mark {
+                            println!("wt uni +{:.2}s total {total} bytes (read {n})", started.elapsed().as_secs_f64());
+                            next_mark += 4 * 1024 * 1024;
+                        }
                         buf.extend_from_slice(&tmp[..n]);
-                        while let Ok(Some(frame)) = dec.decode(&mut buf) {
+                        loop {
+                            let frame = match dec.decode(&mut buf) {
+                                Ok(Some(f)) => f,
+                                Ok(None) => break,
+                                Err(e) => {
+                                    println!("wt uni stream framing error: {e}");
+                                    return;
+                                }
+                            };
                             let actions = session.lock().map(|mut s| s.handle(&frame)).unwrap_or_default();
                             for a in actions {
                                 if let Action::Reply(f) = a {
