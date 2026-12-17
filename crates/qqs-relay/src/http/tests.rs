@@ -237,7 +237,7 @@ async fn host_joins_created_room_only_with_its_token() {
     );
     let right = join_as_host(addr, &code, &token).await;
     assert!(
-        matches!(right, ControlMessage::RoomJoined(ref j) if j.peer_id == 1),
+        matches!(right, ControlMessage::RoomJoined(ref j) if j.peer_id == 1 && j.session_token.len() == 43),
         "{right:?}"
     );
 }

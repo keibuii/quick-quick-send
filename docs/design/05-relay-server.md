@@ -26,10 +26,13 @@ crates/
         │   ├── mod.rs       # RoomCmd, RoomHandle, Joined / JoinError
         │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>, tạo phòng (mã 4 số ngẫu nhiên, max_rooms)
         │   ├── token.rs     # bí mật 256-bit (host_token), so sánh thời gian hằng
-        │   ├── actor.rs     # vòng lặp actor, join / leave, idle_ttl, bảng file, định tuyến điều khiển
-        │   ├── actor/fanout.rs # hàng đợi theo người nhận, chính sách tụt lại
-        │   ├── state.rs     # (dự kiến) peers, invites, subscriptions, bộ đếm
-        │   └── policy.rs    # (dự kiến) send_policy: ai được làm chủ file, targets hợp lệ, ai gửi được bản tin nào
+        │   ├── policy.rs    # hàm thuần: ai gửi được bản tin nào tới ai (duyệt, lệnh chỉ host; send_policy ở bước sau)
+        │   ├── actor.rs     # vòng lặp actor, hẹn giờ (idle_ttl, max_room_lifetime, grace), định tuyến qua policy
+        │   └── actor/
+        │       ├── membership.rs # join / reconnect (session_token), duyệt, kick, khóa, hết hạn, đóng phòng
+        │       ├── peer.rs       # một chỗ ngồi: kết nối hiện tại (ConnId), token, trạng thái duyệt, grace
+        │       ├── files.rs      # bảng file (owner_peer, subscribers), CANCEL khi chủ file rời
+        │       └── fanout.rs     # hàng đợi theo người nhận, chính sách tụt lại
         ├── quota/
         │   ├── ip.rs        # QuotaManager theo IP / IPv6 /64
         │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, ghi đĩa

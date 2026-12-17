@@ -1,0 +1,121 @@
+//! Reconnects, grace periods and room timers.
+
+use super::*;
+
+#[tokio::test]
+async fn locked_room_still_takes_back_a_disconnected_member() {
+    let mut actor = actor();
+    let (mut host, member) = host_and_member(&mut actor).await;
+    actor.on_lock(&Frame::control(
+        0,
+        &ControlMessage::LockRoom(LockRoom { locked: true }),
+    ));
+    actor.disconnect(member.peer_id);
+    let told = host.messages();
+    assert!(matches!(&told[..], [(0, ControlMessage::PeerLeft(l))]
+        if l.reason == PeerLeftReason::Disconnected && l.grace_seconds == 60));
+
+    let back = try_join(
+        &mut actor,
+        JoinRequest {
+            session_token: Some(member.session_token.clone()),
+            ..request(Role::Member)
+        },
+    )
+    .expect("reconnect");
+    assert_eq!(back.peer_id, member.peer_id);
+    assert!(
+        actor.peers[&member.peer_id].approved,
+        "approval survives a reconnect"
+    );
+    let told = host.messages();
+    assert!(matches!(&told[..], [(_, ControlMessage::PeerJoined(j))] if j.reconnect));
+    assert_eq!(
+        try_join(
+            &mut actor,
+            JoinRequest {
+                session_token: Some("unknown".into()),
+                ..request(Role::Member)
+            }
+        )
+        .err(),
+        Some(JoinError::UnknownSession)
+    );
+}
+
+#[tokio::test]
+async fn frames_from_a_replaced_connection_are_ignored() {
+    let mut actor = actor();
+    let (mut host, member) = host_and_member(&mut actor).await;
+    let back = try_join(
+        &mut actor,
+        JoinRequest {
+            session_token: Some(member.session_token.clone()),
+            ..request(Role::Member)
+        },
+    )
+    .expect("reconnect");
+    assert!(member.out.is_closed(), "the old connection is ended");
+    host.received();
+
+    let stale = RoomCmd::Frame {
+        from: member.peer_id,
+        conn: member.conn,
+        frame: binary(MsgType::PakeMsg, HOST),
+    };
+    actor.handle(stale).await;
+    assert!(host.received().is_empty());
+    actor
+        .handle(RoomCmd::Disconnected {
+            peer: member.peer_id,
+            conn: member.conn,
+        })
+        .await;
+    assert!(actor.peers[&back.peer_id].is_connected());
+}
+
+#[tokio::test(start_paused = true)]
+async fn member_seat_is_released_after_grace() {
+    let mut actor = actor();
+    let (mut host, member) = host_and_member(&mut actor).await;
+    actor.disconnect(member.peer_id);
+    host.received();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    actor.expire(Instant::now());
+    assert!(!actor.peers.contains_key(&member.peer_id));
+    let told = host.messages();
+    assert!(matches!(&told[..], [(0, ControlMessage::PeerLeft(l))] if l.grace_seconds == 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn room_closes_when_the_host_does_not_come_back() {
+    let mut actor = actor();
+    let (host, mut member) = host_and_member(&mut actor).await;
+    let (tx, rx) = mpsc::channel(8);
+    let room = tokio::spawn(actor.run(rx));
+    tx.send(RoomCmd::Disconnected {
+        peer: HOST,
+        conn: host.conn,
+    })
+    .await
+    .expect("actor running");
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    room.await.expect("actor ends");
+    let told = member.messages();
+    assert!(matches!(&told[..], [(0, ControlMessage::RoomClosed(c))]
+        if c.reason == RoomClosedReason::HostLeft));
+    assert!(member.out.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn room_closes_at_max_lifetime() {
+    let mut actor = actor();
+    let (mut host, _member) = host_and_member(&mut actor).await;
+    let (_tx, rx) = mpsc::channel(8);
+    let room = tokio::spawn(actor.run(rx));
+    tokio::time::sleep(RoomConfig::for_tests().max_lifetime).await;
+    room.await.expect("actor ends");
+    let told = host.messages();
+    assert!(matches!(&told[..], [(0, ControlMessage::RoomClosed(c))]
+        if c.reason == RoomClosedReason::Expired));
+}

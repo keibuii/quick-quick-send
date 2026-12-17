@@ -5,9 +5,10 @@
 //! the channel fills and the sender's transport stops being read, which
 //! pushes back on the file owner.
 //!
-//! Not yet enforced: PAKE approval, quota and `send_policy`.
+//! Not yet enforced: invites, `send_policy` targets and file / room quotas.
 
 mod actor;
+mod policy;
 mod registry;
 mod token;
 
@@ -29,6 +30,13 @@ pub struct RoomConfig {
     /// How long one subscriber may hold back the file owner (while others keep
     /// up) before it is marked lagging. The debt decays over time.
     pub lag_timeout: Duration,
+    /// A disconnected peer keeps its seat this long, to reconnect.
+    pub disconnect_grace: Duration,
+    /// The room closes this long after it was created, whatever happens.
+    pub max_lifetime: Duration,
+    pub max_receivers: u32,
+    /// Unapproved members rejected or kicked before the room locks itself.
+    pub max_pake_failures: u32,
 }
 
 /// Per-room state fixed at creation.
@@ -41,28 +49,44 @@ struct RoomInit {
     idle_deadline: Option<tokio::time::Instant>,
 }
 
+/// Identifies one connection of a peer, so frames from a connection that a
+/// reconnect replaced are ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnId(u64);
+
+/// The fields of `JOIN_ROOM` the room needs.
+#[derive(Debug)]
+pub struct JoinRequest {
+    pub role: Role,
+    pub device_name: String,
+    pub host_token: Option<String>,
+    /// Present when reconnecting.
+    pub session_token: Option<String>,
+}
+
 #[derive(Debug)]
 pub enum RoomCmd {
     Join {
-        role: Role,
-        device_name: String,
-        host_token: Option<String>,
+        request: JoinRequest,
         out: Outbound,
         reply: oneshot::Sender<Result<Joined, JoinError>>,
     },
     Frame {
         from: u32,
+        conn: ConnId,
         frame: Frame,
     },
-    Leave {
-        peer: u32,
-    },
+    /// The connection ended (closed by the client or lost).
+    Disconnected { peer: u32, conn: ConnId },
 }
 
 /// A successful `JOIN_ROOM`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Joined {
     pub peer_id: u32,
+    pub conn: ConnId,
+    /// Unpadded base64url; presented again in `JOIN_ROOM` to reconnect.
+    pub session_token: String,
     pub send_policy: SendPolicy,
 }
 
@@ -72,6 +96,14 @@ pub enum JoinError {
     BadHostToken,
     #[error("the room already has a host")]
     HostTaken,
+    #[error("unknown session_token")]
+    UnknownSession,
+    #[error("the room is full")]
+    RoomFull,
+    #[error("the room is locked")]
+    RoomLocked,
+    #[error("the relay cannot issue a session right now")]
+    Unavailable,
 }
 
 impl JoinError {
@@ -79,8 +111,10 @@ impl JoinError {
     #[must_use]
     pub fn code(self) -> ErrorCode {
         match self {
-            Self::BadHostToken => ErrorCode::ProtocolViolation,
-            Self::HostTaken => ErrorCode::RoomFull,
+            Self::BadHostToken | Self::UnknownSession => ErrorCode::ProtocolViolation,
+            Self::HostTaken | Self::RoomFull => ErrorCode::RoomFull,
+            Self::RoomLocked => ErrorCode::RoomLocked,
+            Self::Unavailable => ErrorCode::ServerBusy,
         }
     }
 }
@@ -96,7 +130,7 @@ impl RoomHandle {
 
 #[cfg(test)]
 impl RoomInit {
-    /// A room that accepts any host and never expires.
+    /// A room that accepts any host and never goes idle.
     fn open() -> Self {
         Self {
             host_token: None,
@@ -105,6 +139,19 @@ impl RoomInit {
                 shared_code: true,
             },
             idle_deadline: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl RoomConfig {
+    fn for_tests() -> Self {
+        Self {
+            lag_timeout: Duration::from_millis(200),
+            disconnect_grace: Duration::from_secs(60),
+            max_lifetime: Duration::from_secs(3 * 3600),
+            max_receivers: 5,
+            max_pake_failures: 3,
         }
     }
 }

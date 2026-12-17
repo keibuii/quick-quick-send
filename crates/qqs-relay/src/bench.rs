@@ -26,6 +26,9 @@ const MAX_RECEIVERS: u32 = 5;
 const MAX_ROOMS: usize = 1000;
 const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
 const WT_KEEP_ALIVE: Duration = Duration::from_secs(3);
+/// Short, so seats of finished load-test runs are released quickly.
+const DISCONNECT_GRACE: Duration = Duration::from_secs(5);
+const MAX_LIFETIME: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Debug, clap::Args)]
 pub struct BenchArgs {
@@ -104,6 +107,10 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>) -> Registry {
     let config = RegistryConfig {
         room: RoomConfig {
             lag_timeout: Duration::from_millis(args.lag_timeout_ms),
+            disconnect_grace: DISCONNECT_GRACE,
+            max_lifetime: MAX_LIFETIME,
+            max_receivers: MAX_RECEIVERS,
+            max_pake_failures: u32::MAX,
         },
         max_rooms: MAX_ROOMS,
         idle_ttl: IDLE_TTL,

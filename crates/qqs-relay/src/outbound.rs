@@ -5,7 +5,7 @@
 //! task drains the queue onto the transport and reports progress.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -16,13 +16,44 @@ const CONTROL_CAPACITY: usize = 256;
 /// Frame-count bound for the data channel; the real bound is `limit` bytes.
 const DATA_CAPACITY: usize = 4096;
 
-/// Sending half, held by the room actor.
+/// Lets the room end a connection that other handles still keep alive.
+#[derive(Debug, Default)]
+struct Shutdown {
+    requested: AtomicBool,
+    notify: Notify,
+}
+
+impl Shutdown {
+    fn request(&self) {
+        self.requested.store(true, Ordering::Release);
+        self.notify.notify_waiters();
+    }
+
+    fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
+    }
+
+    async fn requested(&self) {
+        loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.is_requested() {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// Sending half, held by the room actor and the connection's session.
 #[derive(Debug, Clone)]
 pub struct Outbound {
     control: mpsc::Sender<Bytes>,
     data: mpsc::Sender<Bytes>,
     queued: Arc<AtomicUsize>,
     drained: Arc<Notify>,
+    shutdown: Arc<Shutdown>,
     limit: usize,
 }
 
@@ -33,6 +64,7 @@ pub struct OutboundRx {
     data: mpsc::Receiver<Bytes>,
     queued: Arc<AtomicUsize>,
     drained: Arc<Notify>,
+    shutdown: Arc<Shutdown>,
 }
 
 /// A frame ready for the wire and which lane it belongs to.
@@ -57,12 +89,14 @@ pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
     let (data_tx, data_rx) = mpsc::channel(DATA_CAPACITY);
     let queued = Arc::new(AtomicUsize::new(0));
     let drained = Arc::new(Notify::new());
+    let shutdown = Arc::new(Shutdown::default());
     (
         Outbound {
             control: control_tx,
             data: data_tx,
             queued: queued.clone(),
             drained: drained.clone(),
+            shutdown: shutdown.clone(),
             limit,
         },
         OutboundRx {
@@ -70,6 +104,7 @@ pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
             data: data_rx,
             queued,
             drained,
+            shutdown,
         },
     )
 }
@@ -112,7 +147,18 @@ impl Outbound {
 
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.data.is_closed()
+        self.data.is_closed() || self.shutdown.is_requested()
+    }
+
+    /// Ends the connection: the writer sends the control frames already
+    /// queued (such as `ROOM_CLOSED`), drops queued data and stops.
+    pub fn close(&self) {
+        self.shutdown.request();
+    }
+
+    /// Resolves once [`close`](Self::close) was called on any handle.
+    pub async fn closed(&self) {
+        self.shutdown.requested().await;
     }
 
     /// Waits until `len` more bytes fit, the peer closes, or `timeout` passes.
@@ -138,13 +184,16 @@ impl Outbound {
 }
 
 impl OutboundRx {
-    /// Next frame to write, control first. `None` once both lanes are closed.
+    /// Next frame to write, control first. `None` once both lanes are closed,
+    /// or once the connection was closed and no control frame is left.
     pub async fn next(&mut self) -> Option<Outgoing> {
         tokio::select! {
             biased;
             Some(c) = self.control.recv() => Some(Outgoing::Control(c)),
-            Some(d) = self.data.recv() => Some(Outgoing::Data(d)),
-            else => None,
+            () = self.shutdown.requested() => None,
+            // `None` here means every sender is gone; queued control frames
+            // were taken first, since `biased` polls the control lane first.
+            data = self.data.recv() => data.map(Outgoing::Data),
         }
     }
 
@@ -158,6 +207,20 @@ impl OutboundRx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn close_flushes_control_and_drops_data() {
+        let (out, mut rx) = channel(1024);
+        out.try_push_data(Bytes::from_static(b"data"))
+            .expect("data fits");
+        out.push_control(Bytes::from_static(b"bye"))
+            .expect("control fits");
+        out.close();
+        assert!(out.is_closed());
+        assert!(matches!(rx.next().await, Some(Outgoing::Control(b)) if b == "bye"));
+        assert!(rx.next().await.is_none());
+        out.closed().await;
+    }
 
     #[tokio::test]
     async fn byte_budget_is_enforced_and_released() {

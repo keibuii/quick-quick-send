@@ -13,7 +13,7 @@ use qqs_protocol::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::outbound::{self, Outbound, OutboundRx};
-use crate::room::{Joined, Registry, RoomCmd, RoomHandle};
+use crate::room::{JoinRequest, Joined, Registry, RoomCmd, RoomHandle};
 use crate::stats::Stats;
 
 /// Frames decoded by a transport, waiting for the session. Small so the
@@ -70,10 +70,11 @@ pub async fn run(cfg: SessionConfig, mut inbound: mpsc::Receiver<Frame>, out: Ou
             return;
         }
     };
-    reply(&out, &room_joined(&cfg, joined));
-    forward(&cfg, &mut inbound, &room, joined.peer_id).await;
-    room.send(RoomCmd::Leave {
+    reply(&out, &room_joined(&cfg, &joined));
+    forward(&cfg, &mut inbound, &out, &room, &joined).await;
+    room.send(RoomCmd::Disconnected {
         peer: joined.peer_id,
+        conn: joined.conn,
     })
     .await;
 }
@@ -118,9 +119,12 @@ async fn enter_room(
         .ok_or_else(no_room)?;
     let (tx, rx) = oneshot::channel();
     let cmd = RoomCmd::Join {
-        role: join.role,
-        device_name: join.device_name,
-        host_token: join.host_token,
+        request: JoinRequest {
+            role: join.role,
+            device_name: join.device_name,
+            host_token: join.host_token,
+            session_token: join.session_token,
+        },
         out: out.clone(),
         reply: tx,
     };
@@ -135,32 +139,42 @@ async fn enter_room(
     }
 }
 
-fn room_joined(cfg: &SessionConfig, joined: Joined) -> Frame {
+fn room_joined(cfg: &SessionConfig, joined: &Joined) -> Frame {
     let msg = ControlMessage::RoomJoined(RoomJoined {
         peer_id: joined.peer_id,
-        session_token: "bench".into(),
+        session_token: joined.session_token.clone(),
         limits: cfg.limits.clone(),
         send_policy: joined.send_policy,
     });
     Frame::control(0, &msg)
 }
 
-/// Hands every frame to the room until the client or the room goes away.
+/// Hands every frame to the room until the client leaves, the room ends
+/// this connection (kick, close, reconnect elsewhere) or the room is gone.
 async fn forward(
     cfg: &SessionConfig,
     inbound: &mut mpsc::Receiver<Frame>,
+    out: &Outbound,
     room: &RoomHandle,
-    peer_id: u32,
+    joined: &Joined,
 ) {
-    while let Some(frame) = inbound.recv().await {
+    loop {
+        let frame = tokio::select! {
+            frame = inbound.recv() => frame,
+            () = out.closed() => None,
+        };
+        let Some(frame) = frame else {
+            return;
+        };
         cfg.stats
             .add_in(qqs_protocol::HEADER_LEN + frame.payload.len());
         let cmd = RoomCmd::Frame {
-            from: peer_id,
+            from: joined.peer_id,
+            conn: joined.conn,
             frame,
         };
         if !room.send(cmd).await {
-            break;
+            return;
         }
     }
 }

@@ -66,11 +66,11 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect |
 | `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách |
 | `0x04` | `PEER_JOINED` | R → H | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại |
-| `0x05` | `PEER_LEFT` | R → H (và O liên quan) | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối |
+| `0x05` | `PEER_LEFT` | R → H (và O liên quan) | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng |
 | `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên) |
-| `0x07` | `KICK` | H → R | `peer_id`, `reason` | Đuổi thành viên |
+| `0x07` | `KICK` | H → R (→ M bị kick) | `peer_id`, `reason` | Đuổi thành viên; relay chuyển tiếp cho người bị kick rồi đóng kết nối |
 | `0x08` | `LOCK_ROOM` | H → R | `locked` | Khóa / mở nhận người mới |
-| `0x09` | `ROOM_CLOSED` | R → M | `reason` | Phòng đóng |
+| `0x09` | `ROOM_CLOSED` | R → H, M | `reason` | Phòng đóng; relay đóng kết nối ngay sau đó |
 | `0x0A` | `INVITE_UPDATE` | H → R | `add[]`, `remove[]`, `shared_code` | Đăng ký / thu hồi `invite_id`; bật / tắt vào bằng mã chung |
 | `0x0E` | `PING` / `0x0F` `PONG` | client ↔ R | `ts` | Keepalive, đo RTT |
 

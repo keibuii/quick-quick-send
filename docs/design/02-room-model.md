@@ -152,7 +152,9 @@ stateDiagram-v2
     Closed --> [*]: gửi ROOM_CLOSED, giải phóng room_code
 ```
 
-* `LOCK_ROOM` là cờ độc lập với trạng thái: phòng bị khóa vẫn truyền bình thường nhưng từ chối `JOIN_ROOM` mới.
+* `LOCK_ROOM` là cờ độc lập với trạng thái: phòng bị khóa vẫn truyền bình thường nhưng từ chối `JOIN_ROOM` mới (`ROOM_LOCKED`); kết nối lại bằng `session_token` vẫn được nhận.
+* Relay đếm số thành viên **chưa được duyệt** mà host từ chối (`PEER_APPROVE(false)`) hoặc kick — dấu hiệu nhập sai PIN. Đủ `max_pake_failures` thì relay tự khóa phòng, kể cả khi app host chưa gửi `LOCK_ROOM` ([crypto-spec](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)).
+* Hết `max_room_lifetime` hoặc `idle_ttl` (chưa có thành viên nào vào) → `ROOM_CLOSED(expired)`; host hết `disconnect_grace` → `ROOM_CLOSED(host_left)`. Relay gửi `ROOM_CLOSED` cho mọi peer đang kết nối rồi đóng kết nối.
 
 ## Vòng đời thành viên
 
@@ -172,5 +174,8 @@ stateDiagram-v2
 ```
 
 * Lời mời riêng chuyển sang trạng thái **đã dùng** khi thành viên vào bằng nó đạt `Paired`; host gửi `INVITE_UPDATE(remove)`.
+* Relay không đọc được `KEY_CONFIRM` nên không phân biệt `Joined` với `Paired`; với relay chỉ có **chờ duyệt** và **đã duyệt**. Thành viên chờ duyệt chỉ được trao đổi `PAKE_MSG` / `KEY_CONFIRM` với host (và `PING`); mọi bản tin khác từ họ hoặc tới họ (trừ `PEER_APPROVE`, `KICK`) bị từ chối bằng `ERROR POLICY_VIOLATION`, nên không ai cấp được `KEY_WRAP` cho thiết bị chưa duyệt.
+* **Mất kết nối:** relay giữ chỗ `disconnect_grace` và báo host `PEER_LEFT(disconnected, grace_seconds)`. Trong thời gian đó `JOIN_ROOM` kèm `session_token` (host thì kèm thêm `host_token`) gắn kết nối mới vào **cùng `peer_id`**, giữ nguyên trạng thái duyệt và subscription; host nhận `PEER_JOINED(reconnect = true)`. Kết nối cũ (nếu còn) bị đóng, frame từ nó bị bỏ qua. Hết hạn → thành viên bị xóa, host nhận `PEER_LEFT(disconnected, grace_seconds = 0)`, các file do thành viên đó làm chủ bị `CANCEL(reason = "owner_left")` gửi tới subscriber.
+* **Kick:** relay chuyển `KICK` tới chính thành viên đó (header `peer_id = 1`) để app hiển thị lý do, rồi đóng kết nối; host nhận `PEER_LEFT(kicked)`. Từ chối (`PEER_APPROVE(false)`) cũng xóa thành viên như vậy nhưng không gửi `PEER_LEFT`.
 
 Trạng thái theo từng (file, đích) do relay theo dõi: `Offered → Accepted → Subscribed (Live ⇄ Lagging) → Verified` hoặc `Rejected` / `Cancelled`.

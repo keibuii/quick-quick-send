@@ -4,36 +4,35 @@
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use qqs_protocol::{DataChunk, Frame, Role};
+use qqs_protocol::{DataChunk, Frame};
 
 use super::RoomActor;
-use crate::outbound::{Outbound, PushError};
+use crate::outbound::PushError;
 
 /// Fraction of wall time by which a subscriber's hold debt is forgiven: a
 /// subscriber may stall the owner for at most ~10% of the time on average.
 const HOLD_DECAY: f64 = 0.1;
 
+/// Per-subscriber fan-out state.
 #[derive(Debug)]
-pub(super) struct Peer {
-    pub(super) role: Role,
-    pub(super) out: Outbound,
+pub(super) struct Flow {
     lagging: bool,
     /// Time this peer has made the file owner wait, decaying over time.
     hold_debt: Duration,
     hold_updated: Instant,
 }
 
-impl Peer {
-    pub(super) fn new(role: Role, out: Outbound) -> Self {
+impl Default for Flow {
+    fn default() -> Self {
         Self {
-            role,
-            out,
             lagging: false,
             hold_debt: Duration::ZERO,
             hold_updated: Instant::now(),
         }
     }
+}
 
+impl Flow {
     /// Current debt after decay.
     fn debt(&mut self, now: Instant) -> Duration {
         let forgiven = now.duration_since(self.hold_updated).mul_f64(HOLD_DECAY);
@@ -79,12 +78,12 @@ impl RoomActor {
             let Some(peer) = self.peers.get_mut(&to) else {
                 continue;
             };
-            if peer.lagging {
+            if peer.flow.lagging {
                 if peer.out.queued_bytes() > peer.out.limit() / 2 {
                     self.stats.add_skipped(len);
                     continue;
                 }
-                peer.lagging = false;
+                peer.flow.lagging = false;
             }
             match peer.out.try_push_data(wire.clone()) {
                 Ok(()) => {
@@ -114,7 +113,7 @@ impl RoomActor {
                 continue;
             }
             let start = Instant::now();
-            let budget = lag_timeout.saturating_sub(peer.debt(start));
+            let budget = lag_timeout.saturating_sub(peer.flow.debt(start));
             let pushed = !budget.is_zero()
                 && out.wait_for_room(len, budget).await
                 && out.try_push_data(wire.clone()).is_ok();
@@ -122,12 +121,12 @@ impl RoomActor {
                 continue;
             };
             let now = Instant::now();
-            peer.debt(now);
-            peer.hold_debt += now.duration_since(start);
+            peer.flow.debt(now);
+            peer.flow.hold_debt += now.duration_since(start);
             if pushed {
                 self.stats.add_out(len);
             } else {
-                peer.lagging = true;
+                peer.flow.lagging = true;
                 self.stats.add_skipped(len);
                 tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
             }
@@ -141,8 +140,11 @@ mod tests {
     use std::time::Instant;
 
     use bytes::BytesMut;
-    use qqs_protocol::{ControlMessage, FileAnnounce, FileId, KeyWrap, MsgType, TAG_LEN, WrapAlg};
+    use qqs_protocol::{
+        ControlMessage, FileAnnounce, FileId, KeyWrap, MsgType, Role, TAG_LEN, WrapAlg,
+    };
 
+    use super::super::tests::{approve, request};
     use super::*;
     use crate::outbound::{self, OutboundRx, Outgoing};
     use crate::room::{RoomConfig, RoomInit};
@@ -156,23 +158,22 @@ mod tests {
     /// frame every `drain_ms[i]` ms (0 = as fast as possible).
     async fn room(drain_ms: &[u64]) -> (RoomActor, Arc<Stats>, Vec<tokio::task::JoinHandle<u32>>) {
         let stats = Arc::new(Stats::default());
-        let config = RoomConfig {
-            lag_timeout: Duration::from_millis(200),
-        };
+        let config = RoomConfig::for_tests();
         let mut actor = RoomActor::new("t".into(), config, stats.clone(), RoomInit::open());
         let limit = 4 * (CHUNK as usize + 64);
         let (host_out, _host_rx) = outbound::channel(limit);
         std::mem::forget(_host_rx);
         actor
-            .join(Role::Host, "h".into(), None, host_out)
+            .join(request(Role::Host), host_out)
             .expect("host joins");
         let mut drains = Vec::new();
         let mut members = Vec::new();
         for &ms in drain_ms {
             let (out, rx) = outbound::channel(limit);
             let joined = actor
-                .join(Role::Member, "m".into(), None, out)
+                .join(request(Role::Member), out)
                 .expect("member joins");
+            approve(&mut actor, joined.peer_id, true).await;
             members.push(joined.peer_id);
             drains.push(tokio::spawn(drain(rx, ms)));
         }

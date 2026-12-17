@@ -16,8 +16,8 @@ use clap::Parser;
 use client::{Conn, Transport};
 use qqs_protocol::{
     ControlMessage, DEFAULT_CONTROL_FRAME_MAX, DataChunk, FileAnnounce, FileDone, FileId, Frame,
-    FrameLimits, Hello, JoinRoom, KeyWrap, Message, MsgType, PROTOCOL_VERSION, Role, TAG_LEN,
-    WrapAlg,
+    FrameLimits, Hello, JoinRoom, KeyWrap, Message, MsgType, PROTOCOL_VERSION, PeerApprove, Role,
+    TAG_LEN, WrapAlg,
 };
 use tokio::sync::{Barrier, oneshot};
 
@@ -198,6 +198,11 @@ async fn run_room(
         if let Ok(Message::Control(ControlMessage::PeerJoined(p))) = f.message() {
             members.push(p.peer_id);
         }
+    }
+    // The relay forwards nothing but pairing to a member until the host approves it.
+    let approve = ControlMessage::PeerApprove(PeerApprove { approved: true });
+    for &m in &members {
+        host.send(&Frame::control(m, &approve)).await?;
     }
     let announce = ControlMessage::FileAnnounce(FileAnnounce {
         file_id,

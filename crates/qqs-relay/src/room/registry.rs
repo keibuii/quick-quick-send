@@ -164,9 +164,7 @@ mod tests {
     fn registry(max_rooms: usize, admission: Admission) -> Registry {
         Registry::new(
             RegistryConfig {
-                room: RoomConfig {
-                    lag_timeout: Duration::from_secs(2),
-                },
+                room: RoomConfig::for_tests(),
                 max_rooms,
                 idle_ttl: Duration::from_secs(60),
                 admission,
