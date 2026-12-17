@@ -35,3 +35,7 @@ relay.toml
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Spike build output and results
+spikes/*/target/
+spikes/*/results.jsonl
