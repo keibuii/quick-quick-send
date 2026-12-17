@@ -1,4 +1,4 @@
-//! WebTransport transport (docs/design/03-wire-protocol.md, "Ánh xạ lên Transport"):
+//! WebTransport transport (transport mapping in docs/design/03-wire-protocol.md):
 //! the client's first bidirectional stream carries control frames; `DATA_CHUNK`
 //! travels on unidirectional streams. The relay's own data stream is opened
 //! once and kept open for the whole session (never FIN mid-session: WebKit bug).

@@ -4,7 +4,7 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-/// SAS table (crypto-spec §3, "Bảng SAS"), indexed 0–63.
+/// SAS table (crypto-spec §3, SAS table), indexed 0–63.
 pub const SAS_EMOJI: [&str; 64] = [
     "🐶", "🐱", "🦁", "🐎", "🦄", "🐷", "🐘", "🐰", "🐼", "🐓", "🐧", "🐢", "🐟", "🐙", "🦋", "🌷",
     "🌳", "🌵", "🍄", "🌏", "🌙", "☁️", "🔥", "🍌", "🍎", "🍓", "🌽", "🍕", "🎂", "❤️", "😀", "🤖",

@@ -1,4 +1,4 @@
-# Chuẩn hóa xuống dòng: lưu LF trong repo, checkout LF trên mọi OS
+# Normalise line endings: store LF in the repo, check out LF on every OS
 * text=auto eol=lf
 
 # Source & config
@@ -18,12 +18,12 @@
 *.service   text eol=lf
 *.conf      text eol=lf
 
-# Script Windows (nếu có) giữ CRLF
+# Windows scripts (if any) keep CRLF
 *.bat       text eol=crlf
 *.cmd       text eol=crlf
 *.ps1       text eol=crlf
 
-# Nhị phân
+# Binary files
 *.png       binary
 *.jpg       binary
 *.jpeg      binary
@@ -36,11 +36,11 @@
 *.wasm      binary
 *.bin       binary
 
-# Lockfile & file sinh tự động: thu gọn trong diff / PR, không tính vào thống kê ngôn ngữ
+# Lockfiles and generated files: collapsed in diffs / PRs, excluded from language stats
 Cargo.lock                  linguist-generated=true -diff merge=binary
 pnpm-lock.yaml              linguist-generated=true -diff merge=binary
 protocol/test-vectors/**    linguist-generated=false
 crates/qqs-crypto-wasm/pkg/** linguist-generated=true
 
-# Tài liệu không tính vào thống kê ngôn ngữ
+# Docs are excluded from language stats
 docs/**     linguist-documentation

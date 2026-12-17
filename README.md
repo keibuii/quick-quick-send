@@ -1,57 +1,49 @@
 # QuicQuicSend
 
-> *Gửi ảnh & file nguyên bản tốc độ QUIC.*
+> *Send original photos and files at QUIC speed.*
 
-PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua **Rust relay** dùng WebSocket làm mặc định và WebTransport (HTTP/3 + QUIC) khi mạng xấu.
+A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** that uses WebSocket by default and WebTransport (HTTP/3 + QUIC) on poor networks.
 
-**Trạng thái:** xong Giai đoạn 0 (đặc tả, spike, benchmark); tiếp theo Giai đoạn 1 — relay lõi qua WebSocket. Xem [roadmap](docs/plan/roadmap.md).
+**Status:** Phase 0 (spec, spikes, benchmark) is done; Phase 1 (core relay over WebSocket) is in progress. See the [roadmap](docs/plan/roadmap.md).
 
-## Cấu trúc thư mục
+## Repository layout
 
 ```text
 quic-quic-send/
 ├── crates/                      # Rust workspace
-│   ├── qqs-protocol/            # framing 12 byte, MsgType, codec, validate (lib, không phụ thuộc tokio)
+│   ├── qqs-protocol/            # 12-byte framing, MsgType, codec, validation (lib, no tokio)
 │   ├── qqs-relay/               # relay server (bin): WT + WS, room actor, fan-out, quota, budget
-│   ├── qqs-crypto-wasm/         # SPAKE2 → WASM cho web
-│   └── qqs-loadtest/            # client giả lập: integration test & benchmark
-├── web/                         # PWA (Vite + React + TypeScript)
-│   ├── public/
-│   └── src/
-│       ├── app/                 # entry, router, providers, service worker
-│       ├── features/            # send/, receive/, room/
-│       ├── core/                # protocol/, transport/, crypto/, transfer/, storage/ (không phụ thuộc React)
-│       ├── workers/             # transfer.worker: crypto, hash, OPFS
-│       ├── ui/                  # component dùng chung
-│       └── lib/                 # tiện ích
+│   ├── qqs-crypto-wasm/         # SPAKE2 compiled to WASM for the web client
+│   └── qqs-loadtest/            # simulated clients: integration tests and benchmarks
+├── web/                         # PWA (Vite + React + TypeScript), Phase 2
 ├── protocol/
-│   └── test-vectors/            # vector JSON dùng chung Rust & TS (protocol + crypto)
+│   └── test-vectors/            # JSON vectors shared by Rust and TS (protocol + crypto)
 ├── config/
-│   └── relay.example.toml       # cấu hình mẫu cho Oracle A1 (1 OCPU / 6 GB)
+│   └── relay.example.toml       # sample config for Oracle A1 (1 OCPU / 6 GB)
 ├── deploy/
-│   ├── docker/                  # Dockerfile build aarch64
-│   ├── systemd/                 # unit file chạy relay
-│   ├── sysctl/                  # tinh chỉnh UDP buffer, BBR
-│   └── oracle/                  # mở firewall (Security List + iptables)
-├── scripts/                     # script dev / release
-├── docs/                        # tài liệu: design, security, plan, conventions, adr
-└── .github/                     # CI workflows, PR template
+│   ├── bench/                   # Docker benchmark (relay pinned to one CPU)
+│   ├── systemd/                 # relay service unit
+│   ├── sysctl/                  # UDP buffers, BBR
+│   └── oracle/                  # firewall (Security List + iptables)
+├── scripts/                     # vector generators, doc link check
+├── docs/                        # design, security, plan, conventions, ADRs (in Vietnamese)
+└── .github/                     # CI workflow, PR template
 ```
 
-## Tài liệu
+## Documentation
 
-Bắt đầu từ [docs/README.md](docs/README.md):
-* Thiết kế: [kiến trúc](docs/design/01-architecture.md) · [wire protocol](docs/design/03-wire-protocol.md) · [giới hạn & quota](docs/design/07-limits-and-quota.md)
-* Bảo mật: [threat model](docs/security/threat-model.md) · [crypto spec](docs/security/crypto-spec.md)
-* Quy ước: [code](docs/conventions/code-conventions.md) · [git](docs/conventions/git-conventions.md)
+The docs are written in Vietnamese. Start at [docs/README.md](docs/README.md):
+* Design: [architecture](docs/design/01-architecture.md) · [wire protocol](docs/design/03-wire-protocol.md) · [limits & quota](docs/design/07-limits-and-quota.md)
+* Security: [threat model](docs/security/threat-model.md) · [crypto spec](docs/security/crypto-spec.md)
+* Conventions: [code](docs/conventions/code-conventions.md) · [git](docs/conventions/git-conventions.md)
 
-## Phát triển (sẽ bổ sung ở Giai đoạn 1)
+## Development
 
 ```bash
-# Relay
 cargo test --workspace
-cargo run -p qqs-relay -- --config config/relay.example.toml
-
-# Web
-cd web && pnpm install && pnpm dev
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo run -p qqs-relay -- --config config/relay.example.toml   # see --help
+deploy/bench/run.sh                                            # Docker benchmark matrix
 ```
+
+The web client (`web/`, pnpm) arrives in Phase 2.

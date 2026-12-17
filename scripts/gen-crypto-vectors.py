@@ -15,7 +15,7 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "protocol/test-vectors/crypto/pairing.json"
 
-# crypto-spec §3, "Bảng SAS" (index → emoji). Based on the Matrix SAS emoji list.
+# crypto-spec §3, SAS table (index → emoji). Based on the Matrix SAS emoji list.
 SAS_EMOJI = [
     "🐶", "🐱", "🦁", "🐎", "🦄", "🐷", "🐘", "🐰",
     "🐼", "🐓", "🐧", "🐢", "🐟", "🐙", "🦋", "🌷",

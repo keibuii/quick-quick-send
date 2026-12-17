@@ -13,7 +13,8 @@ web/dev-dist/
 crates/qqs-crypto-wasm/pkg/
 web/src/core/crypto/wasm/
 
-# Secrets & local config (KHÔNG commit)
+# Secrets & local config (never commit)
+CLAUDE.local.md
 .env
 .env.*
 !.env.example

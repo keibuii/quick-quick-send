@@ -217,7 +217,7 @@ pub struct Cancel {
     pub reason: String,
 }
 
-/// Wire error codes (`docs/design/07-limits-and-quota.md`, "Mã lỗi").
+/// Wire error codes (error-code table in `docs/design/07-limits-and-quota.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {

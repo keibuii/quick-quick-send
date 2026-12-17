@@ -3,7 +3,7 @@
 /// Message kind carried in header byte 1.
 ///
 /// Unknown codes decode to [`MsgType::Unknown`] instead of failing, so a peer
-/// can skip the frame and answer with `ERROR` (spec: "Quản lý phiên bản").
+/// can skip the frame and answer with `ERROR` (versioning section of `docs/design/03-wire-protocol.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MsgType {
     Hello,

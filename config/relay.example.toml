@@ -1,6 +1,6 @@
-# QuicQuicSend relay — cấu hình mẫu cho Oracle Cloud A1 (1 OCPU / 6 GB RAM).
-# Sao chép thành relay.toml (KHÔNG commit). Giải thích: docs/design/07-limits-and-quota.md
-# Biến môi trường ghi đè: QQS_<SECTION>__<KEY>, vd QQS_BUDGET__MONTHLY_EGRESS=6TB
+# QuicQuicSend relay — sample config for Oracle Cloud A1 (1 OCPU / 6 GB RAM).
+# Copy to relay.toml (never commit it). Rationale: docs/design/07-limits-and-quota.md
+# Environment overrides: QQS_<SECTION>__<KEY>, e.g. QQS_BUDGET__MONTHLY_EGRESS=6TB
 
 [server]
 public_host       = "relay.example.com"
@@ -8,69 +8,69 @@ ws_listen         = "0.0.0.0:443"      # TCP: HTTPS + WebSocket
 wt_listen         = "0.0.0.0:443"      # UDP: HTTP/3 + WebTransport
 tls_cert          = "/etc/quicquicsend/tls/fullchain.pem"
 tls_key           = "/etc/quicquicsend/tls/privkey.pem"
-state_dir         = "/var/lib/quicquicsend"   # nơi lưu budget.json
-allowed_origins   = ["https://quicquicsend.example.com"]   # kiểm tra Origin cho REST, WS, WT
-metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # /metrics chỉ cho các dải này
+state_dir         = "/var/lib/quicquicsend"   # where budget.json is kept
+allowed_origins   = ["https://quicquicsend.example.com"]   # Origin check for REST, WS and WT
+metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # only these networks may read /metrics
 
 [transport]
-wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: chỉ khi người dùng bật "Mạng yếu: thử QUIC"
+wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: only when the user enables "poor network: try QUIC"
 
 [runtime]
-worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
+worker_threads = 1                  # 1 Arm OCPU = 1 physical core; more threads do not help
 
 [frame]
 chunk_size_min      = "256KiB"
-chunk_size_max      = "1MiB"        # client mặc định dùng 1 MiB để giảm tải CPU
+chunk_size_max      = "1MiB"        # clients default to 1 MiB to keep CPU per byte low
 control_frame_max   = "64KiB"
 
 [file]
-max_file_size        = "2GiB"       # 2 GB qua 4G mất ~10–18 phút; lớn hơn dễ đứt giữa chừng
+max_file_size        = "2GiB"       # 2 GB over 4G takes ~10–18 min; larger files break midway too often
 max_files_per_room   = 200
-max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 1 phòng
-retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
+max_room_upload      = "5GiB"       # sum of all files announced (FILE_ANNOUNCE) in one room
+retransmit_allowance = 0.5          # the owner may upload at most 1.5 × what it announced
 
 [room]
-max_receivers         = 5           # đã đo: 1 → 5 dư CPU cả WS và WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
-max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
+max_receivers         = 5           # measured: 1 → 5 receivers leaves CPU headroom on WS and WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
+max_room_egress       = "30GiB"     # 5 GiB × 5 receivers + retransmissions
 max_room_lifetime     = "3h"
-idle_ttl              = "15m"       # chưa có người nhận
-disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume
-max_pake_failures     = 3           # sau đó khóa phòng không nhận người mới
-max_concurrent_senders = 2          # số chủ file truyền đồng thời trong 1 phòng (host + thành viên gửi ngược)
-max_invites           = 10          # số lời mời riêng chưa dùng tối đa
-default_send_policy   = "host_and_members"   # host_only | host_and_members  ("mesh": tương lai)
+idle_ttl              = "15m"       # no receiver yet
+disconnect_grace      = "10m"       # a disconnected peer keeps its seat this long, to resume
+max_pake_failures     = 3           # then the room stops admitting new peers
+max_concurrent_senders = 2          # distinct file owners sending at once in one room (host + members sending back)
+max_invites           = 10          # unused per-person invites
+default_send_policy   = "host_and_members"   # host_only | host_and_members  ("mesh": later)
 
 [capacity]
 max_connections           = 2000
-max_rooms                 = 1000    # mã phòng 4 số cho phép 10 000; giới hạn thấp hơn cho máy nhỏ
-max_active_transfer_rooms = 20      # phòng đang truyền dữ liệu; vượt → SERVER_BUSY
+max_rooms                 = 1000    # a 4-digit room code allows 10 000; lower for a small machine
+max_active_transfer_rooms = 20      # rooms moving data right now; above this → SERVER_BUSY
 per_receiver_queue        = "4MiB"
-lag_timeout               = "2s"    # tổng thời gian 1 người nhận được giữ chân chủ file trước khi bị coi là tụt lại
-global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
+lag_timeout               = "2s"    # total time one receiver may hold back the file owner before it is marked lagging
+global_buffer             = "2GiB"  # leaves RAM for the OS, kernel UDP/TCP buffers and QUIC
 
 [bandwidth]
-global_egress        = "400Mbit/s"  # chỉnh sau benchmark (WebSocket có thể cao hơn)
-room_egress_max      = "200Mbit/s"  # một phòng không chiếm quá nửa băng thông
-# Các phòng đang truyền chia đều global_egress (fair share); phòng nhỏ không bị phòng lớn chèn.
+global_egress        = "400Mbit/s"  # tune after benchmarking (WebSocket can go higher)
+room_egress_max      = "200Mbit/s"  # one room never takes more than half the bandwidth
+# Rooms that are transferring share global_egress equally (fair share), so big rooms cannot starve small ones.
 
-[budget]                             # chống đốt hết 10 TB egress của tài khoản
-monthly_egress       = "8TB"        # chừa ~2 TB an toàn cho các dịch vụ khác trong tài khoản
-daily_egress         = "400GiB"     # 8 TB / 30 ≈ 270 GB/ngày, cho phép ngày cao điểm ×1,5
-soft_threshold       = 0.8          # ≥ 80% → chế độ tiết kiệm
-hard_threshold       = 1.0          # 100% → tạm dừng nhận phòng mới
-billing_cycle_day    = 1            # ngày reset ngân sách tháng, khớp chu kỳ tính tiền Oracle
-timezone             = "Asia/Ho_Chi_Minh"   # ngân sách ngày reset lúc 00:00
-persist_interval     = "1m"         # ghi bộ đếm xuống đĩa; restart không làm mất số liệu
+[budget]                             # keeps the account's 10 TB egress from being burned
+monthly_egress       = "8TB"        # leaves ~2 TB for other services on the account
+daily_egress         = "400GiB"     # 8 TB / 30 ≈ 270 GB/day, ×1.5 allowed on peak days
+soft_threshold       = 0.8          # ≥ 80% → saver mode
+hard_threshold       = 1.0          # 100% → stop accepting new rooms
+billing_cycle_day    = 1            # monthly budget resets on this day, matching Oracle's billing cycle
+timezone             = "Asia/Ho_Chi_Minh"   # daily budget resets at 00:00 local time
+persist_interval     = "1m"         # counters are written to disk; a restart loses nothing
 
 [per_ip]
 max_open_rooms       = 2
 daily_upload         = "10GiB"
-daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
+daily_egress         = "40GiB"      # ~10 heavy users are needed to exhaust a day's budget
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
 
 [transport.quic]
-receive_window       = "4MiB"       # trên mỗi kết nối
+receive_window       = "4MiB"       # per connection
 send_window          = "4MiB"
 max_idle_timeout     = "30s"
 keep_alive           = "10s"
