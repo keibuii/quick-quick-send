@@ -22,7 +22,7 @@ python3 scripts/check-doc-links.py             # check relative links/anchors in
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo deny check && cargo audit
-cargo run -p qqs-relay                         # benchmark relay; flags/env only for now (--help)
+cargo run -p qqs-relay -- --config config/relay.example.toml   # limits from relay.toml; listeners/TLS still bench flags (--help)
 deploy/bench/run.sh                            # Docker benchmark matrix (relay pinned to 1 CPU)
 
 # Web (web/, pnpm)

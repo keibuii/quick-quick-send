@@ -13,8 +13,11 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 dashmap = "6.2.1"
 futures-util = "0.3.34"
 qqs-protocol = { version = "0.1.0", path = "../qqs-protocol" }
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+thiserror.workspace = true
 tokio = { version = "1.54.2", features = ["full"] }
+toml = "1.2.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 wtransport = "0.7.2"

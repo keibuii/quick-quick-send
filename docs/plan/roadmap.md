@@ -47,9 +47,10 @@
 ## Giai đoạn 1 — Core Relay (WebSocket) (2,5–3,5 tuần)
 
 **Việc**
-- [ ] Cargo workspace, CI (fmt, clippy, test, audit, deny).
-- [ ] `qqs-protocol`: header 12 byte, `MsgType`, codec, validate, chạy test vectors.
-- [ ] `qqs-relay`: config (`relay.toml`), axum WS + `POST /rooms`, `/healthz`, `/metrics`.
+- [x] Cargo workspace, CI (fmt, clippy, test, audit, deny). *(Làm ở Giai đoạn 0.)*
+- [x] `qqs-protocol`: header 12 byte, `MsgType`, codec, validate, chạy test vectors. *(Làm ở Giai đoạn 0.)*
+- [x] `qqs-relay` config: `config.rs` đọc `relay.toml`, ghi đè `QQS_<SECTION>__<KEY>`, từ chối khóa lạ, kiểm tra ràng buộc chéo; `--config` cấp giới hạn cho đường dữ liệu hiện có.
+- [ ] `qqs-relay`: listener theo config (TLS thật), axum WS + `GET /api/v1/limits`, `POST /api/v1/rooms`, `/healthz`, `/metrics`.
 - [ ] Room registry + room actor: peers, duyệt / kick / khóa, `session_token`, TTL, grace.
 - [ ] Lời mời (`INVITE_UPDATE`, `shared_code`), `send_policy` (`policy.rs`), bảng file (`owner_peer`, `targets`), `max_concurrent_senders`.
 - [ ] Subscriptions + fan-out, hàng đợi theo người nhận, chính sách tụt lại.
