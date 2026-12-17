@@ -30,9 +30,8 @@
 - [ ] Safari / Firefox trên Mac; đo lặp trên mạng thật khi relay lên VPS (Giai đoạn 3).
 
 **0.4 Spike PAKE & ảnh**
-- [x] `spake2` → WASM chạy trên iOS Safari, Android Firefox, macOS Chrome; 2 bên ra cùng khóa và cùng SAS; Web Crypto khớp vector ([kết quả](spikes/2026-12-17-pake-and-photos.md)).
+- [x] `spake2` → WASM chạy trên iOS Safari, Android Chrome, Android Firefox, macOS Chrome; 2 bên ra cùng khóa và cùng SAS; Web Crypto khớp vector ([kết quả](spikes/2026-12-17-pake-and-photos.md)).
 - [x] Kiểm chứng picker ảnh iOS / Android: iOS thư viện → JPEG, iOS Tệp → HEIC gốc; Android xoá GPS.
-- [ ] Android Chrome (PAKE + ảnh) — chưa có máy thử.
 
 **0.5 Benchmark bằng Docker trên Mac**
 - [x] Relay tối thiểu cho benchmark (WS + WT, fan-out N người nhận) + `qqs-loadtest`.

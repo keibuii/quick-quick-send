@@ -15,6 +15,7 @@ Code: crate `crates/qqs-crypto-wasm` (trên `main`); trang thử `spikes/pake-wa
 | macOS Chrome 159 | ✓ | 0,4–0,6 ms | hiển thị đủ |
 | iOS 18.7 Safari 27.3 | ✓ | 0,68–0,78 ms | hiển thị đủ |
 | Android 17 Firefox 162 | ✓ | 0,68–0,75 ms | hiển thị đủ |
+| Android Chrome 159 | ✓ | 0,75 ms | hiển thị đủ |
 
 Kiểm tra gồm: đúng PIN → cùng `K_pake`; sai PIN → khác; Web Crypto khớp 3 vector (`mode` 0x01/0x02/0x03); `KEY_CONFIRM` khớp; SAS 2 bên giống nhau. WASM: **107 KB (37 KB gzip)**, tải ~12 ms trên Mac.
 
@@ -29,16 +30,16 @@ Cùng một ảnh mới chụp, đã xác nhận có vị trí trong app Ảnh /
 | iPhone | `<input>` → Tệp (sau "Lưu vào Tệp") | **HEIC** 1,53 MB | còn toạ độ |
 | Android Firefox | Thư viện (Gallery) | JPEG 4,44 MB | **toạ độ bị ghi đè về 0** |
 | Android Firefox | Files | **cùng hash** với dòng trên | **toạ độ bị ghi đè về 0** |
+| Android Chrome | Thư viện (Gallery) và Files | **cùng hash** với 2 dòng trên (cùng ảnh) | **toạ độ bị ghi đè về 0** |
 
 Lượt đo đầu (cách làm chưa rõ ràng) còn cho thấy trên Android, cùng một ảnh qua 2 app khác nhau trong hộp chọn có thể ra 2 file cùng kích thước nhưng khác hash: một bản còn toạ độ, một bản bị xoá. Tức là kết quả phụ thuộc app nguồn và quyền của nó.
 
 **Kết luận:**
 * Không thể hứa "ảnh nguyên bản" tuyệt đối: hệ điều hành có thể sửa file **trước khi** trình duyệt đọc được. App cam kết giữ nguyên **từng byte của file trình duyệt nhận được**, kiểm bằng SHA-256 đầu-cuối.
 * iPhone: chọn qua **Tệp** là đường giữ được HEIC gốc. UI cần gợi ý điều này.
-* Android: web app không lấy được GPS trong ảnh (không xin được `ACCESS_MEDIA_LOCATION`). Ghi rõ trong trợ giúp.
+* Android (Chrome và Firefox như nhau): web app không lấy được GPS trong ảnh (không xin được `ACCESS_MEDIA_LOCATION`). Ghi rõ trong trợ giúp.
 * Đã cập nhật [06-web-client — Lưu ý nền tảng](../../design/06-web-client.md#lưu-ý-nền-tảng-rủi-ro-với-mục-tiêu-nguyên-bản).
 
 ## Còn mở
-* Android Chrome (chưa có máy thử).
 * Chưa đo HEIC qua thư viện ảnh khi người dùng chọn "Tuỳ chọn → Tất cả dữ liệu ảnh" (nếu iOS có tuỳ chọn này cho web).
 * `opt-level = "z"` + `wasm-opt` có thể giảm WASM thêm; chưa cần.
