@@ -26,8 +26,8 @@
 
 **0.3 Spike WebTransport**
 - [x] Echo server `wtransport` + trang thử (dev cert bằng `serverCertificateHashes`); chạy được trên Chrome macOS ([kết quả](spikes/2026-12-17-webtransport.md)).
-- [x] Thử trên điện thoại: iPhone Safari và Android Firefox kết nối được WT (kể cả `serverCertificateHashes`) và WS.
-- [ ] Android Chrome, Safari / Firefox trên Mac; đo lặp trên mạng thật khi relay lên VPS (Giai đoạn 3).
+- [x] Thử trên điện thoại: iPhone Safari, Android Chrome / Firefox kết nối được WT (kể cả `serverCertificateHashes`) và WS; **Firefox iOS (WebKit nhúng) chết phiên WT khi tải lên**; WT tải lên chậm hơn WS ~4 lần trên Safari / Chrome di động ([kết quả](spikes/2026-12-17-webtransport.md)).
+- [ ] Safari / Firefox trên Mac; đo lặp trên mạng thật khi relay lên VPS (Giai đoạn 3).
 
 **0.4 Spike PAKE & ảnh**
 - [ ] `spake2` → WASM chạy trên iOS Safari, Android Chrome; 2 bên ra cùng khóa và cùng SAS.
