@@ -57,6 +57,8 @@ impl RoomActor {
         }
         // Rewrite destination → source once; every subscriber shares these bytes.
         let wire = frame.with_peer_id(from).to_bytes();
+        self.pace(wire.len() as u64 * route.receivers.len() as u64)
+            .await;
         let sent_bytes = self.fan_out(route.receivers, wire).await;
         if let Err(overrun) = self.charge_egress(from, sent_bytes) {
             self.stop_file(route.file_id, overrun);

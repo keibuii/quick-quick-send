@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::quota::{BudgetLimits, BudgetManager, IpLimits, QuotaManager};
+use crate::quota::{BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager};
 use qqs_protocol::{BudgetMode, DataChunk};
 
 /// One chunk of the 10-byte test file: ciphertext plus tag.
@@ -91,6 +91,7 @@ async fn egress_counts_against_the_owner_network_and_the_budget() {
             billing_cycle_day: 1,
             timezone: jiff::tz::TimeZone::UTC,
         })),
+        ..Quotas::unlimited()
     };
     let budget = quotas.budget.clone();
     // Resends are allowed here, so only the network's egress can stop the file.
@@ -116,7 +117,7 @@ async fn announce_is_held_to_the_network_daily_upload() {
             daily_upload: 15,
             ..IpLimits::unlimited()
         })),
-        budget: Quotas::unlimited().budget,
+        ..Quotas::unlimited()
     };
     let mut actor = actor_with_quotas(RoomConfig::for_tests(), RoomInit::open(), quotas);
     let (mut host, member) = host_and_member(&mut actor).await;
@@ -144,4 +145,32 @@ async fn saver_rooms_tell_clients_their_limits() {
     let (out, _rx) = outbound::channel(1 << 20);
     let joined = actor.join(request(Role::Host), out).expect("host");
     assert_eq!(joined.limits.mode, BudgetMode::Saver);
+}
+
+#[tokio::test(start_paused = true)]
+async fn paced_room_delivers_everything_at_its_rate() {
+    const BYTES_PER_SEC: u64 = 1000;
+    let quotas = Quotas {
+        egress: Arc::new(EgressPacer::new(BYTES_PER_SEC, BYTES_PER_SEC)),
+        ..Quotas::unlimited()
+    };
+    let config = RoomConfig {
+        retransmit_allowance: 100.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, _host, mut member) = sending_room(config, quotas).await;
+    let wire_len = data_chunk().to_bytes().len() as u64;
+    let chunks = 20;
+    let start = tokio::time::Instant::now();
+    for _ in 0..chunks {
+        actor.on_frame(HOST, data_chunk()).await;
+    }
+    assert_eq!(member.data_frames(), chunks, "pacing delays, never drops");
+    // A new room starts with no saved credit: every byte goes at the rate.
+    let expected = wire_len * chunks as u64 * 1000 / BYTES_PER_SEC;
+    let elapsed = start.elapsed().as_millis() as u64;
+    assert!(
+        elapsed.abs_diff(expected) <= 1,
+        "{elapsed} ms vs {expected} ms"
+    );
 }

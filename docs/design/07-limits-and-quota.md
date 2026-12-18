@@ -103,7 +103,11 @@ keep_alive           = "10s"
    * Đếm byte upload thực tế (phần mã hóa của `DATA_CHUNK`, không tính tag) và byte gửi ra (egress, cả frame) theo phòng, theo IP của chủ file và theo ngày/tháng của server.
    * Vượt `(1 + retransmit_allowance) ×` tổng đã announce, vượt `max_room_egress`, hoặc IP của chủ file vượt `per_ip.daily_egress` → relay dừng **file đó**: `CANCEL(file_id, reason = "quota")` từ relay (`peer_id = 0`) tới mọi đích, `ERROR` (`ROOM_QUOTA_EXCEEDED` / `IP_QUOTA_EXCEEDED`, kèm `file_id`, `retry_after` nếu có) tới chủ file. Phòng vẫn mở.
    * Ngân sách server chỉ chặn **phòng mới** (chế độ tạm dừng); phòng đang truyền chạy tiếp trong giới hạn `max_room_egress`.
-   * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu. *(Bước sau của Giai đoạn 1.)*
+   * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu:
+     * Mỗi phòng **đang gửi dữ liệu** (có `DATA_CHUNK` trong 1 s gần nhất) nhận `min(room_egress_max, global_egress / số phòng đang gửi)`, tính theo byte gửi ra (một chunk × số người nhận).
+     * Phòng vượt tốc độ thì actor của phòng **chờ trước khi fan-out**; hàng lệnh của phòng đầy và transport của chủ file ngừng đọc. Không chunk nào bị bỏ vì điều tiết, và thời gian chờ này không tính vào `lag_timeout` của người nhận.
+     * Trong lúc chờ, actor không xử lý lệnh nào khác (giống lúc chờ hàng đợi người nhận). Mỗi lần chờ dài bằng một lần fan-out chia cho phần của phòng: tệ nhất (20 phòng đang gửi, 400 Mbit/s, chunk 1 MiB × 5 người nhận) khoảng 2 s, cùng cỡ `lag_timeout`.
+     * Phòng mới bắt đầu với 0 tín dụng; phòng im lặng tích được tối đa 50 ms tốc độ để gửi dồn. Đo: [benchmark 2026-12-18](../plan/benchmarks/2026-12-18-egress-pacing-mac.md).
 
 **Theo IP** (IPv4 theo địa chỉ, IPv6 theo `/64`; không bao giờ ghi log IP):
 * Cửa sổ 24 giờ cố định, bắt đầu từ lần dùng đầu tiên của mạng đó; hết cửa sổ thì `daily_upload` / `daily_egress` về 0.
@@ -134,5 +138,5 @@ keep_alive           = "10s"
 * **Bộ đếm theo phòng** nằm trong room actor (không cần lock).
 * **`QuotaManager`** (`quota/ip.rs`) giữ bộ đếm theo IP (cửa sổ 24 giờ, `Mutex<HashMap<IpPrefix, Usage>>`, chỉ khóa trong vài phép tính, dọn mỗi `persist_interval`) và rate limit (`quota/rate.rs`, token bucket tự viết); **`BudgetManager`** (`quota/budget.rs`) giữ bộ đếm egress ngày/tháng bằng atomic, chế độ tính khi đọc, ghi đĩa định kỳ (`quota/store.rs`).
 * Module `quota` là module lá: thời gian được truyền vào, nên mọi luật test được không cần socket hay đồng hồ thật.
-* **Token bucket** cho `global_egress` và từng phòng, áp ở hàng đợi gửi của relay *(bước sau)*.
+* **Token bucket** (`quota/pacer.rs`): `EgressPacer` dùng chung giữ tốc độ và số phòng đang gửi (atomic); mỗi room actor có một `RoomPacer` (không khóa), trả lại phần chia của mình sau 1 s im lặng hoặc khi phòng đóng.
 * Về sau có thể chuyển bộ đếm sang Redis khi chạy nhiều relay, có tài khoản hoặc gói trả phí.

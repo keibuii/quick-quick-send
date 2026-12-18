@@ -28,7 +28,7 @@ use self::peer::Peer;
 use self::usage::RoomUsage;
 use super::policy::{self, Party};
 use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
-use crate::quota::{OpenRoom, Quotas};
+use crate::quota::{OpenRoom, Quotas, RoomPacer};
 use crate::stats::Stats;
 
 /// The host's `peer_id`; members get 2, 3, ... (docs/design/02-room-model.md).
@@ -53,6 +53,8 @@ pub(super) struct RoomActor {
     mode: BudgetMode,
     /// Held while the room lives: counts it against its creator's network.
     _open_room: Option<OpenRoom>,
+    /// This room's share of the relay's egress rate.
+    pacer: RoomPacer,
     peers: HashMap<u32, Peer>,
     /// Registered `invite_id`s not used yet.
     invites: HashSet<String>,
@@ -81,6 +83,7 @@ impl RoomActor {
             pake_failures: 0,
             closing: None,
             stats,
+            pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
             quotas,
             mode: init.mode,
             _open_room: init.open_room,
@@ -145,6 +148,7 @@ impl RoomActor {
             .values()
             .filter_map(|p| p.grace_deadline)
             .chain(self.idle_deadline)
+            .chain(self.pacer.idle_deadline().map(Instant::from_std))
             .fold(self.lifetime_deadline, Instant::min)
     }
 

@@ -237,6 +237,7 @@ impl RoomActor {
 
     /// Timers: idle room, room lifetime, and peers whose grace ran out.
     pub(super) fn expire(&mut self, now: Instant) {
+        self.pacer.expire(now.into_std());
         let idle = self.idle_deadline.is_some_and(|d| d <= now);
         if idle || self.lifetime_deadline <= now {
             self.closing = Some(RoomClosedReason::Expired);

@@ -10,7 +10,9 @@ use wtransport::{Endpoint, ServerConfig};
 use crate::config::{Config, Rate, WtMode};
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
-use crate::quota::{BudgetLimits, BudgetManager, IpLimits, QuotaManager, Quotas, RatePolicy};
+use crate::quota::{
+    BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager, Quotas, RatePolicy,
+};
 use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
 use crate::session::SessionConfig;
 use crate::stats::Stats;
@@ -153,6 +155,10 @@ fn quotas(config: &Config) -> anyhow::Result<Quotas> {
     Ok(Quotas {
         per_ip: Arc::new(QuotaManager::new(per_ip)),
         budget: Arc::new(BudgetManager::new(budget)),
+        egress: Arc::new(EgressPacer::new(
+            config.bandwidth.global_egress.bytes_per_sec(),
+            config.bandwidth.room_egress_max.bytes_per_sec(),
+        )),
     })
 }
 

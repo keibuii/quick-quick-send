@@ -4,12 +4,14 @@
 
 mod budget;
 mod ip;
+mod pacer;
 mod period;
 mod rate;
 mod store;
 
 pub use budget::{BudgetLimits, BudgetManager};
 pub use ip::{IpLimits, OpenRoom, QuotaManager};
+pub use pacer::{EgressPacer, RoomPacer};
 pub use rate::RatePolicy;
 
 use std::fmt;
@@ -88,6 +90,7 @@ impl QuotaError {
 pub struct Quotas {
     pub per_ip: Arc<QuotaManager>,
     pub budget: Arc<BudgetManager>,
+    pub egress: Arc<EgressPacer>,
 }
 
 impl Quotas {
@@ -97,6 +100,7 @@ impl Quotas {
         Self {
             per_ip: Arc::new(QuotaManager::new(IpLimits::unlimited())),
             budget: Arc::new(BudgetManager::new(BudgetLimits::unlimited())),
+            egress: Arc::new(EgressPacer::unlimited()),
         }
     }
 

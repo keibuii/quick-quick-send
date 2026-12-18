@@ -41,6 +41,7 @@ crates/
         │   ├── mod.rs       # IpPrefix (IPv4 / IPv6 /64), QuotaError, Quotas::maintain (dọn + ghi đĩa)
         │   ├── ip.rs        # QuotaManager theo IP: cửa sổ 24 giờ, max_open_rooms (OpenRoom), rate limit
         │   ├── rate.rs      # token bucket theo mạng (room_create_rate, join_rate)
+        │   ├── pacer.rs     # điều tiết egress: chia đều global_egress, trần room_egress_max
         │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, retry_after
         │   ├── period.rs    # ngày địa phương (budget.timezone) và chu kỳ billing_cycle_day
         │   └── store.rs     # <state_dir>/budget.json

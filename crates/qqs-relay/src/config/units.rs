@@ -87,13 +87,6 @@ impl TryFrom<String> for Dur {
 pub struct Bitrate(pub u64);
 
 impl Bitrate {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "used by the egress token buckets, the next Phase 1 step"
-        )
-    )]
     #[must_use]
     pub fn bytes_per_sec(self) -> u64 {
         self.0 / 8

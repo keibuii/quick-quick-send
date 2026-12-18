@@ -13,7 +13,7 @@ use axum::routing::get;
 use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, FrameLimits};
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::quota::Quotas;
+use crate::quota::{EgressPacer, Quotas};
 use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
 use crate::session::SessionConfig;
 use crate::stats::Stats;
@@ -48,6 +48,12 @@ pub struct BenchArgs {
     /// `limits.per_receiver_queue` (bytes).
     #[arg(long, env = "QQS_PER_RECEIVER_QUEUE", default_value_t = 4 * 1024 * 1024)]
     per_receiver_queue: usize,
+    /// Relay-wide egress rate shared by sending rooms (Mbit/s); unlimited if unset.
+    #[arg(long, env = "QQS_GLOBAL_EGRESS_MBIT")]
+    global_egress_mbit: Option<u64>,
+    /// One room's egress cap (Mbit/s); defaults to the global rate.
+    #[arg(long, env = "QQS_ROOM_EGRESS_MBIT", requires = "global_egress_mbit")]
+    room_egress_mbit: Option<u64>,
     /// How long a full live subscriber may pause the file owner (ms).
     #[arg(long, env = "QQS_LAG_TIMEOUT_MS", default_value_t = 2000)]
     lag_timeout_ms: u64,
@@ -64,7 +70,10 @@ pub struct BenchArgs {
 pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
     let stats = Arc::new(Stats::default());
     let frame_limits = FrameLimits::new(args.chunk_size, DEFAULT_CONTROL_FRAME_MAX);
-    let quotas = Quotas::unlimited();
+    let quotas = Quotas {
+        egress: Arc::new(egress_pacer(&args)),
+        ..Quotas::unlimited()
+    };
     let session = SessionConfig {
         registry: registry(&args, stats.clone(), quotas.clone()),
         stats: stats.clone(),
@@ -140,6 +149,15 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
         admission: Admission::OpenOnHostJoin,
     };
     Registry::new(config, stats, quotas)
+}
+
+fn egress_pacer(args: &BenchArgs) -> EgressPacer {
+    let Some(global_mbit) = args.global_egress_mbit else {
+        return EgressPacer::unlimited();
+    };
+    let room_mbit = args.room_egress_mbit.unwrap_or(global_mbit);
+    let bytes_per_sec = |mbit: u64| mbit.saturating_mul(1_000_000) / 8;
+    EgressPacer::new(bytes_per_sec(global_mbit), bytes_per_sec(room_mbit))
 }
 
 /// `GET /bench/stats`: counters plus process CPU and memory, as JSON.

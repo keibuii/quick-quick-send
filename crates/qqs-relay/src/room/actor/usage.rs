@@ -76,6 +76,16 @@ impl RoomActor {
         Ok(())
     }
 
+    /// Waits until the room's share of the egress rate covers `bytes`.
+    /// The actor stops reading commands meanwhile, which holds the owner back.
+    pub(super) async fn pace(&mut self, bytes: u64) {
+        let now = tokio::time::Instant::now();
+        let wait = self.pacer.reserve(bytes, now.into_std());
+        if !wait.is_zero() {
+            tokio::time::sleep_until(now + wait).await;
+        }
+    }
+
     /// Stops a file that ran over a quota: `CANCEL` to its targets and an
     /// `ERROR` naming the file to its owner.
     pub(super) fn stop_file(&mut self, file_id: FileId, overrun: Overrun) {
