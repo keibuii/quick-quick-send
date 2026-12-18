@@ -40,16 +40,19 @@ Main ↔ worker giao tiếp bằng message có kiểu (discriminated union), chu
 ```ts
 interface Transport {
   readonly kind: 'wt' | 'ws';
-  sendControl(frame: Uint8Array): Promise<void>;
-  sendData(frame: Uint8Array): Promise<void>;     // tôn trọng backpressure
-  frames(): AsyncIterable<Uint8Array>;
-  close(code?: number): void;
+  sendControl(frame: Bytes): Promise<void>;       // gửi ngay, không xếp sau dữ liệu
+  sendData(frame: Bytes): Promise<void>;          // tôn trọng backpressure
+  frames(): AsyncIterable<Bytes>;                 // kết thúc khi kết nối đóng
+  readonly lastReceivedAt: number;                // cho keepalive
+  readonly closed: Promise<CloseInfo>;
+  close(code?: number, reason?: string): void;
 }
 ```
 
 * Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md): **WS mặc định**, không chạy đua. Dùng WT chỉ khi `wt_mode` của relay cho phép (`opt_in` → người dùng đã bật "Mạng yếu: thử QUIC"), trình duyệt có `WebTransport`, **không phải iOS/WebKit**, và thiết bị chưa bị ghi nhớ "WT hỏng".
 * WT không kết nối được trong ~3 s → dùng WS cho phiên đó.
-* Mất kết nối → reconnect với backoff (0,5 s → 8 s), gửi `JOIN_ROOM` kèm `session_token`.
+* Mất kết nối → reconnect với backoff (0,5 s → 8 s, có jitter; kết nối sống ≥ 10 s thì backoff về lại 0,5 s), gửi `JOIN_ROOM` kèm `session_token`.
+* Keepalive: im lặng ≥ 15 s → gửi `PING`; không nhận được frame nào trong 45 s → tự đóng (mã `4000`) rồi reconnect. Cần thiết vì khi điện thoại đổi Wi-Fi ↔ 4G, socket cũ thường không bao giờ báo `close`.
 * `WebTransportConn` giữ uni stream dữ liệu **mở suốt phiên**, chỉ kết thúc bằng `WebTransport.close()`; không bao giờ `writer.close()` stream gửi giữa phiên (lỗi WebKit iOS, xem [03-wire-protocol](03-wire-protocol.md#ánh-xạ-lên-transport)).
 * Theo dõi `transport.closed`: khi phiên WT chết, hủy ngay mọi `sendData` / chờ đang treo, reconnect (ưu tiên WS nếu WT vừa chết giữa phiên), rồi resume. Lần đầu WT chết giữa phiên trên một thiết bị → ghi nhớ dùng WS.
 
