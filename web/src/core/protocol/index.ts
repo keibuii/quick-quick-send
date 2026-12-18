@@ -3,8 +3,15 @@
 
 export { fileIdBytes, parseFileId, TAG_LEN, NONCE_LEN, WRAP_ALG } from './binary';
 export type { DataChunk, FileDone, FileId, KeyWrap } from './binary';
-export { ERROR_CODES } from './control-schema';
-export type { ControlBody, ControlMessage, ControlType, ErrorCode } from './control-schema';
+export { ERROR_CODES, errorCodeSchema, limitsSchema, sendPolicySchema } from './control-schema';
+export type {
+  ControlBody,
+  ControlMessage,
+  ControlType,
+  ErrorCode,
+  Limits,
+  SendPolicy,
+} from './control-schema';
 export { isFatal } from './errors';
 export type { DecodeError, DecodeErrorCode } from './errors';
 export { decodeFrame, encodeFrame, frameOf, FrameDecoder } from './frame';

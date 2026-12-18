@@ -63,7 +63,7 @@ export const ERROR_CODES = [
 /** A code added by a newer peer reads as `UNKNOWN` instead of failing. */
 export type ErrorCode = (typeof ERROR_CODES)[number] | 'UNKNOWN';
 
-const errorCode = v.pipe(
+export const errorCodeSchema = v.pipe(
   v.string(),
   v.transform((s): ErrorCode =>
     (ERROR_CODES as readonly string[]).includes(s) ? (s as ErrorCode) : 'UNKNOWN',
@@ -71,9 +71,9 @@ const errorCode = v.pipe(
 );
 
 const role = v.picklist(['host', 'member']);
-const sendPolicy = v.picklist(['host_only', 'host_and_members', 'mesh']);
+export const sendPolicySchema = v.picklist(['host_only', 'host_and_members', 'mesh']);
 
-const limits = v.object({
+export const limitsSchema = v.object({
   mode: v.picklist(['normal', 'saver', 'paused']),
   max_file_size: u64,
   max_files_per_room: u32,
@@ -130,8 +130,8 @@ export const CONTROL_SCHEMAS = {
   ROOM_JOINED: v.object({
     peer_id: u32,
     session_token: v.string(),
-    limits,
-    send_policy: sendPolicy,
+    limits: limitsSchema,
+    send_policy: sendPolicySchema,
   }),
   PEER_JOINED: v.object({
     peer_id: u32,
@@ -161,7 +161,7 @@ export const CONTROL_SCHEMAS = {
   FILE_ANNOUNCE_ACK: v.object({
     file_id: fileId,
     ok: v.boolean(),
-    code: v.optional(errorCode),
+    code: v.optional(errorCodeSchema),
     message: v.optional(v.string()),
   }),
   FILE_ACCEPT: v.object({ file_id: fileId }),
@@ -174,12 +174,16 @@ export const CONTROL_SCHEMAS = {
   FILE_VERIFIED: v.object({ file_id: fileId, ok: v.boolean() }),
   CANCEL: v.object({ file_id: v.optional(fileId), reason: v.string() }),
   ERROR: v.object({
-    code: errorCode,
+    code: errorCodeSchema,
     message: v.string(),
     file_id: v.optional(fileId),
     retry_after: v.optional(u32),
   }),
 } as const satisfies Record<JsonTypeName, v.GenericSchema>;
+
+/** `limits` of ROOM_JOINED and GET /api/v1/limits. */
+export type Limits = v.InferOutput<typeof limitsSchema>;
+export type SendPolicy = v.InferOutput<typeof sendPolicySchema>;
 
 export type ControlType = keyof typeof CONTROL_SCHEMAS;
 export type ControlBody<T extends ControlType> = v.InferOutput<(typeof CONTROL_SCHEMAS)[T]>;

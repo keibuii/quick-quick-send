@@ -72,7 +72,8 @@
 - [x] `core/transport`: WebSocketConn (subprotocol `qqs.v1`, backpressure theo `bufferedAmount`), reconnect với backoff, keepalive `PING`; interface sẵn cho WT. Đã thử với relay thật: tạo phòng → `HELLO` → `JOIN_ROOM` → `PING`/`PONG`.
 - [ ] Phiên làm việc (`core/session`) + `transfer.worker`, nối mọi lớp lõi:
   - [x] `core/session/pairing`: ghép đôi PAKE phía host và thành viên (`PAKE_MSG` ⇄ `KEY_CONFIRM` ⇄ SAS), chọn mật khẩu theo `mode`, từ chối mã chung khi đã tắt / lời mời lạ.
-  - [ ] `core/session/room`: `HELLO` / `JOIN_ROOM`, duyệt thành viên, `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối, chuyển bản tin tới engine, resume sau reload.
+  - [x] `core/session` — kết nối và thành viên: REST tạo phòng / `limits` (kiểm tra dữ liệu trả về), `HELLO` / `JOIN_ROOM` (vào lại bằng `session_token` sau khi rớt mạng; bị từ chối thì dừng hẳn), host ghép đôi → hiện SAS → duyệt / từ chối / kick (ghép đôi sai thì kick, lời mời lộ thì thu hồi), thành viên reconnect không phải ghép đôi lại.
+  - [ ] `core/session` — luồng file: `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối, `KEY_WRAP`, chuyển chunk và ACK tới engine, lưu và resume sau reload.
   - [ ] `workers/transfer.worker`: chạy phiên ngoài main thread, bản tin có kiểu main ↔ worker.
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
