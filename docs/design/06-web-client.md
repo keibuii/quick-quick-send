@@ -19,7 +19,8 @@ web/src/
 │   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
 ├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread
 ├── ui/                  # component dùng chung (Button, ProgressBar, QrView, ...)
-└── lib/                 # tiện ích (format byte, retry, logger)
+├── lib/                 # tiện ích (format byte, i18n `t()`, retry, logger)
+└── locales/             # chuỗi giao diện theo ngôn ngữ (`vi.ts`; khóa tiếng Anh)
 ```
 
 **Quy tắc phụ thuộc:** `features → core → lib`; `core` không import `features` / `ui`; `workers` chỉ import `core` + `lib`.

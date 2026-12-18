@@ -80,15 +80,16 @@ lá (ai cũng dùng được, không import module nào của crate): config, or
 ## 3. TypeScript (`web/`)
 
 ### Công cụ
-* pnpm (phiên bản cố định trong `packageManager`), Node LTS.
-* TypeScript `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`.
-* ESLint (typescript-eslint, react-hooks) + Prettier; `pnpm lint`, `pnpm typecheck`, `pnpm test` phải sạch.
+* pnpm (phiên bản cố định trong `packageManager`), Node LTS (≥ 24, `engines`); cài bằng `--frozen-lockfile`.
+* TypeScript `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`, `verbatimModuleSyntax: true`. Giữ TypeScript **6.0** cho tới khi typescript-eslint hỗ trợ TypeScript 7 (bản viết lại bằng Go): lint có kiểu cần API JS của trình biên dịch.
+* ESLint (typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, react-hooks) + Prettier (`printWidth: 100`, nháy đơn); `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` phải sạch (CI chạy cả `pnpm audit --prod`).
 
 ### Phong cách
 * Tên: `camelCase` cho biến / hàm, `PascalCase` cho type / component, `SCREAMING_SNAKE_CASE` cho hằng; file component `PascalCase.tsx`, file khác `kebab-case.ts`.
 * **Không `any`**; dùng `unknown` + thu hẹp kiểu. Dữ liệu từ mạng luôn được validate (schema) trước khi dùng.
 * Ưu tiên `type` + discriminated union cho bản tin, trạng thái; `switch` phải exhaustive (`assertNever`).
-* **Ranh giới phụ thuộc:** `features → core → lib`; `core/` không import React. ESLint `import/no-restricted-paths` cưỡng chế.
+* **Ranh giới phụ thuộc:** `features → core → lib`; `core/` không import React. `eslint.config.js` cưỡng chế bằng `no-restricted-imports` theo từng lớp (`layer(...)`): `core` không dùng React / `features` / `ui` / `app` / `workers`; `lib` không dùng lớp nào khác; `ui` không biết `core`; `workers` không dùng React / `features` / `ui`.
+* **Chuỗi giao diện:** không viết chuỗi hiển thị trong code; khóa tiếng Anh theo màn hình (`'update.reload'`), chuỗi tiếng Việt trong `src/locales/vi.ts`, lấy bằng `t(key)` (`lib/i18n.ts`). Thêm ngôn ngữ = thêm một object cùng kiểu `Messages`.
 * **Nhị phân:** dùng `Uint8Array` / `DataView`; chuyển giữa main ↔ worker bằng transferable; không chuyển `ArrayBuffer` qua JSON / base64.
 * **Async:** mọi Promise được `await` hoặc xử lý lỗi rõ ràng (`no-floating-promises`); hủy tác vụ bằng `AbortSignal`.
 * **React:** component hàm + hooks; state phiên ở store của `features/room`; component trình bày trong `ui/` không biết về protocol.

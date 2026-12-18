@@ -64,7 +64,7 @@
 ## Giai đoạn 2 — PWA + Ghép đôi + E2EE + Truyền file (2,5–3,5 tuần)
 
 **Việc**
-- [ ] Khung `web/`: Vite + React + TS strict, ESLint / Prettier, Vitest, `vite-plugin-pwa`.
+- [x] Khung `web/`: Vite + React + TS strict, ESLint / Prettier (ranh giới lớp), Vitest, `vite-plugin-pwa` (`prompt`, manifest + icon), i18n (`locales/vi.ts`), job `web` trong CI.
 - [ ] `core/protocol` (TS) chạy chung test vectors với Rust.
 - [ ] `core/crypto`: SPAKE2 (WASM), HKDF, `KEY_CONFIRM`, SAS, `KEY_WRAP`, mã hóa chunk — chạy test vectors crypto.
 - [ ] `core/transfer` + `transfer.worker`: chunker, SenderEngine, ReceiverEngine, bitmap, SHA-256 streaming.

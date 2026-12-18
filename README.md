@@ -4,7 +4,7 @@
 
 A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** that uses WebSocket by default and WebTransport (HTTP/3 + QUIC) on poor networks.
 
-**Status:** Phase 0 (spec, spikes, benchmark) is done; Phase 1 (core relay over WebSocket) is in progress. See the [roadmap](docs/plan/roadmap.md).
+**Status:** Phase 0 (spec, spikes, benchmark) and Phase 1 (core relay over WebSocket) are done; Phase 2 (PWA, pairing, E2EE, file transfer) is in progress. See the [roadmap](docs/plan/roadmap.md).
 
 ## Repository layout
 
@@ -46,4 +46,11 @@ cargo run -p qqs-relay -- --config config/relay.example.toml   # see --help
 deploy/bench/run.sh                                            # Docker benchmark matrix
 ```
 
-The web client (`web/`, pnpm) arrives in Phase 2.
+Web client (`web/`, Node ≥ 24, pnpm from `packageManager`):
+
+```bash
+cd web
+pnpm install --frozen-lockfile
+pnpm dev                                   # http://localhost:5173
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+```
