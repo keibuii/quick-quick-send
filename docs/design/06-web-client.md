@@ -16,6 +16,7 @@ web/src/
 │   ├── transport/       # TransportAdapter: WebSocketConn (mặc định), WebTransportConn (có điều kiện)
 │   ├── crypto/          # wrapper SPAKE2 (WASM), HKDF, AES-GCM, KEY_WRAP, SAS
 │   ├── transfer/        # chunker, SenderEngine, ReceiverEngine, bitmap, resume
+│   ├── session/         # ghép đôi PAKE, phiên trong phòng: nối protocol + crypto + transfer + storage + transport
 │   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
 ├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread
 ├── ui/                  # component dùng chung (Button, ProgressBar, QrView, ...)

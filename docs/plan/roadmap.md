@@ -70,7 +70,10 @@
 - [x] `core/transfer`: chunker, SenderEngine, ReceiverEngine, bitmap, bù chunk, SHA-256 streaming (`hash-wasm`); test đầu-cuối với relay giả trong bộ nhớ (mất chunk, nhận muộn, chunk hỏng, mất `FILE_DONE`, file rỗng, sai hash).
 - [x] `core/storage`: OPFS sync access handle (`/{room}/{file_id}.part`), IndexedDB (`sessions`, `transfers`, `settings`), `storage_key` bọc `file_key` của chủ file, gộp ghi bitmap ~1 s, dọn dữ liệu hết hạn (khóa phòng 24 h, file dở 7 ngày).
 - [x] `core/transport`: WebSocketConn (subprotocol `qqs.v1`, backpressure theo `bufferedAmount`), reconnect với backoff, keepalive `PING`; interface sẵn cho WT. Đã thử với relay thật: tạo phòng → `HELLO` → `JOIN_ROOM` → `PING`/`PONG`.
-- [ ] `transfer.worker`: chạy engine ngoài main thread, nối với `core/storage` + `core/transport` (cần 2 mục trên nên tách khỏi `core/transfer`).
+- [ ] Phiên làm việc (`core/session`) + `transfer.worker`, nối mọi lớp lõi:
+  - [x] `core/session/pairing`: ghép đôi PAKE phía host và thành viên (`PAKE_MSG` ⇄ `KEY_CONFIRM` ⇄ SAS), chọn mật khẩu theo `mode`, từ chối mã chung khi đã tắt / lời mời lạ.
+  - [ ] `core/session/room`: `HELLO` / `JOIN_ROOM`, duyệt thành viên, `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối, chuyển bản tin tới engine, resume sau reload.
+  - [ ] `workers/transfer.worker`: chạy phiên ngoài main thread, bản tin có kiểu main ↔ worker.
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 
