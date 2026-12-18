@@ -65,7 +65,7 @@
 
 **Việc**
 - [x] Khung `web/`: Vite + React + TS strict, ESLint / Prettier (ranh giới lớp), Vitest, `vite-plugin-pwa` (`prompt`, manifest + icon), i18n (`locales/vi.ts`), job `web` trong CI.
-- [ ] `core/protocol` (TS) chạy chung test vectors với Rust.
+- [x] `core/protocol` (TS) chạy chung test vectors với Rust: header, frame (một lần + dạng luồng), bản tin nhị phân, bản tin JSON validate bằng schema (valibot), mã lỗi giải mã chung với Rust.
 - [ ] `core/crypto`: SPAKE2 (WASM), HKDF, `KEY_CONFIRM`, SAS, `KEY_WRAP`, mã hóa chunk — chạy test vectors crypto.
 - [ ] `core/transfer` + `transfer.worker`: chunker, SenderEngine, ReceiverEngine, bitmap, SHA-256 streaming.
 - [ ] `core/storage`: OPFS sync access handle, IndexedDB.
