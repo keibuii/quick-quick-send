@@ -2,11 +2,14 @@
 //! operational endpoints (docs/design/09-api-and-data-flow.md §1).
 
 mod api;
+mod client_addr;
 mod error;
 mod ops;
 mod origin;
 #[cfg(test)]
 mod tests;
+
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -16,6 +19,7 @@ use axum::routing::{get, post};
 pub use api::ApiState;
 pub use ops::OpsState;
 
+use crate::config::IpNet;
 use crate::origin::OriginPolicy;
 use crate::ws::{self, WsState};
 
@@ -28,6 +32,7 @@ pub struct HttpState {
     pub ops: OpsState,
     pub ws: WsState,
     pub origins: OriginPolicy,
+    pub trusted_proxies: Arc<[IpNet]>,
 }
 
 pub fn router(state: HttpState) -> Router {
@@ -45,5 +50,8 @@ pub fn router(state: HttpState) -> Router {
         .route("/healthz", get(ops::healthz))
         .route("/metrics", get(ops::metrics))
         .with_state(state.ops);
-    rest.merge(realtime).merge(ops)
+    rest.merge(realtime).merge(ops).layer(from_fn_with_state(
+        state.trusted_proxies,
+        client_addr::resolve,
+    ))
 }

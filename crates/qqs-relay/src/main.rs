@@ -3,8 +3,6 @@
 //! `qqs-relay --config relay.toml` runs the relay from its config file (plus
 //! `QQS_<SECTION>__<KEY>` overrides). Without `--config` it runs the
 //! benchmark build used by `deploy/bench` (see [`bench`]).
-//!
-//! Not yet enforced: pairing approval, quota, egress budget and `send_policy`.
 #![forbid(unsafe_code)]
 
 mod bench;
@@ -57,11 +55,14 @@ fn main() -> anyhow::Result<()> {
         .with_context(|| format!("loading {}", path.display()))?;
     tracing::info!(config = %path.display(), "config loaded");
     runtime(Some(config.runtime.worker_threads))?.block_on(async {
+        let server = &config.server;
         let tls = if args.dev_self_signed {
-            let names = [config.server.public_host.clone(), "localhost".into()];
-            tls::Tls::self_signed(&names).await?
+            let names = [server.public_host.clone(), "localhost".into()];
+            Some(tls::Tls::self_signed(&names).await?)
+        } else if server.tls {
+            Some(tls::Tls::from_pem_files(&server.tls_cert, &server.tls_key).await?)
         } else {
-            tls::Tls::from_pem_files(&config.server.tls_cert, &config.server.tls_key).await?
+            None
         };
         server::run(config, tls).await
     })

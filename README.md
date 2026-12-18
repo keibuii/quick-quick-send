@@ -37,6 +37,10 @@ The docs are written in Vietnamese. Start at [docs/README.md](docs/README.md):
 * Security: [threat model](docs/security/threat-model.md) · [crypto spec](docs/security/crypto-spec.md)
 * Conventions: [code](docs/conventions/code-conventions.md) · [git](docs/conventions/git-conventions.md)
 
+## Deploy
+
+Docker behind an existing Caddy: [`deploy/docker/`](deploy/docker/README.md).
+
 ## Development
 
 ```bash

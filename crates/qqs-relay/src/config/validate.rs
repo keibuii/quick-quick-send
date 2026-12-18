@@ -2,7 +2,7 @@
 
 use qqs_protocol::SendPolicy;
 
-use super::{Config, ConfigError};
+use super::{Config, ConfigError, WtMode};
 
 /// Every failed check, so one run reports all problems at once.
 #[derive(Debug, Default)]
@@ -208,6 +208,10 @@ impl Config {
         p.check(
             !s.allowed_origins.is_empty(),
             "server.allowed_origins must not be empty",
+        );
+        p.check(
+            s.tls || self.transport.wt_mode == WtMode::Off,
+            "server.tls = false needs transport.wt_mode = \"off\": WebTransport always uses TLS",
         );
         for origin in &s.allowed_origins {
             p.check(

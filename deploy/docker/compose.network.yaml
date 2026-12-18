@@ -1,0 +1,11 @@
+# Caddy runs in a container: join its network, publish no port.
+services:
+  qqs-relay:
+    networks: [default, caddy]
+  qqs-web:
+    networks: [default, caddy]
+
+networks:
+  caddy:
+    external: true
+    name: ${QQS_CADDY_NETWORK}

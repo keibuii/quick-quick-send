@@ -116,12 +116,16 @@ impl Quotas {
             self.budget.roll(jiff::Timestamp::now());
             self.per_ip.prune(Instant::now());
             if let Some(path) = state_file.clone() {
-                let snapshot = self.budget.snapshot();
-                let saved = tokio::task::spawn_blocking(move || store::save(&path, &snapshot));
-                if let Ok(Err(err)) = saved.await {
-                    tracing::warn!(%err, "cannot save the egress budget");
-                }
+                self.save(path).await;
             }
+        }
+    }
+
+    pub async fn save(&self, path: PathBuf) {
+        let snapshot = self.budget.snapshot();
+        let saved = tokio::task::spawn_blocking(move || store::save(&path, &snapshot));
+        if let Ok(Err(err)) = saved.await {
+            tracing::warn!(%err, "cannot save the egress budget");
         }
     }
 

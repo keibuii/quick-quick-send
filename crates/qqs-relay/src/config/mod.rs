@@ -56,6 +56,11 @@ pub struct Server {
     pub ws_listen: SocketAddr,
     /// UDP: HTTP/3 + WebTransport.
     pub wt_listen: SocketAddr,
+    /// Off when a reverse proxy does HTTPS on port 443; `tls_cert` and
+    /// `tls_key` are then unused.
+    pub tls: bool,
+    /// Proxies whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpNet>,
     pub tls_cert: PathBuf,
     pub tls_key: PathBuf,
     /// Where `budget.json` is persisted.
@@ -316,6 +321,7 @@ mod tests {
                 ("QQS_ROOM__DEFAULT_SEND_POLICY", "mesh"),
                 ("QQS_BUDGET__SOFT_THRESHOLD", "1.0"),
                 ("QQS_BUDGET__BILLING_CYCLE_DAY", "31"),
+                ("QQS_SERVER__TLS", "false"),
                 ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "512KiB"),
                 (
                     "QQS_SERVER__ALLOWED_ORIGINS",
@@ -330,6 +336,7 @@ mod tests {
             "mesh",
             "soft_threshold",
             "billing_cycle_day",
+            "server.tls",
             "per_receiver_queue",
             "allowed_origins",
         ] {

@@ -1,0 +1,58 @@
+# Run through ./qqs.sh, which adds compose.ports.yaml or compose.network.yaml
+# depending on where the Caddy in front runs.
+name: quicquicsend
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  # The names are prefixed because they are also host names on Caddy's network.
+  qqs-relay:
+    <<: *service
+    image: quicquicsend-relay:${QQS_TAG:-latest}
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: relay }
+    # Limits can be overridden here: QQS_<SECTION>__<KEY>
+    env_file: .env
+    environment:
+      NO_COLOR: "1"
+      QQS_SERVER__PUBLIC_HOST: ${QQS_DOMAIN:?run ./qqs.sh setup first}
+      QQS_SERVER__ALLOWED_ORIGINS: '["https://${QQS_DOMAIN}"]'
+      QQS_SERVER__WS_LISTEN: 0.0.0.0:8080
+      QQS_SERVER__TLS: "false"
+      # Only containers and this host can reach the port, so private addresses are proxies.
+      QQS_SERVER__TRUSTED_PROXIES: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]'
+      QQS_SERVER__METRICS_ALLOW: '["127.0.0.1/32"]'
+      QQS_TRANSPORT__WT_MODE: "off"
+    volumes: ["state:/var/lib/quicquicsend"]
+    ulimits: { nofile: 65536 }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  qqs-web:
+    <<: *service
+    image: quicquicsend-web:${QQS_TAG:-latest}
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: web }
+    environment:
+      QQS_DOMAIN: ${QQS_DOMAIN}
+      XDG_DATA_HOME: /tmp # Caddy insists on a writable folder
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+volumes:
+  # Egress counted this month. Deleting it resets the budget.
+  state:

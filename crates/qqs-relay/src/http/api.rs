@@ -58,7 +58,12 @@ impl Endpoints {
         let host = &config.server.public_host;
         let wt = (config.transport.wt_mode != WtMode::Off)
             .then(|| url("https", host, config.server.wt_listen.port(), "/v1/wt"));
-        let ws = url("wss", host, config.server.ws_listen.port(), "/v1/ws");
+        let ws_port = if config.server.tls {
+            config.server.ws_listen.port()
+        } else {
+            HTTPS_PORT // the proxy's, not ours
+        };
+        let ws = url("wss", host, ws_port, "/v1/ws");
         Self { wt, ws }
     }
 }

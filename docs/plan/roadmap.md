@@ -91,6 +91,7 @@
 - [ ] `WebTransportConn` theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) (WS mặc định, WT có điều kiện, không race) + ghi nhớ "WT hỏng".
 - [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
 - [ ] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file.
+- [x] Bộ lệnh triển khai Docker sau Caddy ([`deploy/docker/`](../../deploy/docker/README.md)): cài đặt, start / stop, update có tự lùi bản, rollback.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.
 - [ ] Đo card mạng VPS bằng `iperf3`, chỉnh `global_egress` / `room_egress_max` theo [07](../design/07-limits-and-quota.md#vì-sao-trần-băng-thông-là-400--200-mbits).
 

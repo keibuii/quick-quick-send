@@ -6,6 +6,8 @@
 public_host       = "relay.example.com"
 ws_listen         = "0.0.0.0:443"      # TCP: HTTPS + WebSocket
 wt_listen         = "0.0.0.0:443"      # UDP: HTTP/3 + WebTransport
+tls               = true               # false: plain HTTP behind a reverse proxy that does HTTPS; needs wt_mode = "off"
+trusted_proxies   = []                 # networks whose X-Forwarded-For is believed, e.g. ["172.16.0.0/12"]; quotas are per client IP
 tls_cert          = "/etc/quicquicsend/tls/fullchain.pem"
 tls_key           = "/etc/quicquicsend/tls/privkey.pem"
 state_dir         = "/var/lib/quicquicsend"   # where budget.json is kept

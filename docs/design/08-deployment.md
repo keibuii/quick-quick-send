@@ -45,6 +45,13 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 
 ## Triển khai
 * **Build** cho `aarch64-unknown-linux-gnu` (`rustls`, `quinn`/`wtransport` chạy tốt trên Arm, có tăng tốc AES phần cứng). Đóng gói bằng Docker / script để chuyển máy nhanh khi cần.
+* **Docker sau Caddy có sẵn (cách triển khai hiện tại):** [`deploy/docker/`](../../deploy/docker/README.md), lệnh `./qqs.sh setup | start | stop | restart | update | rollback | status | logs`.
+  * Hai container: `qqs-relay` (HTTP thường, `server.tls = false`) và `qqs-web` (file tĩnh + CSP). Web app tách khỏi relay theo TH-13; cùng máy chủ nên chỉ chống được việc relay bị chiếm, không chống được việc cả máy bị chiếm.
+  * Caddy chuyển `/api/*`, `/v1/*` tới relay, phần còn lại tới web; chung một origin.
+  * Relay lấy IP thật từ `X-Forwarded-For`, chỉ khi kết nối đến từ `server.trusted_proxies`. Vì vậy cổng của relay không được mở ra internet.
+  * `wt_mode = "off"`: Caddy không chuyển tiếp WebTransport. Muốn bật thì relay cần cổng UDP riêng và chứng chỉ riêng (giai đoạn 3).
+  * Nhận `SIGTERM` thì relay ghi lại số egress đã dùng rồi thoát. Phòng nằm trong RAM nên đổi phiên bản là mất phòng đang mở.
+* **Không qua proxy (systemd):** các mục dưới đây.
 * **Mở cổng ở 2 nơi:** `443/TCP` và `443/UDP` trong VCN Security List / NSG **và** trong `iptables` của OS (image Ubuntu của Oracle chặn sẵn). SSH giới hạn theo IP.
 * Relay phải **lắng nghe trực tiếp 443/UDP** — nginx và phần lớn CDN/reverse proxy không proxy được WebTransport. Nếu 443/TCP đứng sau proxy, lấy IP thật từ header tin cậy để tính quota.
 * **TLS** Let's Encrypt; có cơ chế **nạp lại chứng chỉ** khi gia hạn (hoặc restart có kiểm soát). Môi trường dev: `serverCertificateHashes` (cert ECDSA, hạn ≤ 14 ngày).

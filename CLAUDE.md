@@ -23,6 +23,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo deny check && cargo audit
 cargo run -p qqs-relay -- --config config/relay.example.toml --dev-self-signed   # relay from relay.toml; without --config: benchmark build (--help)
+deploy/docker/qqs.sh help                      # run in production: Docker behind an existing Caddy
 deploy/bench/run.sh                            # Docker benchmark matrix (relay pinned to 1 CPU)
 
 # Web (web/, pnpm)

@@ -224,6 +224,32 @@ async fn open_rooms_are_capped_per_network() {
 }
 
 #[tokio::test]
+async fn clients_behind_a_trusted_proxy_have_their_own_quota() {
+    let config = config(&[
+        ("QQS_PER_IP__MAX_OPEN_ROOMS", "1"),
+        ("QQS_SERVER__TRUSTED_PROXIES", r#"["172.16.0.0/12"]"#),
+        ("QQS_SERVER__TLS", "false"),
+        ("QQS_SERVER__WS_LISTEN", "0.0.0.0:8080"),
+        ("QQS_TRANSPORT__WT_MODE", "off"),
+    ]);
+    let app = app_from(&config, [172, 18, 0, 2]);
+    let create = |client: &str| {
+        let mut request = post_room(Some(ORIGIN), "{}");
+        let client = client.parse().expect("header");
+        request.headers_mut().insert("x-forwarded-for", client);
+        send(&app, request)
+    };
+    let first = create("203.0.113.9").await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let endpoints = json_body(first).await["endpoints"].take();
+    assert_eq!(endpoints, json!({ "ws": "wss://relay.example.com/v1/ws" }));
+    let again = create("203.0.113.9").await;
+    assert_eq!(again.status(), StatusCode::TOO_MANY_REQUESTS);
+    let someone_else = create("198.51.100.7").await;
+    assert_eq!(someone_else.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
 async fn metrics_are_only_served_to_allowed_networks() {
     let config = config(&[]);
     let inside = send(&app_from(&config, [10, 0, 3, 4]), get("/metrics", None)).await;

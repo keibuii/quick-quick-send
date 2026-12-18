@@ -4,7 +4,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
+use axum::Router;
+use axum_server::tls_rustls::RustlsConfig;
 use qqs_protocol::FrameLimits;
+use tokio::signal::unix::{SignalKind, signal};
 use wtransport::{Endpoint, ServerConfig};
 
 use crate::config::{Config, Rate, WtMode};
@@ -56,6 +59,7 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
             frame_limits,
         },
         origins: OriginPolicy::new(&config.server.allowed_origins),
+        trusted_proxies: config.server.trusted_proxies.clone().into(),
     };
     Ok(App {
         http,
@@ -65,7 +69,8 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
     })
 }
 
-pub async fn run(config: Config, tls: Tls) -> anyhow::Result<()> {
+/// Serves until asked to stop. Without `tls` a reverse proxy does HTTPS.
+pub async fn run(config: Config, tls: Option<Tls>) -> anyhow::Result<()> {
     let App {
         http: http_state,
         session,
@@ -74,12 +79,16 @@ pub async fn run(config: Config, tls: Tls) -> anyhow::Result<()> {
     } = build(&config)?;
     let budget_file = config.server.state_dir.join("budget.json");
     let persist_every = config.budget.persist_interval.0;
-    tokio::spawn(quotas.maintain(Some(budget_file), persist_every));
+    let maintenance = quotas
+        .clone()
+        .maintain(Some(budget_file.clone()), persist_every);
+    tokio::spawn(maintenance);
     let origins = http_state.origins.clone();
     let app = http::router(http_state);
-    let wt_endpoint = match config.transport.wt_mode {
-        WtMode::Off => None,
-        WtMode::OptIn | WtMode::Auto => Some(wt_endpoint(&config, tls.identity)?),
+    let (rustls, identity) = tls.map(|t| (t.rustls, t.identity)).unzip();
+    let wt_endpoint = match (config.transport.wt_mode, identity) {
+        (WtMode::Off, _) | (_, None) => None,
+        (WtMode::OptIn | WtMode::Auto, Some(identity)) => Some(wt_endpoint(&config, identity)?),
     };
 
     tracing::info!(
@@ -87,8 +96,7 @@ pub async fn run(config: Config, tls: Tls) -> anyhow::Result<()> {
         wt = ?wt_endpoint.as_ref().map(|_| config.server.wt_listen),
         "relay listening"
     );
-    let ws_server = axum_server::bind_rustls(config.server.ws_listen, tls.rustls)
-        .serve(app.into_make_service_with_connect_info::<SocketAddr>());
+    let ws_server = serve_http(config.server.ws_listen, rustls, app);
     let wt_server = async {
         match wt_endpoint {
             Some(endpoint) => wt::serve(endpoint, session, frame_limits, Some(origins)).await,
@@ -98,9 +106,32 @@ pub async fn run(config: Config, tls: Tls) -> anyhow::Result<()> {
     tokio::select! {
         r = ws_server => r.context("websocket server")?,
         () = wt_server => {}
-        _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
+        r = stop_requested() => r?,
     }
+    tracing::info!("shutting down");
+    quotas.save(budget_file).await;
     Ok(())
+}
+
+async fn serve_http(
+    addr: SocketAddr,
+    tls: Option<RustlsConfig>,
+    app: Router,
+) -> std::io::Result<()> {
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    match tls {
+        Some(tls) => axum_server::bind_rustls(addr, tls).serve(service).await,
+        None => axum_server::bind(addr).serve(service).await,
+    }
+}
+
+/// Ctrl-C in a terminal, SIGTERM from systemd and Docker.
+async fn stop_requested() -> anyhow::Result<()> {
+    let mut terminate = signal(SignalKind::terminate()).context("SIGTERM handler")?;
+    tokio::select! {
+        r = tokio::signal::ctrl_c() => r.context("Ctrl-C handler"),
+        _ = terminate.recv() => Ok(()),
+    }
 }
 
 fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
