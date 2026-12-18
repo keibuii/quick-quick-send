@@ -57,6 +57,9 @@ flowchart TD
 ## Bù chunk thiếu — một cơ chế cho mọi trường hợp
 Người **vào muộn**, người **tụt lại**, người **rớt mạng rồi kết nối lại** đều xử lý giống nhau:
 1. Người nhận so bitmap với `total_chunks`, gửi `RESUME_REQUEST` kèm danh sách khoảng còn thiếu (định kỳ, sau khi kết nối lại, hoặc sau `FILE_DONE`). Sau `FILE_DONE` nên **chờ luồng dữ liệu yên** (vd 500 ms không có chunk) rồi mới hỏi: `FILE_DONE` đi trên luồng điều khiển nên có thể tới trước vài chunk cuối, hỏi ngay sẽ làm chủ file gửi trùng.
+   * Trước `FILE_DONE`, khi không nhận được chunk nào trong ~3 s (tụt lại / mất chunk), người nhận chỉ hỏi các lỗ **phía sau chunk mới nhất đã thấy**: phần phía trước vẫn đang tới theo luồng live, hỏi sớm sẽ thành gửi trùng.
+   * Đã đủ chunk mà chưa có `FILE_DONE` (bị mất) → gửi `RESUME_REQUEST` với `missing` rỗng; chủ file hiểu là "gửi lại `FILE_DONE` cho tôi".
+   * Chunk giải mã sai tag hoặc sai độ dài bị bỏ, vẫn tính là thiếu.
 2. Chủ file gửi lại các chunk đó với `peer_id = X` (gửi riêng), **ưu tiên thấp hơn** luồng broadcast và cũng chịu giới hạn hàng đợi; xong thì gửi lại `FILE_DONE` cho riêng X (người rớt mạng lúc cuối chưa nhận được). Chunk gửi bù tính vào `retransmit_allowance` ([07](07-limits-and-quota.md#kiểm-tra-ở-nhiều-lớp)).
 3. Khi đủ chunk → người nhận tính SHA-256 từ OPFS → `FILE_VERIFIED`.
 

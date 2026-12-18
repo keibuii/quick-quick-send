@@ -17,6 +17,7 @@
     "wasm": "scripts/build-wasm.sh"
   },
   "dependencies": {
+    "hash-wasm": "^4.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "valibot": "^1.6.0",

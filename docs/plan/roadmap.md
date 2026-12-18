@@ -67,9 +67,10 @@
 - [x] Khung `web/`: Vite + React + TS strict, ESLint / Prettier (ranh giới lớp), Vitest, `vite-plugin-pwa` (`prompt`, manifest + icon), i18n (`locales/vi.ts`), job `web` trong CI.
 - [x] `core/protocol` (TS) chạy chung test vectors với Rust: header, frame (một lần + dạng luồng), bản tin nhị phân, bản tin JSON validate bằng schema (valibot), mã lỗi giải mã chung với Rust.
 - [x] `core/crypto`: SPAKE2 (WASM), HKDF, `KEY_CONFIRM`, SAS, `KEY_WRAP`, `MANIFEST`, mã hóa chunk và `FILE_DONE` — chạy test vectors crypto (`pairing.json`, `file.json`); sinh PIN / secret / `invite_id`.
-- [ ] `core/transfer` + `transfer.worker`: chunker, SenderEngine, ReceiverEngine, bitmap, SHA-256 streaming.
+- [x] `core/transfer`: chunker, SenderEngine, ReceiverEngine, bitmap, bù chunk, SHA-256 streaming (`hash-wasm`); test đầu-cuối với relay giả trong bộ nhớ (mất chunk, nhận muộn, chunk hỏng, mất `FILE_DONE`, file rỗng, sai hash).
 - [ ] `core/storage`: OPFS sync access handle, IndexedDB.
 - [ ] `core/transport`: WebSocketConn (interface sẵn cho WT).
+- [ ] `transfer.worker`: chạy engine ngoài main thread, nối với `core/storage` + `core/transport` (cần 2 mục trên nên tách khỏi `core/transfer`).
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 

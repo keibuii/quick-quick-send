@@ -18,6 +18,7 @@ export { loadPake, memberPakePayload, PAKE_MODE, parseMemberPakePayload, startPa
 export type { PakeExchange, PakeMode, PakeRole } from './pake';
 export {
   derivePairKeys,
+  importPairKey,
   keyConfirm,
   pairingContext,
   transcript,
