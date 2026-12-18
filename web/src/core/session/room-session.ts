@@ -69,6 +69,11 @@ export abstract class RoomSession {
   protected abstract pairKeyOf(peerId: number): CryptoKey | undefined;
   /** Approved peers, to keep for a reload. */
   protected abstract storedPeers(): Map<number, StoredPeer>;
+  /** What only one role keeps for a reload. */
+  protected storedSettings(): Pick<SessionRecord, 'shared_code'> {
+    return {};
+  }
+
   /** Joined, for the first time or again. */
   protected abstract onSeated(peerId: number): Promise<void>;
   /** Pairing and membership messages. */
@@ -115,16 +120,6 @@ export abstract class RoomSession {
     return (await this.files?.outgoing.reattach(fileId, file)) ?? false;
   }
 
-  /** A received and checked file, backed by disk. */
-  async receivedFile(fileId: FileId): Promise<File | null> {
-    return (await this.files?.incoming.contents(fileId)) ?? null;
-  }
-
-  /** Deletes a received file once it is saved elsewhere. */
-  async releaseFile(fileId: FileId): Promise<void> {
-    await this.files?.incoming.release(fileId);
-  }
-
   protected async offer(files: readonly File[], targets: readonly number[]): Promise<void> {
     if (this.files !== null && targets.length > 0) {
       await this.files.outgoing.offer(files, targets, this.files.limits.chunk_size);
@@ -158,6 +153,7 @@ export abstract class RoomSession {
       peer_id: this.peerId,
       session_token,
       ...(host_token === undefined ? {} : { host_token }),
+      ...this.storedSettings(),
       peers,
       created_at: this.createdAt,
     });

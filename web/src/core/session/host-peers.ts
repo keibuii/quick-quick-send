@@ -21,6 +21,8 @@ interface Member {
 export interface HostPeersDeps {
   roomCode: string;
   secrets: HostSecrets;
+  /** The name the host gave an invite; shown instead of what the device claims. */
+  nameOf?(inviteId: string): string | undefined;
   send(peerId: number, message: Message): Promise<void>;
   emit(event: RoomEvent): void;
 }
@@ -46,6 +48,12 @@ export class HostPeers {
     return member?.approved === true ? (member.pairKey ?? undefined) : undefined;
   }
 
+  /** The invite of a member that paired and waits for approval. */
+  pairedInvite(peerId: number): string | null {
+    const member = this.members.get(peerId);
+    return member?.pairKey && !member.approved ? member.inviteId : null;
+  }
+
   /** Approved members that are online. */
   approvedPeers(): number[] {
     return [...this.members].filter(([, m]) => m.approved && m.connected).map(([id]) => id);
@@ -63,7 +71,7 @@ export class HostPeers {
   }
 
   async onPeerJoined(body: ControlBody<'PEER_JOINED'>): Promise<void> {
-    const { peer_id: peerId, device_name: deviceName, invite_id, reconnect } = body;
+    const { peer_id: peerId, device_name, invite_id, reconnect } = body;
     const known = this.members.get(peerId);
     if (reconnect && known?.approved === true) {
       // Same seat, same keys: no new pairing. PEER_APPROVE may have been lost
@@ -75,6 +83,8 @@ export class HostPeers {
     }
     // Not approved yet: both ends pair from the start, whatever was lost.
     const inviteId = invite_id ?? null;
+    const invited = inviteId === null ? undefined : this.deps.nameOf?.(inviteId);
+    const deviceName = invited ?? device_name;
     const pairing = new HostPairing(
       { roomCode: this.deps.roomCode, peerId, inviteId },
       this.deps.secrets,

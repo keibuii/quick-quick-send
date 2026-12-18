@@ -1,0 +1,289 @@
+// The worker's end: runs at most one room session and carries out commands.
+
+import { utf8 } from '../../lib/bytes';
+import { err, ok, type Result } from '../../lib/result';
+import { PAKE_MODE, parseSecret, toBase64Url } from '../crypto';
+import {
+  createRoom,
+  fetchLimits,
+  fileInfo,
+  HostCode,
+  HostSession,
+  MemberSession,
+  type MemberOptions,
+  type RoomEvent,
+  type SessionDeps,
+} from '../session';
+import type { OpfsDirectory } from '../storage/opfs';
+import { listReceived, openReceived, releaseReceived } from '../storage/received';
+import { listSessions, loadSession, type SessionRecord } from '../storage/sessions';
+import { TransportClosedError, type Transport } from '../transport';
+import type {
+  Args,
+  CommandFailure,
+  CommandName,
+  Credential,
+  LocalCode,
+  Reply,
+  SharedCode,
+} from './commands';
+import type { Release } from './room-lock';
+
+export interface ServiceDeps {
+  db: IDBDatabase;
+  root: OpfsDirectory;
+  connect(url: string): Promise<Result<Transport, unknown>>;
+  lockRoom(roomCode: string): Promise<Release | null>;
+  emit(event: RoomEvent): void;
+  fetch?: typeof fetch;
+  /** Timings, for tests. */
+  session?: Pick<SessionDeps, 'freeBytes' | 'tuning' | 'reconnect'>;
+}
+
+interface OpenRoom {
+  session: HostSession | MemberSession;
+  stopper: AbortController;
+  ended: Promise<void>;
+}
+
+type Handlers = { [K in CommandName]: (args: Args<K>) => Promise<Reply<K>> };
+
+export class SessionService {
+  private room: OpenRoom | null = null;
+  /** Between a command that opens a room and the open room. */
+  private opening = false;
+
+  constructor(private readonly deps: ServiceDeps) {}
+
+  /** Never rejects: a bug or a lost connection becomes a failure reply. */
+  async handle<K extends CommandName>(name: K, args: Args<K>): Promise<Reply<K>> {
+    try {
+      return await this.handlers[name](args);
+    } catch (error) {
+      return error instanceof TransportClosedError
+        ? failure('DISCONNECTED', 'not connected')
+        : failure('INTERNAL', error instanceof Error ? error.name : 'unknown error');
+    }
+  }
+
+  private readonly handlers: Handlers = {
+    limits: ({ relay }) => fetchLimits(relay, this.deps.fetch),
+    create_room: (args) => this.opened(() => this.createRoom(args)),
+    join_room: (args) => this.opened(() => this.joinRoom(args)),
+    saved_rooms: async () => {
+      const sessions = await listSessions(this.deps.db);
+      return ok(
+        sessions.map((s) => ({ roomCode: s.room_code, role: s.role, createdAt: s.created_at })),
+      );
+    },
+    resume_room: (args) => this.opened(() => this.resumeRoom(args)),
+    suspend_room: async () => {
+      this.room?.stopper.abort();
+      await this.room?.ended;
+      return DONE;
+    },
+    leave_room: async () => {
+      this.room?.session.leave();
+      await this.room?.ended;
+      return DONE;
+    },
+
+    approve: ({ peerId, approved }) => this.asHost((s) => s.approve(peerId, approved)),
+    kick: ({ peerId }) => this.asHost((s) => s.kick(peerId)),
+    lock_room: ({ locked }) => this.asHost((s) => s.lock(locked)),
+    add_invite: async ({ name, autoApprove }) => {
+      const host = this.host();
+      return host === null ? NO_ROOM : ok(await host.addInvite(name, autoApprove));
+    },
+    remove_invite: ({ inviteId }) => this.asHost((s) => s.removeInvite(inviteId)),
+    set_shared_code: ({ enabled }) => this.asHost((s) => s.enableSharedCode(enabled)),
+
+    send_files: ({ files, targets }) =>
+      this.inRoom((s) =>
+        s instanceof HostSession ? s.sendFiles(files, targets) : s.sendFiles(files),
+      ),
+    start_now: ({ fileId }) =>
+      this.inRoom((s) => {
+        s.startNow(fileId);
+        return Promise.resolve();
+      }),
+    accept_file: async ({ fileId }) =>
+      this.room === null ? NO_ROOM : ok(await this.room.session.acceptFile(fileId)),
+    reject_file: ({ fileId }) => this.inRoom((s) => s.rejectFile(fileId)),
+    cancel_file: ({ fileId }) => this.inRoom((s) => s.cancelFile(fileId)),
+    reattach_file: async ({ fileId, file }) =>
+      this.room === null ? NO_ROOM : ok(await this.room.session.reattachFile(fileId, file)),
+
+    received_files: async () => {
+      const records = await listReceived(this.deps.db);
+      return ok(records.map((r) => ({ roomCode: r.room_code, file: fileInfo(r) })));
+    },
+    open_received: async ({ roomCode, fileId }) =>
+      ok(await openReceived(this.deps.db, this.deps.root, roomCode, fileId)),
+    release_received: async ({ roomCode, fileId }) => {
+      await releaseReceived(this.deps.db, this.deps.root, roomCode, fileId);
+      return DONE;
+    },
+  };
+
+  private async createRoom({
+    relay,
+    deviceName,
+    sharedCode,
+  }: Args<'create_room'>): Promise<Reply<'create_room'>> {
+    const created = await createRoom(relay, { shared_code: sharedCode }, this.deps.fetch);
+    if (!created.ok) {
+      return created;
+    }
+    const { room_code: roomCode, host_token: hostToken, limits } = created.value;
+    const code = new HostCode(sharedCode);
+    const options = { roomCode, hostToken, deviceName, code };
+    const started = await this.start(relay, roomCode, (deps) => new HostSession(deps, options));
+    return started ? ok({ roomCode, code: shown(code), limits }) : IN_USE;
+  }
+
+  private async joinRoom({
+    relay,
+    roomCode,
+    deviceName,
+    credential,
+  }: Args<'join_room'>): Promise<Reply<'join_room'>> {
+    const pairing = pairingOf(credential);
+    if (pairing === null) {
+      return failure('BAD_LINK', 'the secret in the link is damaged');
+    }
+    const options = { roomCode, deviceName, ...pairing };
+    const started = await this.start(relay, roomCode, (deps) => new MemberSession(deps, options));
+    return started ? DONE : IN_USE;
+  }
+
+  private async resumeRoom({
+    relay,
+    roomCode,
+    deviceName,
+  }: Args<'resume_room'>): Promise<Reply<'resume_room'>> {
+    const saved = await loadSession(this.deps.db, roomCode);
+    if (saved === undefined) {
+      return NO_ROOM;
+    }
+    const role = saved.role;
+    if (role === 'member') {
+      // Never used: the pair key was saved, so there is no pairing.
+      const pairing = { mode: PAKE_MODE.pin, password: new Uint8Array(0), inviteId: null };
+      const options = { roomCode, deviceName, ...pairing };
+      const make = (deps: SessionDeps) => new MemberSession(deps, options);
+      return (await this.start(relay, roomCode, make, saved)) ? ok({ role, code: null }) : IN_USE;
+    }
+    const code = new HostCode(saved.shared_code ?? true);
+    const options = { roomCode, hostToken: saved.host_token ?? '', deviceName, code };
+    const make = (deps: SessionDeps) => new HostSession(deps, options);
+    return (await this.start(relay, roomCode, make, saved))
+      ? ok({ role, code: shown(code) })
+      : IN_USE;
+  }
+
+  /** `false` if another tab has the room. */
+  private async start(
+    relay: string,
+    roomCode: string,
+    make: (deps: SessionDeps) => HostSession | MemberSession,
+    saved?: SessionRecord,
+  ): Promise<boolean> {
+    const release = await this.deps.lockRoom(roomCode);
+    if (release === null) {
+      return false;
+    }
+    const { db, root } = this.deps;
+    const session = make({
+      ...this.deps.session,
+      db,
+      root,
+      emit: (event) => {
+        this.deps.emit(event);
+      },
+      connect: () => this.deps.connect(webSocketUrl(relay)),
+      ...(saved === undefined ? {} : { saved }),
+    });
+    const stopper = new AbortController();
+    const room: OpenRoom = {
+      session,
+      stopper,
+      ended: session.run(stopper.signal).finally(() => {
+        release();
+        this.room = this.room === room ? null : this.room;
+      }),
+    };
+    this.room = room;
+    return true;
+  }
+
+  private async opened<T>(
+    open: () => Promise<Result<T, CommandFailure>>,
+  ): Promise<Result<T, CommandFailure>> {
+    if (this.room !== null || this.opening) {
+      return failure('ROOM_OPEN', 'leave the open room first');
+    }
+    this.opening = true;
+    try {
+      return await open();
+    } finally {
+      this.opening = false;
+    }
+  }
+
+  private host(): HostSession | null {
+    return this.room?.session instanceof HostSession ? this.room.session : null;
+  }
+
+  private async asHost(action: (session: HostSession) => Promise<void>) {
+    const host = this.host();
+    if (host === null) {
+      return NO_ROOM;
+    }
+    await action(host);
+    return DONE;
+  }
+
+  private async inRoom(action: (session: OpenRoom['session']) => Promise<void>) {
+    if (this.room === null) {
+      return NO_ROOM;
+    }
+    await action(this.room.session);
+    return DONE;
+  }
+}
+
+function failure(code: LocalCode, message: string): Result<never, CommandFailure> {
+  return err({ code, message });
+}
+
+const DONE = ok(null);
+const NO_ROOM = failure('NO_ROOM', 'no such room is open');
+const IN_USE = failure('ROOM_IN_USE', 'the room is open in another tab');
+
+function shown(code: HostCode): SharedCode {
+  return {
+    enabled: code.sharedCodeEnabled,
+    pin: code.pin,
+    secret: toBase64Url(code.roomSecret),
+  };
+}
+
+function webSocketUrl(relay: string): string {
+  return `${relay.replace(/^http/, 'ws')}/v1/ws`;
+}
+
+function pairingOf(
+  credential: Credential,
+): Pick<MemberOptions, 'mode' | 'password' | 'inviteId'> | null {
+  if (credential.kind === 'pin') {
+    return { mode: PAKE_MODE.pin, password: utf8(credential.pin), inviteId: null };
+  }
+  const password = parseSecret(credential.secret);
+  if (password === null) {
+    return null;
+  }
+  return credential.kind === 'link'
+    ? { mode: PAKE_MODE.roomSecret, password, inviteId: null }
+    : { mode: PAKE_MODE.invite, password, inviteId: credential.inviteId };
+}

@@ -30,6 +30,8 @@ export default defineConfig({
       },
     }),
   ],
+  // The transfer worker finds its WASM through import.meta.url.
+  worker: { format: 'es' },
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
   },

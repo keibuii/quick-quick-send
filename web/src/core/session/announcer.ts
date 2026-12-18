@@ -22,12 +22,13 @@ export interface Refused {
 
 export class Announcer {
   private readonly pending = new Map<FileId, (ack: Ack | null) => void>();
+  private closed = false;
 
   constructor(private readonly send: (message: Message) => Promise<void>) {}
 
   /** The new file's id, once the relay took it. */
   async announce(announcement: Announcement): Promise<Result<FileId, Refused>> {
-    for (;;) {
+    while (!this.closed) {
       // A fresh id on every try: if only the answer was lost, the relay
       // already knows the old one and would refuse it.
       const fileId = randomFileId();
@@ -44,6 +45,13 @@ export class Announcer {
           : err({ code: ack.code ?? 'UNKNOWN', message: ack.message ?? '' });
       }
     }
+    return err({ code: 'UNKNOWN', message: 'the session ended' });
+  }
+
+  /** The session ended: nobody will answer. */
+  close(): void {
+    this.closed = true;
+    this.onRejoined();
   }
 
   onAck(ack: Ack): void {

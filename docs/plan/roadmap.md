@@ -70,12 +70,13 @@
 - [x] `core/transfer`: chunker, SenderEngine, ReceiverEngine, bitmap, bù chunk, SHA-256 streaming (`hash-wasm`); test đầu-cuối với relay giả trong bộ nhớ (mất chunk, nhận muộn, chunk hỏng, mất `FILE_DONE`, file rỗng, sai hash).
 - [x] `core/storage`: OPFS sync access handle (`/{room}/{file_id}.part`), IndexedDB (`sessions`, `transfers`, `settings`), `storage_key` bọc `file_key` của chủ file, gộp ghi bitmap ~1 s, dọn dữ liệu hết hạn (khóa phòng 24 h, file dở 7 ngày).
 - [x] `core/transport`: WebSocketConn (subprotocol `qqs.v1`, backpressure theo `bufferedAmount`), reconnect với backoff, keepalive `PING`; interface sẵn cho WT. Đã thử với relay thật: tạo phòng → `HELLO` → `JOIN_ROOM` → `PING`/`PONG`.
-- [ ] Phiên làm việc (`core/session`) + `transfer.worker`, nối mọi lớp lõi:
+- [x] Phiên làm việc (`core/session`) + `transfer.worker`, nối mọi lớp lõi:
   - [x] `core/session/pairing`: ghép đôi PAKE phía host và thành viên (`PAKE_MSG` ⇄ `KEY_CONFIRM` ⇄ SAS), chọn mật khẩu theo `mode`, từ chối mã chung khi đã tắt / lời mời lạ.
   - [x] `core/session` — kết nối và thành viên: REST tạo phòng / `limits` (kiểm tra dữ liệu trả về), `HELLO` / `JOIN_ROOM` (vào lại bằng `session_token` sau khi rớt mạng; bị từ chối thì dừng hẳn), host ghép đôi → hiện SAS → duyệt / từ chối / kick (ghép đôi sai thì kick, lời mời lộ thì thu hồi), thành viên reconnect không phải ghép đôi lại.
   - [x] `core/session` — luồng file (`HostSession` / `MemberSession`): `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối–hủy, `KEY_WRAP`, chờ mọi đích trả lời tối đa 30 s rồi phát live lần lượt từng file ("Gửi luôn" để bỏ chờ), gửi lại bản tin bị mất khi reconnect, lưu và resume sau reload ở cả hai phía. Đã thử với relay thật: host + 2 thành viên, 4 file (48 MB), ngắt một thành viên rồi host giữa chừng.
-  - [ ] Relay: host vào lại phòng thì báo lại các thành viên đang chờ duyệt (hiện `PEER_JOINED` gửi lúc host mất kết nối bị mất, người đó phải vào lại).
-  - [ ] `workers/transfer.worker`: chạy phiên ngoài main thread, bản tin có kiểu main ↔ worker.
+  - [x] `workers/transfer.worker` + `core/client`: chạy phiên ngoài main thread, lệnh / sự kiện có kiểu main ↔ worker, lời mời riêng, mỗi phòng chỉ mở ở một tab. Đã thử bằng Chromium với relay thật, bản build production có CSP: 3 file (404 MB), tắt ngang worker của người nhận giữa chừng rồi resume, hash khớp.
+- [ ] Relay: host vào lại phòng thì báo lại các thành viên đang chờ duyệt (hiện `PEER_JOINED` gửi lúc host mất kết nối bị mất, người đó phải vào lại).
+- [ ] Giao thức: bản tin để host đóng phòng ngay (`ROOM_CLOSED(closed_by_host)`). Hiện host rời phòng thì phòng còn treo hết `disconnect_grace` (10 phút): thành viên phải chờ, và host tạo phòng mới dễ bị `IP_QUOTA_EXCEEDED` vì `max_open_rooms = 2`.
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 

@@ -5,13 +5,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { utf8, type Bytes } from '../../lib/bytes';
 import { ok } from '../../lib/result';
-import { generateSecret, loadPake, PAKE_MODE } from '../crypto';
+import { loadPake, PAKE_MODE } from '../crypto';
 import type { FileId } from '../protocol';
 import { openDatabase } from '../storage/idb';
 import { MemoryDirectory } from '../storage/opfs.fixture';
+import { openReceived, releaseReceived } from '../storage/received';
 import { loadSession } from '../storage/sessions';
 import { listTransfers } from '../storage/transfers';
 import type { RoomEvent } from './events';
+import { HostCode } from './host-code';
 import { HostSession } from './host-session';
 import { MemberSession } from './member-session';
 import { MemoryRelay } from './memory-relay.fixture';
@@ -92,13 +94,8 @@ class Device<S extends HostSession | MemberSession> {
 }
 
 function startHost(relay: MemoryRelay) {
-  const secrets = {
-    pin: PIN,
-    roomSecret: generateSecret(),
-    sharedCodeEnabled: true,
-    inviteSecret: () => undefined,
-  };
-  const options = { roomCode: ROOM, hostToken: 'host', deviceName: 'Host', secrets };
+  const code = Object.assign(new HostCode(true), { pin: PIN });
+  const options = { roomCode: ROOM, hostToken: 'host', deviceName: 'Host', code };
   return Device.start(relay, (deps) => new HostSession(deps, options));
 }
 
@@ -132,7 +129,7 @@ function fileOf(name: string, size: number): { file: File; data: Bytes } {
 }
 
 async function received(device: Device<HostSession | MemberSession>, fileId: FileId) {
-  const file = await device.session.receivedFile(fileId);
+  const file = await openReceived(device.db, device.root, ROOM, fileId);
   return file === null ? null : new Uint8Array(await file.arrayBuffer());
 }
 
@@ -170,7 +167,7 @@ describe('file flow', () => {
     await host.session.acceptFile(offer.file.fileId);
     await host.next('file_received');
     expect(await received(host, offer.file.fileId)).toEqual(data);
-    await host.session.releaseFile(offer.file.fileId);
+    await releaseReceived(host.db, host.root, ROOM, offer.file.fileId);
     expect(await listTransfers(host.db, ROOM)).toEqual([]);
   });
 

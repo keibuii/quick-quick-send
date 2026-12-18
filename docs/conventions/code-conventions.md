@@ -93,7 +93,7 @@ lá (ai cũng dùng được, không import module nào của crate): config, or
 * Ưu tiên `type` + discriminated union cho bản tin, trạng thái; `switch` phải exhaustive (`assertNever`).
 * **Ranh giới phụ thuộc:** `features → core → lib`; `core/` không import React. `eslint.config.js` cưỡng chế bằng `no-restricted-imports` theo từng lớp (`layer(...)`): `core` không dùng React / `features` / `ui` / `app` / `workers`; `lib` không dùng lớp nào khác; `ui` không biết `core`; `workers` không dùng React / `features` / `ui`.
 * **Chuỗi giao diện:** không viết chuỗi hiển thị trong code; khóa tiếng Anh theo màn hình (`'update.reload'`), chuỗi tiếng Việt trong `src/locales/vi.ts`, lấy bằng `t(key)` (`lib/i18n.ts`). Thêm ngôn ngữ = thêm một object cùng kiểu `Messages`.
-* **Nhị phân:** dùng `Uint8Array` / `DataView`; chuyển giữa main ↔ worker bằng transferable; không chuyển `ArrayBuffer` qua JSON / base64.
+* **Nhị phân:** dùng `Uint8Array` / `DataView`; giữa main ↔ worker chỉ chuyển `File` (tham chiếu) hoặc transferable; không chuyển `ArrayBuffer` qua JSON / base64.
 * **Async:** mọi Promise được `await` hoặc xử lý lỗi rõ ràng (`no-floating-promises`); hủy tác vụ bằng `AbortSignal`.
 * **React:** component hàm + hooks; state phiên ở store của `features/room`; component trình bày trong `ui/` không biết về protocol.
 * **Lỗi:** lỗi nghiệp vụ là giá trị có kiểu (`Result<T, E>` trong `lib/result.ts`: `{ ok: false, error }`), không throw chuỗi; mã lỗi khớp bảng trong [07-limits-and-quota](../design/07-limits-and-quota.md#mã-lỗi).

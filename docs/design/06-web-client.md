@@ -17,8 +17,9 @@ web/src/
 │   ├── crypto/          # wrapper SPAKE2 (WASM), HKDF, AES-GCM, KEY_WRAP, SAS
 │   ├── transfer/        # chunker, SenderEngine, ReceiverEngine, bitmap, resume
 │   ├── session/         # ghép đôi PAKE, phiên trong phòng: nối protocol + crypto + transfer + storage + transport
+│   ├── client/          # lệnh / sự kiện main ↔ worker: SessionClient (UI), SessionService (worker)
 │   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
-├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread
+├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread; start.ts khởi động nó
 ├── ui/                  # component dùng chung (Button, ProgressBar, QrView, ...)
 ├── lib/                 # tiện ích (format byte, i18n `t()`, retry, logger)
 └── locales/             # chuỗi giao diện theo ngôn ngữ (`vi.ts`; khóa tiếng Anh)
@@ -34,7 +35,14 @@ web/src/
 | `transfer.worker` | Đọc `File.slice`, mã hóa / giải mã, SHA-256, ghi OPFS (`createSyncAccessHandle`), giữ kết nối transport |
 | Service worker | Cache app shell (PWA), **không** xử lý dữ liệu file |
 
-Main ↔ worker giao tiếp bằng message có kiểu (discriminated union), chuyển `ArrayBuffer` bằng *transferable* để tránh copy.
+Main ↔ worker giao tiếp bằng message có kiểu (`core/client/commands.ts`):
+
+* **Lệnh** (main → worker) có `id`, luôn nhận lại đúng một trả lời `Result`; lỗi là giá trị, không ném ngoại lệ. Worker không khởi động được → mọi lệnh trả `UNSUPPORTED`.
+* **Sự kiện** (worker → main): `RoomEvent` của `core/session`.
+* Nội dung file không đi qua message: main gửi `File`, worker trả `File` trỏ vào OPFS; trình duyệt chỉ chuyển tham chiếu, không copy dữ liệu. Không gửi khóa hay `session_token` ra main thread; chỉ có PIN và secret của link mà host cần hiển thị.
+* Mỗi worker một phòng; mỗi phòng chỉ mở ở một tab (Web Locks), tab thứ hai nhận `ROOM_IN_USE`.
+* Worker dọn dữ liệu hết hạn (§5) lúc khởi động. App phải gọi `suspend_room` trước khi tải lại để cập nhật.
+* Sau khi tải lại, host có mã chung **mới** (PIN / secret chỉ nằm trong bộ nhớ) và các lời mời cũ chưa dùng mất hiệu lực; thành viên đã duyệt không phải ghép đôi lại.
 
 ## 3. TransportAdapter
 

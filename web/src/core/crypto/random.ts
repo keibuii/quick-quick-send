@@ -37,6 +37,15 @@ export function generateInviteId(): string {
   return toBase64Url(randomBytes(INVITE_ID_LEN));
 }
 
+/** A secret from a link; `null` if it is not one. */
+export function parseSecret(text: string): Bytes | null {
+  if (!/^[\w-]{22}$/.test(text)) {
+    return null;
+  }
+  const binary = atob(text.replaceAll('-', '+').replaceAll('_', '/'));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   const binary = String.fromCharCode(...bytes);
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');

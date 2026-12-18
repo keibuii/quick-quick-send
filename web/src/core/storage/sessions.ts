@@ -17,6 +17,8 @@ export interface SessionRecord {
   session_token: string;
   /** Host only: the relay asks for it on every join, reconnects included. */
   host_token?: string;
+  /** Host only: whether the shared code lets people in. */
+  shared_code?: boolean;
   /** Host: every approved member; member: the host (peer 1). */
   peers: Map<number, StoredPeer>;
   created_at: number;

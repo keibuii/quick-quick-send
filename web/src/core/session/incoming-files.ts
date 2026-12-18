@@ -4,7 +4,7 @@
 import type { Bytes } from '../../lib/bytes';
 import { unwrapFileKey } from '../crypto';
 import type { DataChunk, FileDone, FileId, KeyWrap, Message } from '../protocol';
-import { chunkFileBlob, freeBytes, type OpfsDirectory } from '../storage/opfs';
+import { freeBytes, type OpfsDirectory } from '../storage/opfs';
 import { forgetTransfer } from '../storage/retention';
 import { saveTransfer, type IncomingTransfer } from '../storage/transfers';
 import { ChunkBitmap } from '../transfer/bitmap';
@@ -96,21 +96,6 @@ export class IncomingFiles {
       await this.drop(record);
       const body = { file_id: fileId, reason: 'user' };
       await this.answer(record, { type: 'CANCEL', body });
-    }
-  }
-
-  /** A received file's bytes, backed by disk; `null` unless it passed its check. */
-  async contents(fileId: FileId): Promise<File | null> {
-    const { root, roomCode } = this.deps;
-    const verified = this.records.get(fileId)?.state === 'verified';
-    return verified ? chunkFileBlob(root, roomCode, fileId) : null;
-  }
-
-  /** The user saved a received file, or does not want it any more. */
-  async release(fileId: FileId): Promise<void> {
-    if (this.records.get(fileId)?.state === 'verified') {
-      const { db, root, roomCode } = this.deps;
-      await forgetTransfer(db, root, roomCode, fileId);
     }
   }
 

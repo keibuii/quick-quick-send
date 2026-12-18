@@ -189,6 +189,7 @@ export class OutgoingFiles {
   }
 
   async suspend(): Promise<void> {
+    this.announcer.close();
     for (const file of this.files.values()) {
       await file.suspend();
     }

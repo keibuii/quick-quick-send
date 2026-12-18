@@ -25,6 +25,6 @@ export {
   verifyKeyConfirm,
 } from './pairing';
 export type { PairKeys } from './pairing';
-export { generateInviteId, generatePin, generateSecret, toBase64Url } from './random';
+export { generateInviteId, generatePin, generateSecret, parseSecret, toBase64Url } from './random';
 export { SAS_EMOJI, sasEmoji } from './sas';
 export { generateStorageKey, openFileKeyFromStorage, sealFileKeyForStorage } from './storage-key';

@@ -2,31 +2,35 @@
 
 import type { Message } from '../protocol';
 import type { StoredPeer } from '../storage/sessions';
+import { toBase64Url } from '../crypto';
+import type { HostCode } from './host-code';
 import { HostPeers } from './host-peers';
-import type { HostSecrets } from './pairing';
 import { RoomSession, type SessionDeps } from './room-session';
 
 export interface HostOptions {
   roomCode: string;
   hostToken: string;
   deviceName: string;
-  secrets: HostSecrets;
+  code: HostCode;
 }
 
 export class HostSession extends RoomSession {
   private readonly peers: HostPeers;
+  private readonly code: HostCode;
 
   constructor(deps: SessionDeps, options: HostOptions) {
-    const { roomCode, hostToken, deviceName, secrets } = options;
+    const { roomCode, hostToken, deviceName, code } = options;
     super(deps, {
       room_code: roomCode,
       role: 'host',
       device_name: deviceName,
       host_token: hostToken,
     });
+    this.code = code;
     this.peers = new HostPeers({
       roomCode,
-      secrets,
+      secrets: code,
+      nameOf: (inviteId) => code.invite(inviteId)?.name,
       send: (to, message) => this.connection.send(to, message),
       emit: (event) => {
         this.emit(event);
@@ -37,7 +41,12 @@ export class HostSession extends RoomSession {
 
   /** The host compared the SAS. */
   async approve(peerId: number, approved: boolean): Promise<void> {
+    const inviteId = this.peers.pairedInvite(peerId);
     await this.peers.approve(peerId, approved);
+    if (approved && inviteId !== null) {
+      // The relay has used it up as well.
+      this.code.removeInvite(inviteId);
+    }
     await this.save();
   }
 
@@ -51,6 +60,26 @@ export class HostSession extends RoomSession {
     await this.connection.send(0, { type: 'LOCK_ROOM', body: { locked } });
   }
 
+  /** A single-use invite for one person; its secret goes into the link only. */
+  async addInvite(name: string, autoApprove: boolean) {
+    const { inviteId, invite } = this.code.newInvite(name, autoApprove);
+    await this.connection.send(0, { type: 'INVITE_UPDATE', body: { add: [inviteId] } });
+    this.code.addInvite(inviteId, invite);
+    return { inviteId, secret: toBase64Url(invite.secret) };
+  }
+
+  async removeInvite(inviteId: string): Promise<void> {
+    this.code.removeInvite(inviteId);
+    await this.connection.send(0, { type: 'INVITE_UPDATE', body: { remove: [inviteId] } });
+  }
+
+  /** Off: only people with a personal invite can still get in. */
+  async enableSharedCode(enabled: boolean): Promise<void> {
+    await this.connection.send(0, { type: 'INVITE_UPDATE', body: { shared_code: enabled } });
+    this.code.sharedCodeEnabled = enabled;
+    await this.save();
+  }
+
   /** Offers files to `targets`, by default every approved member online. */
   sendFiles(files: readonly File[], targets = this.peers.approvedPeers()): Promise<void> {
     return this.offer(files, targets);
@@ -62,6 +91,10 @@ export class HostSession extends RoomSession {
 
   protected storedPeers(): Map<number, StoredPeer> {
     return this.peers.stored();
+  }
+
+  protected override storedSettings() {
+    return { shared_code: this.code.sharedCodeEnabled };
   }
 
   protected onSeated(): Promise<void> {
@@ -82,6 +115,14 @@ export class HostSession extends RoomSession {
       await this.peers.onPakeMsg(from, message.body.raw);
     } else if (message.type === 'KEY_CONFIRM') {
       await this.peers.onKeyConfirm(from, message.body.mac);
+      await this.autoApprove(from);
+    }
+  }
+
+  private async autoApprove(peerId: number): Promise<void> {
+    const inviteId = this.peers.pairedInvite(peerId);
+    if (inviteId !== null && this.code.invite(inviteId)?.autoApprove === true) {
+      await this.approve(peerId, true);
     }
   }
 }

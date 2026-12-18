@@ -89,6 +89,7 @@ export class MemoryRelay {
         peer_id: peerId,
         device_name: seat.deviceName,
         reconnect: known !== undefined,
+        ...(request.invite_id === undefined ? {} : { invite_id: request.invite_id }),
       };
       this.deliver(HOST, peerId, { type: 'PEER_JOINED', body });
     }
