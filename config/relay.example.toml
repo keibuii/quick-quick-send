@@ -27,7 +27,7 @@ control_frame_max   = "64KiB"
 max_file_size        = "2GiB"       # 2 GB over 4G takes ~10–18 min; larger files break midway too often
 max_files_per_room   = 200
 max_room_upload      = "5GiB"       # sum of all files announced (FILE_ANNOUNCE) in one room
-retransmit_allowance = 0.5          # the owner may upload at most 1.5 × what it announced
+retransmit_allowance = 0.5          # owners may upload at most 1.5 × file size × targets
 
 [room]
 max_receivers         = 5           # measured: 1 → 5 receivers leaves CPU headroom on WS and WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)

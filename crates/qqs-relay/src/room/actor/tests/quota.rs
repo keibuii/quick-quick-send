@@ -62,6 +62,38 @@ async fn resends_beyond_the_allowance_stop_the_file() {
     assert!(actor.files[&FILE].subscribers.is_empty());
 }
 
+/// A target that accepts after the broadcast needs the whole file again.
+#[tokio::test]
+async fn every_target_may_need_its_own_copy() {
+    let config = RoomConfig {
+        retransmit_allowance: 0.0,
+        ..RoomConfig::for_tests()
+    };
+    let mut actor = actor_with(config, RoomInit::open());
+    let (mut host, mut early) = host_and_member(&mut actor).await;
+    let mut late = join(&mut actor, Role::Member);
+    approve(&mut actor, late.peer_id, true).await;
+    let targets = vec![early.peer_id, late.peer_id];
+    actor.on_frame(HOST, announce(targets)).await;
+    actor.on_frame(HOST, key_wrap(early.peer_id)).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(early.data_frames(), 1);
+
+    actor.on_frame(HOST, key_wrap(late.peer_id)).await;
+    actor
+        .on_frame(HOST, data_chunk().with_peer_id(late.peer_id))
+        .await;
+    assert_eq!(late.data_frames(), 1, "the second copy is for the late one");
+    assert_eq!(host.error_code(), None);
+
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(
+        stopped_with(&mut host, &mut early),
+        Some(ErrorCode::RoomQuotaExceeded),
+        "a third copy is too many for two targets"
+    );
+}
+
 #[tokio::test]
 async fn room_egress_is_capped() {
     let config = RoomConfig {

@@ -88,6 +88,8 @@ impl RoomActor {
     fn record(&mut self, from: u32, announce: &FileAnnounce, targets: Vec<u32>) {
         self.usage.files += 1;
         self.usage.announced_bytes = self.usage.announced_bytes.saturating_add(announce.size);
+        let targeted = announce.size.saturating_mul(targets.len() as u64);
+        self.usage.targeted_bytes = self.usage.targeted_bytes.saturating_add(targeted);
         let entry = FileEntry {
             owner: from,
             chunk_size: announce.chunk_size,

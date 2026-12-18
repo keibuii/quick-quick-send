@@ -120,7 +120,8 @@ pub struct File {
     pub max_files_per_room: u32,
     /// Sum of all files announced in one room.
     pub max_room_upload: ByteSize,
-    /// The owner may upload at most `(1 + retransmit_allowance) ×` what it announced.
+    /// Owners may upload at most `(1 + retransmit_allowance) ×` each file's size
+    /// times its targets.
     pub retransmit_allowance: f64,
 }
 

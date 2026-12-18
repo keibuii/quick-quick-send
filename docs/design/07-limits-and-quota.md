@@ -24,7 +24,7 @@ control_frame_max   = "64KiB"
 max_file_size        = "2GiB"       # 2 GB qua 4G mất ~10–18 phút; lớn hơn dễ đứt giữa chừng
 max_files_per_room   = 200
 max_room_upload      = "5GiB"       # tổng các file đã FILE_ANNOUNCE trong 1 phòng
-retransmit_allowance = 0.5          # host được upload tối đa 1,5 × tổng đã announce
+retransmit_allowance = 0.5          # chủ file được upload tối đa 1,5 × (dung lượng × số đích) của các file đã announce
 
 [room]
 max_receivers         = 5           # đã đo: 1 → 5 dư CPU cả WS và WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
@@ -118,7 +118,7 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 3. **Relay trong lúc truyền (không tin client):**
    * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
    * Đếm byte upload thực tế (phần mã hóa của `DATA_CHUNK`, không tính tag) và byte gửi ra (egress, cả frame) theo phòng, theo IP của chủ file và theo ngày/tháng của server.
-   * Vượt `(1 + retransmit_allowance) ×` tổng đã announce, vượt `max_room_egress`, hoặc IP của chủ file vượt `per_ip.daily_egress` → relay dừng **file đó**: `CANCEL(file_id, reason = "quota")` từ relay (`peer_id = 0`) tới mọi đích, `ERROR` (`ROOM_QUOTA_EXCEEDED` / `IP_QUOTA_EXCEEDED`, kèm `file_id`, `retry_after` nếu có) tới chủ file. Phòng vẫn mở.
+   * Upload thật của phòng vượt `(1 + retransmit_allowance) ×` tổng (dung lượng × số đích) của các file đã announce (người bấm nhận sau khi phát xong cần riêng một bản, nên phải tính theo số đích; egress không tăng so với khi mọi người nhận cùng lúc và vẫn bị `max_room_egress` chặn), vượt `max_room_egress`, hoặc IP của chủ file vượt `per_ip.daily_egress` → relay dừng **file đó**: `CANCEL(file_id, reason = "quota")` từ relay (`peer_id = 0`) tới mọi đích, `ERROR` (`ROOM_QUOTA_EXCEEDED` / `IP_QUOTA_EXCEEDED`, kèm `file_id`, `retry_after` nếu có) tới chủ file. Phòng vẫn mở.
    * Ngân sách server chỉ chặn **phòng mới** (chế độ tạm dừng); phòng đang truyền chạy tiếp trong giới hạn `max_room_egress`.
    * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu:
      * Mỗi phòng **đang gửi dữ liệu** (có `DATA_CHUNK` trong 1 s gần nhất) nhận `min(room_egress_max, global_egress / số phòng đang gửi)`, tính theo byte gửi ra (một chunk × số người nhận).

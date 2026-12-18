@@ -18,6 +18,9 @@ const QUOTA: &str = "quota";
 pub(super) struct RoomUsage {
     pub(super) files: u32,
     pub(super) announced_bytes: u64,
+    /// Announced bytes times each file's targets: what would be uploaded if
+    /// every target needed its own copy.
+    pub(super) targeted_bytes: u64,
     /// File bytes received in `DATA_CHUNK`s, resends included.
     uploaded_bytes: u64,
     egress_bytes: u64,
@@ -47,12 +50,13 @@ impl From<QuotaError> for Overrun {
 }
 
 impl RoomActor {
-    /// Counts `data_len` file bytes received; owners may resend only up to
-    /// `retransmit_allowance` of what the room announced.
+    /// Counts `data_len` file bytes received. Each target may need a whole
+    /// copy of its own (it accepted after the broadcast), plus resends up to
+    /// `retransmit_allowance`.
     pub(super) fn charge_upload(&mut self, data_len: u64) -> Result<(), Overrun> {
         self.usage.uploaded_bytes += data_len;
         let allowance = 1.0 + self.config.retransmit_allowance;
-        let allowed = self.usage.announced_bytes as f64 * allowance;
+        let allowed = self.usage.targeted_bytes as f64 * allowance;
         if self.usage.uploaded_bytes as f64 > allowed {
             return Err(Overrun::ROOM);
         }
