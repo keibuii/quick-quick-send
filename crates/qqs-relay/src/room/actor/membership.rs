@@ -168,6 +168,8 @@ impl RoomActor {
             return;
         };
         peer.grace_deadline = Some(Instant::now() + grace);
+        // Ends the writer now; the seat would otherwise keep the dead socket open.
+        peer.out.close();
         if peer.role == Role::Member {
             let grace_seconds = u32::try_from(grace.as_secs()).unwrap_or(u32::MAX);
             self.tell_host_left(peer_id, PeerLeftReason::Disconnected, grace_seconds);

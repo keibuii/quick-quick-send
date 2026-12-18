@@ -13,6 +13,7 @@ async fn locked_room_still_takes_back_a_disconnected_member() {
         &ControlMessage::LockRoom(LockRoom { locked: true }),
     ));
     actor.disconnect(member.peer_id);
+    assert!(member.out.is_closed(), "the dead connection is released");
     let told = host.messages();
     assert!(matches!(&told[..], [(0, ControlMessage::PeerLeft(l))]
         if l.reason == PeerLeftReason::Disconnected && l.grace_seconds == 60));
