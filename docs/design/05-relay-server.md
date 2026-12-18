@@ -115,5 +115,5 @@ enum RoomCmd {
 ## 9. Kiểm thử
 
 * Unit: codec + test vectors, `RoomState` (thuần, không I/O), chính sách fan-out, quota.
-* Integration: relay thật + client giả lập (`crates/qqs-loadtest` ở chế độ test): 1 host + N thành viên, thành viên chậm, vào muộn, kick, reconnect, thành viên gửi ngược cho host, vi phạm `send_policy`, lời mời dùng lại / bị thu hồi.
+* Integration (`src/e2e/`): relay dựng như `--config` trên socket thật + client giả lập từ thư viện `qqs-loadtest` (dev-dependency): 1 host + 5 thành viên đúng từng byte, thành viên chậm, rớt mạng rồi vào lại bằng `session_token`, `ROOM_FULL`, `FILE_TOO_LARGE`. Kick, lời mời, `send_policy` và quota đã có test ở mức actor (`room/actor/tests/`) và REST (`http/tests.rs`). Chỉ WebSocket; WebTransport kiểm bằng `qqs-loadtest --transport wt`.
 * Load / benchmark: [test-plan](../plan/test-plan.md).

@@ -37,7 +37,7 @@
 ### Phong cách
 * Đặt tên theo chuẩn Rust: `snake_case` cho hàm / biến / module, `PascalCase` cho type / trait, `SCREAMING_SNAKE_CASE` cho hằng.
 * `#![forbid(unsafe_code)]` ở mọi crate (trừ khi có ADR cho phép).
-* **Lỗi:** crate thư viện (`qqs-protocol`) dùng `thiserror` với enum lỗi cụ thể; binary (`qqs-relay`, `qqs-loadtest`) được dùng `anyhow` ở tầng ngoài cùng (`main`, khởi tạo).
+* **Lỗi:** crate thư viện (`qqs-protocol`) dùng `thiserror` với enum lỗi cụ thể; binary (`qqs-relay`, `qqs-loadtest`) được dùng `anyhow` ở tầng ngoài cùng (`main`, khởi tạo). Ngoại lệ: thư viện của `qqs-loadtest` là công cụ kiểm thử, lỗi chỉ để báo người chạy test, nên dùng `anyhow`.
 * **Không `unwrap()` / `expect()`** ngoài test và ngoài chỗ bất biến được chứng minh (khi đó `expect("lý do bất biến")`).
 * **Async:**
   * Không giữ guard (`DashMap`, `Mutex`) qua `.await`.
@@ -51,7 +51,7 @@
 ### Hướng phụ thuộc (đường đi của lời gọi)
 Lời gọi chỉ đi **từ tầng trên xuống tầng dưới**; tầng dưới không `use` tầng trên, không có vòng phụ thuộc giữa các module.
 
-* **Giữa các crate:** `qqs-relay`, `qqs-loadtest` → `qqs-protocol`. `qqs-protocol` và `qqs-crypto-wasm` là thư viện lá: không phụ thuộc crate nào của repo, `qqs-protocol` không phụ thuộc tokio.
+* **Giữa các crate:** `qqs-relay`, `qqs-loadtest` → `qqs-protocol`; `qqs-relay` → `qqs-loadtest` chỉ là dev-dependency (integration test). `qqs-protocol` và `qqs-crypto-wasm` là thư viện lá: không phụ thuộc crate nào của repo, `qqs-protocol` không phụ thuộc tokio.
 * **Trong `qqs-relay`:**
 
 ```text

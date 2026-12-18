@@ -67,7 +67,8 @@ impl RoomActor {
 
     /// Fan-out policy (docs/design/04-transfer-and-resume.md, backpressure):
     /// 1. Queue to every subscriber with room; lagging ones are skipped until
-    ///    their queue is below half full.
+    ///    their queue is below half full, unless the chunk is for them alone
+    ///    (a resend after `RESUME_REQUEST`), which nobody else is waiting on.
     /// 2. If nobody could take the chunk, everyone is slow: wait (plain
     ///    backpressure on the owner), never mark anyone lagging.
     /// 3. Otherwise wait for each full subscriber only while its hold debt is
@@ -93,11 +94,12 @@ impl RoomActor {
         let len = wire.len();
         let mut delivered = 0;
         let mut blocked = Vec::new();
+        let shared = targets.len() > 1;
         for &to in targets {
             let Some(peer) = self.peers.get_mut(&to) else {
                 continue;
             };
-            if peer.flow.lagging {
+            if peer.flow.lagging && shared {
                 if peer.out.queued_bytes() > peer.out.limit() / 2 {
                     self.stats.add_skipped(len);
                     continue;
@@ -281,6 +283,24 @@ mod tests {
         drop(actor);
         let fast = drains.into_iter().next().unwrap().await.unwrap();
         assert_eq!(fast, CHUNKS);
+    }
+
+    #[tokio::test]
+    async fn resends_to_a_lagging_subscriber_are_never_skipped() {
+        let (mut actor, stats, _drains) = room(&[0, 50]).await;
+        send_file(&mut actor).await;
+        let skipped_live = skipped(&stats);
+        assert!(skipped_live > 0, "slow subscriber was never marked lagging");
+        let sealed = Bytes::from(vec![0; CHUNK as usize + TAG_LEN]);
+        for i in 0..4 {
+            let chunk = DataChunk {
+                file_id: FILE,
+                chunk_index: i,
+                sealed: sealed.clone(),
+            };
+            actor.on_frame(1, Frame::data_chunk(3, &chunk)).await;
+        }
+        assert_eq!(skipped(&stats), skipped_live, "a resend was skipped");
     }
 
     #[tokio::test]

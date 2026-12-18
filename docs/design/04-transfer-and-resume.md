@@ -52,11 +52,12 @@ flowchart TD
 * Hết hạn mức đó, subscriber bị đánh dấu **"tụt lại"**: relay **bỏ qua** các chunk broadcast cho người này (không chặn người khác) cho tới khi hàng đợi của họ rút xuống dưới 50%, rồi cho nhận live tiếp.
 * Các chunk bị bỏ qua tạo thành "lỗ" trong bitmap của người nhận → được bù theo mục *Bù chunk thiếu* bên dưới. Relay không cần lưu gì thêm và **không ghi đĩa**.
 * Nếu **mọi** subscriber đều chậm → relay đơn giản chạy theo tốc độ của họ (backpressure thuần).
+* Chunk gửi riêng cho một người (`peer_id = X`, tức chunk bù) **không bao giờ bị bỏ qua**, kể cả khi X đang bị đánh dấu tụt lại: không ai khác chờ chunk đó, nên relay chờ hàng đợi của X (backpressure lên chủ file). Nếu bỏ qua, người chậm sẽ không bao giờ nhận đủ file.
 
 ## Bù chunk thiếu — một cơ chế cho mọi trường hợp
 Người **vào muộn**, người **tụt lại**, người **rớt mạng rồi kết nối lại** đều xử lý giống nhau:
-1. Người nhận so bitmap với `total_chunks`, gửi `RESUME_REQUEST` kèm danh sách khoảng còn thiếu (định kỳ hoặc khi nhận `FILE_DONE`).
-2. Chủ file gửi lại các chunk đó với `peer_id = X` (gửi riêng), **ưu tiên thấp hơn** luồng broadcast và cũng chịu giới hạn hàng đợi.
+1. Người nhận so bitmap với `total_chunks`, gửi `RESUME_REQUEST` kèm danh sách khoảng còn thiếu (định kỳ, sau khi kết nối lại, hoặc sau `FILE_DONE`). Sau `FILE_DONE` nên **chờ luồng dữ liệu yên** (vd 500 ms không có chunk) rồi mới hỏi: `FILE_DONE` đi trên luồng điều khiển nên có thể tới trước vài chunk cuối, hỏi ngay sẽ làm chủ file gửi trùng.
+2. Chủ file gửi lại các chunk đó với `peer_id = X` (gửi riêng), **ưu tiên thấp hơn** luồng broadcast và cũng chịu giới hạn hàng đợi; xong thì gửi lại `FILE_DONE` cho riêng X (người rớt mạng lúc cuối chưa nhận được). Chunk gửi bù tính vào `retransmit_allowance` ([07](07-limits-and-quota.md#kiểm-tra-ở-nhiều-lớp)).
 3. Khi đủ chunk → người nhận tính SHA-256 từ OPFS → `FILE_VERIFIED`.
 
 ## Lưu trạng thái để resume

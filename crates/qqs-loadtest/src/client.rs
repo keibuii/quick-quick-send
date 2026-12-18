@@ -1,9 +1,11 @@
 //! Minimal QQS client connection over WebSocket or WebTransport.
 //!
-//! The relay uses a self-signed certificate in benchmarks, so certificate
-//! verification is disabled here. Never reuse this code outside load tests.
+//! The relay uses a self-signed certificate in benchmarks and tests, so
+//! certificate verification is disabled here. Never reuse this code outside
+//! load tests.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use bytes::BytesMut;
@@ -19,15 +21,31 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
+use wtransport::endpoint::ConnectOptions;
 use wtransport::{ClientConfig, Connection, Endpoint, RecvStream, SendStream};
 
 const INBOUND: usize = 4;
 const READ_BUF: usize = 256 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a handshake answer may take before the run fails instead of hanging.
+const EXPECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Transport {
     Ws,
     Wt,
+}
+
+/// Where and how to reach the relay.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub transport: Transport,
+    /// `name:port`: TCP for WebSocket, UDP for WebTransport.
+    pub addr: String,
+    /// TLS for WebSocket; WebTransport always has it.
+    pub tls: bool,
+    /// Sent as `Origin`, which a relay started with `--config` checks.
+    pub origin: Option<String>,
 }
 
 enum Writer {
@@ -39,22 +57,32 @@ enum Writer {
     },
 }
 
+impl std::fmt::Debug for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Ws(_) => "Writer::Ws",
+            Self::Wt { .. } => "Writer::Wt",
+        })
+    }
+}
+
+#[derive(Debug)]
 pub struct Conn {
     writer: Writer,
     inbound: mpsc::Receiver<Frame>,
 }
 
 impl Conn {
-    /// `host` is `name:port`: TCP for WS, UDP for WT.
-    pub async fn connect(
-        transport: Transport,
-        host: &str,
-        limits: FrameLimits,
-    ) -> anyhow::Result<Self> {
-        match transport {
-            Transport::Ws => connect_ws(host, limits).await,
-            Transport::Wt => connect_wt(host, limits).await,
-        }
+    pub async fn connect(target: &Target, limits: FrameLimits) -> anyhow::Result<Self> {
+        let connecting = async {
+            match target.transport {
+                Transport::Ws => connect_ws(target, limits).await,
+                Transport::Wt => connect_wt(target, limits).await,
+            }
+        };
+        tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+            .await
+            .context("relay did not answer the connection in time")?
     }
 
     pub async fn send(&mut self, frame: &Frame) -> anyhow::Result<()> {
@@ -86,9 +114,14 @@ impl Conn {
         self.inbound.recv().await
     }
 
+    /// Waits at most `wait` for the next frame; `None` on timeout or close.
+    pub async fn recv_within(&mut self, wait: Duration) -> Option<Frame> {
+        tokio::time::timeout(wait, self.recv()).await.ok().flatten()
+    }
+
     /// Receives frames until one of `msg_type` arrives.
     pub async fn expect(&mut self, msg_type: MsgType) -> anyhow::Result<Frame> {
-        while let Some(f) = self.recv().await {
+        while let Some(f) = self.recv_within(EXPECT_TIMEOUT).await {
             if f.msg_type == msg_type {
                 return Ok(f);
             }
@@ -97,17 +130,20 @@ impl Conn {
             }
         }
         bail!(
-            "connection closed while waiting for {}",
+            "no {} before the connection closed or went quiet",
             msg_type.name().unwrap_or("?")
         )
     }
 }
 
-async fn connect_ws(host: &str, limits: FrameLimits) -> anyhow::Result<Conn> {
-    let mut request = format!("wss://{host}/v1/ws").into_client_request()?;
-    request
-        .headers_mut()
-        .insert("Sec-WebSocket-Protocol", "qqs.v1".parse()?);
+async fn connect_ws(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn> {
+    let scheme = if target.tls { "wss" } else { "ws" };
+    let mut request = format!("{scheme}://{}/v1/ws", target.addr).into_client_request()?;
+    let headers = request.headers_mut();
+    headers.insert("Sec-WebSocket-Protocol", "qqs.v1".parse()?);
+    if let Some(origin) = &target.origin {
+        headers.insert("Origin", origin.parse()?);
+    }
     let connector = Connector::Rustls(Arc::new(insecure_tls()?));
     let (ws, _) =
         tokio_tungstenite::connect_async_tls_with_config(request, None, true, Some(connector))
@@ -134,13 +170,17 @@ async fn connect_ws(host: &str, limits: FrameLimits) -> anyhow::Result<Conn> {
     })
 }
 
-async fn connect_wt(host: &str, limits: FrameLimits) -> anyhow::Result<Conn> {
+async fn connect_wt(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn> {
     let config = ClientConfig::builder()
         .with_bind_default()
         .with_no_cert_validation()
         .build();
+    let mut options = ConnectOptions::builder(format!("https://{}/v1/wt", target.addr));
+    if let Some(origin) = &target.origin {
+        options = options.add_header("origin", origin);
+    }
     let conn = Endpoint::client(config)?
-        .connect(format!("https://{host}/v1/wt"))
+        .connect(options)
         .await
         .context("webtransport connect")?;
     let (control, control_recv) = conn.open_bi().await?.await?;
@@ -176,7 +216,7 @@ async fn read_frames(mut stream: RecvStream, tx: mpsc::Sender<Frame>, limits: Fr
     }
 }
 
-fn insecure_tls() -> anyhow::Result<rustls::ClientConfig> {
+pub(crate) fn insecure_tls() -> anyhow::Result<rustls::ClientConfig> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     Ok(
         rustls::ClientConfig::builder_with_provider(provider.clone())

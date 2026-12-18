@@ -56,10 +56,10 @@
 - [x] Subscriptions + fan-out, hàng đợi theo người nhận, chính sách tụt lại.
 - [x] `QuotaManager` (theo IP / IPv6 `/64`: `max_open_rooms`, `daily_upload`, `daily_egress`), rate limit tạo / vào phòng, `BudgetManager` (egress ngày / tháng theo `budget.timezone`, chế độ tiết kiệm / tạm dừng, ghi `budget.json`), hạn mức phòng (`max_room_egress`, `retransmit_allowance`).
 - [x] Token bucket điều tiết egress (`bandwidth.global_egress`, `room_egress_max`, chia đều giữa các phòng đang gửi), đo: [2026-12-18](benchmarks/2026-12-18-egress-pacing-mac.md).
-- [ ] `qqs-loadtest`: client giả lập (host + N receiver, receiver chậm).
-- [ ] Integration test các kịch bản phòng nhiều người.
+- [x] `qqs-loadtest`: client giả lập (host + N receiver, receiver chậm), thành thư viện + binary: tạo phòng qua REST (`--api`), kiểm tra SHA-256 (`--verify`), bù chunk bằng `RESUME_REQUEST`.
+- [x] Integration test các kịch bản phòng nhiều người (`crates/qqs-relay/src/e2e/`): 5 người nhận đúng từng byte, người nhận chậm, rớt mạng rồi vào lại bằng `session_token`, `ROOM_FULL`, `FILE_TOO_LARGE`.
 
-**Tiêu chí hoàn thành:** 1 host + 5 receiver giả lập truyền file 1 GB qua WS, hash khớp; receiver chậm không làm chậm người khác; vượt giới hạn trả đúng mã lỗi; RAM nằm trong `global_buffer`.
+**Tiêu chí hoàn thành:** 1 host + 5 receiver giả lập truyền file 1 GB qua WS, hash khớp; receiver chậm không làm chậm người khác; vượt giới hạn trả đúng mã lỗi; RAM nằm trong `global_buffer`. *Đạt: [2026-12-18](benchmarks/2026-12-18-phase1-criteria-mac.md).*
 
 ## Giai đoạn 2 — PWA + Ghép đôi + E2EE + Truyền file (2,5–3,5 tuần)
 

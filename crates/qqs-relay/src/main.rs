@@ -9,6 +9,8 @@
 
 mod bench;
 mod config;
+#[cfg(test)]
+mod e2e;
 mod http;
 mod origin;
 mod outbound;
