@@ -23,6 +23,9 @@ relay.toml
 *.key
 *.crt
 
+# Personal scratch files (UI mockups, ...)
+/local/
+
 # Runtime state
 /state/
 *.log
