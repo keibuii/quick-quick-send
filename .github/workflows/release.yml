@@ -1,19 +1,15 @@
-# Builds the two images of deploy/docker for amd64 and arm64 and publishes
-# them to ghcr.io/<owner>/<repository>-{relay,web}. Called by ci.yml once
-# everything else has passed on main, or started by hand.
-name: images
+# Releases a `v*` tag: the two images of deploy/docker for amd64 and arm64 on
+# ghcr.io, and a GitHub release with what a server needs to run them.
+# Called by ci.yml once everything else has passed.
+name: release
 
 on:
   workflow_call:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  packages: write
 
 env:
   REGISTRY_USER: ${{ github.actor }}
   REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   # Compiled on each kind of CPU: emulating one takes many times longer.
@@ -42,3 +38,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: deploy/docker/ci-image.sh publish relay -amd64 -arm64
       - run: deploy/docker/ci-image.sh publish web ""
+      - run: deploy/docker/ci-image.sh release

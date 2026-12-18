@@ -2,28 +2,23 @@
 
 Two containers: `qqs-relay` passes the encrypted files on, `qqs-web` serves the app. Your own Caddy does HTTPS in front of them. Transfers use WebSocket; WebTransport is off in this setup.
 
-GitHub builds the images: every push to `main` that passes CI publishes `ghcr.io/<owner>/<repository>-relay` and `-web`, for amd64 and arm64. The server needs neither git nor the source code.
+GitHub does the building (see [Releasing](#releasing)): the images go to `ghcr.io`, and each release carries a small archive with the scripts. The server needs neither git nor the source code.
 
 ## First time
 
 Needs Docker with the Compose plugin, and a domain that points to the server. Ports 80 and 443 must reach Caddy; nothing else needs to be open.
 
-1. If the images are private, log in once with a classic GitHub token that has only the `read:packages` scope (it is asked for as the password):
+1. Download `quicquicsend.tar.gz` from the latest release and unpack it:
 
    ```bash
-   docker login ghcr.io -u <github-user>
-   ```
-2. Unpack the scripts, which travel inside the web image:
-
-   ```bash
-   mkdir quicquicsend && cd quicquicsend
-   docker run --rm ghcr.io/<owner>/<repository>-web tar -cC /kit . | tar -x
+   curl -fL https://github.com/<owner>/<repository>/releases/latest/download/quicquicsend.tar.gz | tar -xz
+   cd quicquicsend
    ./qqs.sh setup
    ```
 
-   `setup` asks for the domain, looks for a Caddy container, writes `.env` and prints a block for your Caddyfile.
-3. Add that block to your Caddyfile and reload Caddy.
-4. `./qqs.sh start`
+   `setup` asks for the domain, looks for a Caddy container, writes `.env` and `relay.toml` and prints a block for your Caddyfile.
+2. Add that block to your Caddyfile and reload Caddy.
+3. `./qqs.sh start`
 
 Both services listen only on the Caddy container's network, or on `127.0.0.1` when Caddy runs on the host.
 
@@ -33,7 +28,7 @@ Both services listen only on the Caddy container's network, or on `127.0.0.1` wh
 | :--- | :--- |
 | `./qqs.sh start` | Starts the server, also after a reboot if you had stopped it |
 | `./qqs.sh stop` | Stops it |
-| `./qqs.sh restart` | Restarts it and applies changes to `.env` |
+| `./qqs.sh restart` | Restarts it and applies changes to `.env` and `relay.toml`, after checking them |
 | `./qqs.sh update` | Downloads the newest images and scripts, switches over |
 | `./qqs.sh rollback` | Goes back to the version before the last update |
 | `./qqs.sh status` | Containers, version, open rooms, data sent today and this month |
@@ -46,6 +41,28 @@ Rooms live in memory, so stopping or switching versions **ends the open rooms**.
 
 ## Settings
 
-Everything is in `.env` next to the script; updates leave it alone. Any limit in `relay.example.toml` ([source](../../config/relay.example.toml)) can be overridden there as `QQS_<SECTION>__<KEY>`, for example `QQS_BUDGET__MONTHLY_EGRESS=2TB`. The defaults allow 8 TB a month, sized for Oracle Cloud: **lower this if your provider includes less traffic.**
+Two files next to the script; `setup` creates them and updates leave them alone. Run `./qqs.sh restart` after a change.
+
+* `.env`: the domain and how to reach Caddy.
+* `relay.toml`: limits such as file size, people per room, rooms per address and monthly traffic. Every line starts with `#` and shows the default; remove the `#` to change it. `relay.example.toml` is the full reference and is replaced by updates.
+
+The defaults allow 8 TB a month, sized for Oracle Cloud: **lower `monthly_egress` if your provider includes less traffic.**
 
 If something stands in front of Caddy (Cloudflare, a load balancer), set `trusted_proxies` in Caddy for it. Otherwise all visitors count as one address and share one quota.
+
+## Private repository
+
+Both downloads then need an account. Download the archive in the browser and copy it with `scp`, and on the server log in once with a classic GitHub token that has only the `read:packages` scope (it is asked for as the password):
+
+```bash
+docker login ghcr.io -u <github-user>
+```
+
+## Releasing
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Once CI passes for the tag, the images are built for amd64 and arm64 and the release appears with its archive. Then run `./qqs.sh update` on the server. Pushes to `main` only run the tests.

@@ -5,8 +5,8 @@
 | Giai đoạn | Nội dung | Thời lượng | Mốc phát hành |
 | :--- | :--- | :--- | :--- |
 | 0 | Đặc tả & spike & benchmark | 5–7 ngày | — |
-| 1 | Core relay (WebSocket) | 2,5–3,5 tuần | `relay-v0.1.0` |
-| 2 | PWA + ghép đôi + E2EE + truyền file | 2,5–3,5 tuần | `web-v0.1.0` (alpha nội bộ) |
+| 1 | Core relay (WebSocket) | 2,5–3,5 tuần | (không phát hành riêng) |
+| 2 | PWA + ghép đôi + E2EE + truyền file | 2,5–3,5 tuần | `v0.1.0` (alpha nội bộ) |
 | 3 | WebTransport + bù chunk / resume + deploy Oracle | 1–2 tuần | `v0.2.0` (beta) |
 | 4 | Hardening & UX mobile | 1–2 tuần | `v1.0.0` (MVP) |
 

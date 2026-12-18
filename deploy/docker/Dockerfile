@@ -1,6 +1,6 @@
 # Two images from one file: `relay`, and `web` with the built PWA. They stay
 # apart so that a break-in at the relay cannot change the code browsers run.
-# Built by .github/workflows/images.yml.
+# Built by .github/workflows/release.yml.
 
 # The bookworm image brings its own stable toolchain; rust-toolchain.toml is
 # left out because it would download a second one.
@@ -31,7 +31,8 @@ COPY web ./
 COPY --from=wasm-build /src/web/src/core/crypto/wasm src/core/crypto/wasm
 RUN pnpm exec vite build
 
-# What a server needs to run the images; see `fetch` in qqs.sh.
+# What a server needs to run the images; attached to each GitHub release, and
+# inside the web image so that `qqs.sh update` can bring the scripts along.
 FROM web-build AS kit
 WORKDIR /kit
 ARG QQS_IMAGE
@@ -48,7 +49,7 @@ RUN apt-get update \
 COPY --from=relay-build /src/target/release/qqs-relay /usr/local/bin/
 COPY config/relay.example.toml /etc/quicquicsend/relay.toml
 USER qqs
-CMD ["qqs-relay", "--config", "/etc/quicquicsend/relay.toml"]
+ENTRYPOINT ["qqs-relay", "--config", "/etc/quicquicsend/relay.toml"]
 
 # No RUN here: it would need emulation for the other CPU.
 FROM caddy:2-alpine AS web

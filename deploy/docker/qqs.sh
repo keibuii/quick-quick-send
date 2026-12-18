@@ -11,11 +11,11 @@ usage() {
   cat <<'TEXT'
 Usage: ./qqs.sh <command>
 
-  setup      ask for the domain, find Caddy, write .env
+  setup      ask for the domain, find Caddy, write .env and relay.toml
   caddy      print the block to add to your Caddyfile
   start      start the server (downloads it the first time)
   stop       stop the server
-  restart    restart the server, applying changes to .env
+  restart    restart the server, applying changes to .env and relay.toml
   update     download the newest version and switch over; goes back by
              itself if the new version does not become healthy
   rollback   switch back to the version before the last update
@@ -37,7 +37,7 @@ setting() {
 }
 
 need_setup() {
-  [[ -f .env ]] || die "run ./qqs.sh setup first"
+  [[ -f .env && -f relay.toml ]] || die "run ./qqs.sh setup first"
 }
 
 compose() {
@@ -59,8 +59,32 @@ find_caddy_network() {
     grep -vxE 'bridge|host|none' | grep . | head -n 1 || true
 }
 
+# Keeps files that exist, so it can be run again.
 setup() {
-  [[ ! -f .env ]] || die ".env exists already; edit it, then ./qqs.sh restart"
+  [[ -f relay.toml ]] || write_relay_config
+  [[ -f .env ]] || write_env
+  echo "Settings: .env (domain, Caddy) and relay.toml (limits)."
+  echo
+  caddy
+  echo
+  echo "Next: add the block above to your Caddyfile, reload Caddy, then ./qqs.sh start"
+}
+
+# Every limit with its default, commented out: only lines the owner changes
+# count, so new defaults and new settings arrive with an update.
+write_relay_config() {
+  {
+    echo "# Limits of this server. Remove the # in front of a line to change it,"
+    echo "# then run ./qqs.sh restart. Lines with # show the default."
+    echo
+    awk '/^\[/ { shown = !/^\[(server|transport|runtime)/ }
+      shown && /^[a-z]/ { $0 = "# " $0 }
+      shown' relay.example.toml
+  } > relay.toml
+  chmod 644 relay.toml # read by another user inside the container
+}
+
+write_env() {
   local domain network
   read -rp "Domain people will open (e.g. send.example.com): " domain
   domain="${domain#https://}"
@@ -75,10 +99,6 @@ setup() {
     echo "No Caddy container on a network of its own found; assuming Caddy runs on this host."
     echo "If it does run in Docker, set QQS_CADDY_NETWORK in .env."
   fi
-  echo
-  caddy
-  echo
-  echo "Next: add the block above to your Caddyfile, reload Caddy, then ./qqs.sh start"
 }
 
 caddy() {
@@ -126,6 +146,7 @@ start() {
     fetch
     switch_to_next
   else
+    check_config
     switch_to_latest
   fi
 }
@@ -139,7 +160,15 @@ stop() {
   compose stop
 }
 
+# A typo must not take a running server down.
+check_config() {
+  compose run --rm --no-deps -T qqs-relay \
+    --config /etc/quicquicsend/server.toml --check-config >/dev/null ||
+    die "relay.toml has a mistake (see above); nothing was changed"
+}
+
 restart() {
+  check_config
   confirm_ending_rooms
   compose up -d --force-recreate --wait --wait-timeout 90
 }
@@ -156,10 +185,9 @@ status() {
   echo "Sent this month: $(metric qqs_budget_monthly_egress_bytes | gigabytes)"
 }
 
-# The commit it was built from.
 version() {
-  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-    quicquicsend-relay:latest | cut -c1-7
+  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' \
+    quicquicsend-relay:latest
 }
 
 gigabytes() {

@@ -7,11 +7,12 @@
 //! back to a default silently.
 
 mod env;
+mod layers;
 mod units;
 mod validate;
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use qqs_protocol::SendPolicy;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,11 @@ pub enum ConfigError {
     Read {
         path: PathBuf,
         source: std::io::Error,
+    },
+    #[error("invalid TOML in {path}: {source}")]
+    Syntax {
+        path: PathBuf,
+        source: toml::de::Error,
     },
     #[error("invalid TOML: {0}")]
     Toml(#[from] toml::de::Error),
@@ -196,28 +202,35 @@ pub struct PerIp {
 }
 
 impl Config {
-    /// Reads `path`, applies `QQS_*` overrides from `env` and validates.
+    /// Reads `paths`, later files overriding earlier ones, applies `QQS_*`
+    /// overrides from `env` and validates.
     pub fn load(
-        path: &Path,
+        paths: &[PathBuf],
         env: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, ConfigError> {
-        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
-            path: path.to_owned(),
-            source,
-        })?;
-        Self::from_toml(&text, env)
+        let mut table = toml::Table::new();
+        for path in paths {
+            layers::merge(&mut table, layers::read(path)?);
+        }
+        Self::from_table(table, env)
     }
 
-    /// Parses TOML text, applies `QQS_*` overrides from `env` and validates.
-    pub fn from_toml(
-        text: &str,
+    fn from_table(
+        mut table: toml::Table,
         env: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, ConfigError> {
-        let mut table: toml::Table = text.parse()?;
         env::apply(&mut table, env)?;
         let config = Self::deserialize(table)?;
         config.validate()?;
         Ok(config)
+    }
+
+    #[cfg(test)]
+    pub fn from_toml(
+        text: &str,
+        env: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, ConfigError> {
+        Self::from_table(text.parse()?, env)
     }
 }
 

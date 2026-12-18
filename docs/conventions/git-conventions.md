@@ -78,13 +78,10 @@ protocol version bumped to 0x02.
 
 ## 4. Phiên bản & phát hành
 
-* **SemVer** riêng cho từng sản phẩm, gắn tag có tiền tố:
-  * `relay-vX.Y.Z` — binary relay
-  * `web-vX.Y.Z` — PWA
-  * Mốc chung của dự án (MVP...): `vX.Y.Z`
+* **SemVer** chung cho cả dự án, tag `vX.Y.Z`: relay và web app luôn phát hành cùng nhau, cùng một phiên bản.
 * **Protocol version** (`version` trong header) độc lập với SemVer; ghi trong CHANGELOG mỗi khi đổi.
 * `CHANGELOG.md` sinh từ commit (git-cliff / release-please), nhóm theo `type`.
-* Phát hành: tạo tag trên `main` → CI build artefact (relay `aarch64` + `x86_64`, bundle web kèm SHA-256) → deploy.
+* Phát hành: tạo tag trên `main` → CI build image lên `ghcr.io` và tạo GitHub release kèm bộ cài → chạy `./qqs.sh update` trên máy chủ ([hướng dẫn](../../deploy/docker/README.md#releasing)).
 * Hotfix: nhánh `fix/` từ `main` như bình thường, phát hành bản PATCH.
 
 ## 5. Những thứ không được commit

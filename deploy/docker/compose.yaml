@@ -17,8 +17,7 @@ services:
   qqs-relay:
     <<: *service
     image: quicquicsend-relay:latest
-    # Limits can be overridden here: QQS_<SECTION>__<KEY>
-    env_file: .env
+    command: [--config, /etc/quicquicsend/server.toml] # on top of the defaults in the image
     environment:
       NO_COLOR: "1"
       QQS_SERVER__PUBLIC_HOST: ${QQS_DOMAIN:?run ./qqs.sh setup first}
@@ -29,7 +28,9 @@ services:
       QQS_SERVER__TRUSTED_PROXIES: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]'
       QQS_SERVER__METRICS_ALLOW: '["127.0.0.1/32"]'
       QQS_TRANSPORT__WT_MODE: "off"
-    volumes: ["state:/var/lib/quicquicsend"]
+    volumes:
+      - state:/var/lib/quicquicsend
+      - ./relay.toml:/etc/quicquicsend/server.toml:ro
     ulimits: { nofile: 65536 }
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]

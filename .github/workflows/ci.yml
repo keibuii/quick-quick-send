@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -84,10 +85,10 @@ jobs:
       - run: python3 scripts/check-doc-links.py
       - run: shellcheck deploy/docker/*.sh
 
-  images:
+  release:
     needs: [rust, web, supply-chain, protocol-vectors, docs]
-    if: github.event_name == 'push'
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
-      contents: read
+      contents: write
       packages: write
-    uses: ./.github/workflows/images.yml
+    uses: ./.github/workflows/release.yml

@@ -46,7 +46,8 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 ## Triển khai
 * **Build** cho `aarch64-unknown-linux-gnu` (`rustls`, `quinn`/`wtransport` chạy tốt trên Arm, có tăng tốc AES phần cứng). Đóng gói bằng Docker / script để chuyển máy nhanh khi cần.
 * **Docker sau Caddy có sẵn (cách triển khai hiện tại):** [`deploy/docker/`](../../deploy/docker/README.md), lệnh `./qqs.sh setup | start | stop | restart | update | rollback | status | logs`.
-  * GitHub Actions build image (amd64 + arm64) và đẩy lên `ghcr.io` sau khi CI qua hết (`.github/workflows/images.yml`). Máy chủ chỉ tải image; script và file Compose nằm trong image web (`/kit`) nên luôn khớp phiên bản.
+  * Push tag `v*` → CI qua hết → GitHub Actions build image (amd64 + arm64) lên `ghcr.io` và tạo release kèm `quicquicsend.tar.gz` gồm script và file Compose (`.github/workflows/release.yml`). Bộ này cũng nằm trong image web (`/kit`) để `update` thay script khớp phiên bản.
+  * `setup` tạo `.env` (domain, Caddy) và `relay.toml` (chỉ ghi các giới hạn muốn đổi, chồng lên mặc định trong image qua `--config` lặp lại). `restart` kiểm tra `relay.toml` trước khi dừng bản đang chạy.
   * Hai container: `qqs-relay` (HTTP thường, `server.tls = false`) và `qqs-web` (file tĩnh + CSP). Web app tách khỏi relay theo TH-13; cùng máy chủ nên chỉ chống được việc relay bị chiếm, không chống được việc cả máy bị chiếm.
   * Caddy chuyển `/api/*`, `/v1/*` tới relay, phần còn lại tới web; chung một origin.
   * Relay lấy IP thật từ `X-Forwarded-For`, chỉ khi kết nối đến từ `server.trusted_proxies`. Vì vậy cổng của relay không được mở ra internet.

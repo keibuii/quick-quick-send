@@ -1,7 +1,8 @@
 //! QuicQuicSend relay.
 //!
 //! `qqs-relay --config relay.toml` runs the relay from its config file (plus
-//! `QQS_<SECTION>__<KEY>` overrides). Without `--config` it runs the
+//! `QQS_<SECTION>__<KEY>` overrides). `--config` can be repeated: later files
+//! override single keys of earlier ones. Without `--config` it runs the
 //! benchmark build used by `deploy/bench` (see [`bench`]).
 #![forbid(unsafe_code)]
 
@@ -29,9 +30,13 @@ use clap::Parser;
 #[derive(Debug, Parser)]
 #[command(version, about = "QuicQuicSend relay")]
 struct Args {
-    /// `relay.toml`. Without it the relay runs as a benchmark build.
+    /// `relay.toml`; repeat it to override keys of one file with another.
+    /// Without it the relay runs as a benchmark build.
     #[arg(long, env = "QQS_CONFIG")]
-    config: Option<PathBuf>,
+    config: Vec<PathBuf>,
+    /// Only report whether the config is valid.
+    #[arg(long, requires = "config")]
+    check_config: bool,
     /// With `--config`: use a self-signed certificate for `server.public_host`
     /// and localhost instead of `server.tls_cert` / `server.tls_key`.
     /// For local development only.
@@ -48,12 +53,14 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
     let args = Args::parse();
-    let Some(path) = args.config else {
+    if args.config.is_empty() {
         return runtime(None)?.block_on(bench::run(args.bench));
-    };
-    let config = config::Config::load(&path, std::env::vars())
-        .with_context(|| format!("loading {}", path.display()))?;
-    tracing::info!(config = %path.display(), "config loaded");
+    }
+    let config = config::Config::load(&args.config, std::env::vars())?;
+    tracing::info!(files = ?args.config, "config loaded");
+    if args.check_config {
+        return Ok(());
+    }
     runtime(Some(config.runtime.worker_threads))?.block_on(async {
         let server = &config.server;
         let tls = if args.dev_self_signed {
