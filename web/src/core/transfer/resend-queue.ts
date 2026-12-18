@@ -25,8 +25,9 @@ export class ResendQueue {
     this.askedDone.delete(peerId);
   }
 
+  /** Nobody waits for a chunk, nor for the FILE_DONE that follows. */
   get isEmpty(): boolean {
-    return [...this.pending.values()].every((set) => set.size === 0);
+    return this.askedDone.size === 0;
   }
 
   /** The next chunk to resend, lowest index first within a target. */

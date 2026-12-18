@@ -217,12 +217,12 @@ flowchart TD
     S3["3 · Kết nối + HELLO + JOIN_ROOM(role=host, host_token)"]
     S4["4 · Mỗi PEER_JOINED(X): PAKE_MSG ⇄ → KEY_CONFIRM ⇄<br/>hiển thị tên (lời mời / tự khai) + SAS → Duyệt → PEER_APPROVE(peer_id=X)<br/>vào bằng lời mời → INVITE_UPDATE(remove)"]
     S5["5 · Mỗi file: sinh file_id, file_key → FILE_ANNOUNCE(targets)<br/>chờ FILE_ANNOUNCE_ACK(ok)"]
-    S6["6 · MANIFEST (mã hóa bằng pair_key của X)<br/>cho từng người đã duyệt, kể cả người duyệt muộn"]
+    S6["6 · MANIFEST (mã hóa bằng pair_key của X)<br/>cho từng đích (≤ 50 file mỗi bản tin)"]
     S7["7 · Mỗi FILE_ACCEPT(X, file_id): KEY_WRAP(peer_id=X)<br/>bắt đầu / tiếp tục vòng gửi của file"]
     S8["8 · Vòng gửi (6.2), song song xử lý<br/>CHUNK_ACK, RESUME_REQUEST, FILE_VERIFIED"]
     S9["9 · Hết chunk → FILE_DONE(peer_id=0)<br/>giữ file tới khi mọi subscriber FILE_VERIFIED / rời / phòng đóng"]
     S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
-    S4 -. "người nhận mới" .-> S6
+    S4 -. "người nhận mới" .-> S5
 ```
 
 ### 6.2 Vòng gửi một file (chạy trong `transfer.worker`)
@@ -255,7 +255,9 @@ async function sendChunk(ctx: SendContext, f: OutgoingFile, i: number, plain: Ui
 ```
 
 * **Gửi lại:** `RESUME_REQUEST(X)` đưa các khoảng `missing` vào hàng đợi `f.resends` (gộp trùng). `drainResends` đọc lại chunk từ file, mã hóa lại (ciphertext giống hệt nhờ nonce tất định) và gửi với `peerId = X`. Chunk gửi lại **không** cập nhật hasher.
-* **Người accept muộn:** chỉ cần `KEY_WRAP` rồi để họ tự `RESUME_REQUEST` phần đầu.
+* **Thứ tự:** file bắt đầu phát khi có đích đầu tiên đồng ý; mỗi lúc chỉ phát live **một** file, các file sau xếp hàng (phần gửi bù không chặn hàng đợi). Mọi đích từ chối / rời trước khi phát xong → `CANCEL` để trả chỗ `max_concurrent_senders`.
+* **Người accept muộn:** chỉ cần `KEY_WRAP` (kèm `FILE_DONE` nếu đã phát xong) rồi để họ tự `RESUME_REQUEST` phần còn thiếu.
+* **Người được duyệt sau `FILE_ANNOUNCE`:** không nằm trong `targets` (relay chỉ nhận đích đã duyệt), nên host phải mời lại file cho họ bằng một `FILE_ANNOUNCE` mới.
 * **Hủy:** `CANCEL {file_id}` → dừng vòng gửi, relay hủy subscription của file.
 
 ### 6.3 Backpressure phía client

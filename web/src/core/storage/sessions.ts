@@ -4,14 +4,21 @@
 import { generateStorageKey } from '../crypto';
 import { inTransaction, settle, STORES } from './idb';
 
+export interface StoredPeer {
+  pair_key: CryptoKey;
+  device_name: string;
+}
+
 export interface SessionRecord {
   room_code: string;
   role: 'host' | 'member';
   peer_id: number;
   /** Replaced after every reconnect. */
   session_token: string;
-  /** Host: one pair key per member; member: the host's (peer 1). */
-  pair_keys: Map<number, CryptoKey>;
+  /** Host only: the relay asks for it on every join, reconnects included. */
+  host_token?: string;
+  /** Host: every approved member; member: the host (peer 1). */
+  peers: Map<number, StoredPeer>;
   created_at: number;
 }
 

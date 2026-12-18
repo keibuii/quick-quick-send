@@ -2,12 +2,15 @@
 
 import type { Bytes } from '../../lib/bytes';
 import type { FileId } from '../protocol';
+import type { TargetState } from '../transfer/sender';
 import { inTransaction, settle, STORES } from './idb';
 
 interface TransferBase {
   room_code: string;
   file_id: FileId;
   name: string;
+  mime: string;
+  last_modified: number;
   size: number;
   chunk_size: number;
   total_chunks: number;
@@ -18,8 +21,6 @@ interface TransferBase {
 export interface IncomingTransfer extends TransferBase {
   direction: 'in';
   owner_peer_id: number;
-  mime: string;
-  last_modified: number;
   /** Unwrapped from KEY_WRAP: non-extractable, decrypt only. `null` before KEY_WRAP. */
   file_key: CryptoKey | null;
   bitmap: Bytes;
@@ -29,10 +30,11 @@ export interface IncomingTransfer extends TransferBase {
 /** A file this device sends. The `File` itself is lost on reload: the user picks it again. */
 export interface OutgoingTransfer extends TransferBase {
   direction: 'out';
-  last_modified: number;
   /** File key sealed with the storage key (`sealFileKeyForStorage`). */
   sealed_file_key: Bytes;
-  targets: number[];
+  targets: Map<number, TargetState>;
+  /** Chunks broadcast so far, as of the last save. */
+  live_sent: number;
 }
 
 export type TransferRecord = IncomingTransfer | OutgoingTransfer;
@@ -83,6 +85,13 @@ export function saveBitmap(
 export function deleteTransfer(db: IDBDatabase, roomCode: string, fileId: FileId): Promise<void> {
   return inTransaction(db, STORES.transfers, 'readwrite', async (tx) => {
     await settle(tx.objectStore(STORES.transfers).delete([roomCode, fileId]));
+  });
+}
+
+/** Removes the room's `session_token`, `host_token` and pair keys. */
+export function deleteSession(db: IDBDatabase, roomCode: string): Promise<void> {
+  return inTransaction(db, STORES.sessions, 'readwrite', async (tx) => {
+    await settle(tx.objectStore(STORES.sessions).delete(roomCode));
   });
 }
 

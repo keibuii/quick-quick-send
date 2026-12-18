@@ -59,6 +59,8 @@ Người **vào muộn**, người **tụt lại**, người **rớt mạng rồ
 1. Người nhận so bitmap với `total_chunks`, gửi `RESUME_REQUEST` kèm danh sách khoảng còn thiếu (định kỳ, sau khi kết nối lại, hoặc sau `FILE_DONE`). Sau `FILE_DONE` nên **chờ luồng dữ liệu yên** (vd 500 ms không có chunk) rồi mới hỏi: `FILE_DONE` đi trên luồng điều khiển nên có thể tới trước vài chunk cuối, hỏi ngay sẽ làm chủ file gửi trùng.
    * Trước `FILE_DONE`, khi không nhận được chunk nào trong ~3 s (tụt lại / mất chunk), người nhận chỉ hỏi các lỗ **phía sau chunk mới nhất đã thấy**: phần phía trước vẫn đang tới theo luồng live, hỏi sớm sẽ thành gửi trùng.
    * Đã đủ chunk mà chưa có `FILE_DONE` (bị mất) → gửi `RESUME_REQUEST` với `missing` rỗng; chủ file hiểu là "gửi lại `FILE_DONE` cho tôi".
+   * Vừa kết nối lại mà chưa có `FILE_DONE`: cũng chỉ hỏi các lỗ phía sau chunk mới nhất (có thể rỗng), vì phần phía trước vẫn đang tới theo luồng live. Nếu luồng live đã xong trong lúc rớt mạng, chủ file trả lời bằng `FILE_DONE` và người nhận hỏi nốt phần còn lại.
+   * Đồng ý nhận sau khi luồng live đã xong: chủ file gửi `FILE_DONE` ngay sau `KEY_WRAP`, người nhận hỏi toàn bộ chunk.
    * Chunk giải mã sai tag hoặc sai độ dài bị bỏ, vẫn tính là thiếu.
 2. Chủ file gửi lại các chunk đó với `peer_id = X` (gửi riêng), **ưu tiên thấp hơn** luồng broadcast và cũng chịu giới hạn hàng đợi; xong thì gửi lại `FILE_DONE` cho riêng X (người rớt mạng lúc cuối chưa nhận được). Chunk gửi bù tính vào `retransmit_allowance` ([07](07-limits-and-quota.md#kiểm-tra-ở-nhiều-lớp)).
 3. Khi đủ chunk → người nhận tính SHA-256 từ OPFS → `FILE_VERIFIED`.
@@ -67,13 +69,18 @@ Người **vào muộn**, người **tụt lại**, người **rớt mạng rồ
 | Phía | Lưu gì | Ở đâu |
 | :--- | :--- | :--- |
 | Người nhận | Dữ liệu chunk (ghi theo offset) | OPFS |
-| Người nhận | Bitmap chunk, `MANIFEST`, `session_token`, `pair_key`, `file_key` (non-extractable) | IndexedDB |
-| Chủ file | Danh sách file đang gửi, `session_token`, `pair_key[*]`, `file_key[*]` (bản bọc), tiến độ từng đích | IndexedDB |
+| Người nhận | Bitmap chunk (ghi sau khi flush OPFS), `MANIFEST`, `session_token`, `pair_key`, `file_key` (non-extractable) | IndexedDB |
+| Chủ file | Danh sách file đang gửi, số chunk đã phát live, `session_token`, `host_token` (host), `pair_key[*]`, `file_key[*]` (bản bọc), tiến độ từng đích | IndexedDB |
 | Relay | Room, peers, `session_token`, subscriptions, bộ đếm quota; giữ thêm **thời gian ân hạn** (vd 10 phút) khi một bên mất kết nối | RAM |
 
 **Reconnect:** client kết nối lại (có thể bằng transport khác) với `JOIN_ROOM` + `session_token` → relay gắn lại `peer_id` cũ và subscription cũ → người nhận gửi `RESUME_REQUEST`.
 
-**Chủ file reload / tab bị hệ điều hành kill:** đối tượng `File` bị mất. App hiển thị "Chọn lại file để tiếp tục" và đối chiếu `name`, `size`, `last_modified`; hash cuối cùng sẽ xác nhận đúng file.
+**Bản tin mất theo kết nối cũ** được gửi lại khi vào lại phòng; bên nhận bỏ qua nếu đã có:
+* Chủ file: `MANIFEST` cho đích chưa trả lời, `KEY_WRAP` (kèm `FILE_DONE` nếu đã phát xong) cho đích đang nhận; `FILE_ANNOUNCE` chưa có trả lời được gửi lại với `file_id` **mới** (relay có thể đã ghi nhận `file_id` cũ).
+* Người nhận: câu trả lời gần nhất của từng file (`FILE_ACCEPT` khi chưa có `KEY_WRAP`, `FILE_REJECT`, `FILE_VERIFIED`).
+* Host gửi lại `PEER_APPROVE` cho thành viên đã duyệt vừa vào lại. Thành viên **chưa duyệt** vào lại thì ghép đôi lại từ đầu, không bao giờ được coi là đã duyệt.
+
+**Chủ file reload / tab bị hệ điều hành kill:** đối tượng `File` bị mất. App hiển thị "Chọn lại file để tiếp tục" và đối chiếu `name`, `size`, `last_modified`; hash cuối cùng sẽ xác nhận đúng file. Các chunk đã phát live chỉ được đọc lại để tính hash, không gửi lại.
 
 ## Hoàn tất & xác minh
 

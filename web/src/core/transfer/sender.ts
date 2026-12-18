@@ -21,6 +21,13 @@ export interface OutgoingFile {
   targets: readonly number[];
 }
 
+/** Where the owner was before a reload. */
+export interface SenderCheckpoint {
+  /** Chunks below this were broadcast already: they are hashed again, not sent. */
+  liveSent: number;
+  targets: ReadonlyMap<number, TargetState>;
+}
+
 /** Where a target is; the file is settled when no target is `pending` or `receiving`. */
 export type TargetState = 'pending' | 'receiving' | 'verified' | 'failed' | 'rejected' | 'gone';
 
@@ -35,6 +42,7 @@ export interface SenderDeps {
   port: FramePort;
   fileKey: CryptoKey;
   ownerPeerId: number;
+  checkpoint?: SenderCheckpoint;
   /** Pair key shared with a target (host–member `pair_key`). */
   pairKeyOf(peerId: number): CryptoKey | undefined;
   onProgress?(progress: SenderProgress): void;
@@ -55,27 +63,44 @@ export class SenderEngine {
   constructor(private readonly deps: SenderDeps) {
     const { totalChunks, targets } = deps.file;
     for (const peerId of targets) {
-      this.targets.set(peerId, { state: 'pending', acked: new ChunkBitmap(totalChunks) });
+      const state = deps.checkpoint?.targets.get(peerId) ?? 'pending';
+      this.targets.set(peerId, { state, acked: new ChunkBitmap(totalChunks) });
     }
+    this.liveSent = deps.checkpoint?.liveSent ?? 0;
     this.resends = new ResendQueue(totalChunks);
   }
 
   /** Broadcasts every chunk, then serves resends until every target has settled. */
   async run(signal: AbortSignal): Promise<void> {
+    await this.broadcast(signal);
+    await this.serveResends(signal);
+  }
+
+  /** The live phase: every chunk once, in order, then FILE_DONE. */
+  async broadcast(signal: AbortSignal): Promise<void> {
+    const alreadySent = this.liveSent;
     const hasher = await createSha256();
-    for (let index = 0; index < this.deps.file.totalChunks && !signal.aborted; index += 1) {
+    for (let index = 0; index < this.deps.file.totalChunks; index += 1) {
+      if (signal.aborted) {
+        return;
+      }
       const plaintext = await this.deps.source.read(index);
       hasher.update(plaintext);
-      await this.sendChunk(index, plaintext, BROADCAST);
-      this.liveSent = index + 1;
-      this.report();
-      await this.drainResends(RESENDS_PER_LIVE_CHUNK);
+      if (index >= alreadySent) {
+        await this.sendChunk(index, plaintext, BROADCAST);
+        this.liveSent = index + 1;
+        this.report();
+        await this.drainResends(RESENDS_PER_LIVE_CHUNK);
+      }
     }
-    if (signal.aborted) {
-      return;
+    if (!signal.aborted) {
+      this.sha256 = hasher.digest();
+      await this.sendFileDone(BROADCAST);
     }
-    this.sha256 = hasher.digest();
-    await this.sendFileDone(BROADCAST);
+  }
+
+  /** After the live phase: resends on request until every target has settled. */
+  async serveResends(signal: AbortSignal): Promise<void> {
     // A function call, so the compiler does not keep `aborted` narrowed to false across awaits.
     const aborted = () => signal.aborted;
     while (!aborted() && !this.isSettled()) {
@@ -86,17 +111,40 @@ export class SenderEngine {
     }
   }
 
-  /** FILE_ACCEPT: give the target the file key; it subscribes and resumes from there. */
+  /** The live phase is over: FILE_DONE went out. */
+  get liveDone(): boolean {
+    return this.sha256 !== null;
+  }
+
+  /**
+   * After the owner reconnected: KEY_WRAP and FILE_DONE may have been lost
+   * with the old connection. Both are safe to receive twice.
+   */
+  async resume(): Promise<void> {
+    for (const [peerId, { state }] of this.targets) {
+      if (state === 'receiving') {
+        await this.accept(peerId);
+      }
+    }
+  }
+
+  /**
+   * FILE_ACCEPT: give the target the file key; it subscribes and resumes from
+   * there. A target that lost the KEY_WRAP accepts again.
+   */
   async accept(peerId: number): Promise<void> {
     const target = this.targets.get(peerId);
     const pairKey = this.deps.pairKeyOf(peerId);
-    if (target?.state !== 'pending' || pairKey === undefined) {
+    const open = target?.state === 'pending' || target?.state === 'receiving';
+    if (target === undefined || !open || pairKey === undefined) {
       return;
     }
     target.state = 'receiving';
     const direction = { owner: this.deps.ownerPeerId, target: peerId };
     const body = await wrapFileKey(this.deps.fileKey, pairKey, this.deps.file.fileId, direction);
     await this.deps.port.sendControl(frameFor(peerId, { type: 'KEY_WRAP', body }));
+    // Accepted after the live phase: nothing else would tell it to ask for chunks.
+    await this.sendFileDone(peerId);
     this.report();
   }
 
@@ -145,7 +193,8 @@ export class SenderEngine {
     this.wakeup.notify();
   }
 
-  private isSettled(): boolean {
+  /** No target is waiting to accept or still receiving. */
+  isSettled(): boolean {
     return [...this.targets.values()].every(
       (t) => t.state !== 'pending' && t.state !== 'receiving',
     );

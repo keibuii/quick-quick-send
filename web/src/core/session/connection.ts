@@ -18,6 +18,7 @@ import {
   type Transport,
   type Verdict,
 } from '../transport';
+import type { FramePort } from '../transfer/ports';
 import type { RoomEvent } from './events';
 import { join, type JoinRequest, type Joined } from './handshake';
 import { decodeInbound, type Inbound } from './inbound';
@@ -36,6 +37,9 @@ export class RoomConnection {
   private transport: Transport | null = null;
   private joinedOnce = false;
   private readonly stopper = new AbortController();
+  /** Sends waiting for the next successful join. */
+  private waiting: { resolve: (t: Transport) => void; reject: (e: Error) => void }[] = [];
+  private ended = false;
 
   constructor(private readonly deps: ConnectionDeps) {}
 
@@ -44,7 +48,7 @@ export class RoomConnection {
     signal.addEventListener('abort', () => {
       this.stop();
     });
-    return maintainConnection(
+    const ended = maintainConnection(
       () => this.deps.connect(),
       {
         onConnected: (transport) => this.onConnected(transport),
@@ -60,6 +64,12 @@ export class RoomConnection {
       this.stopper.signal,
       this.deps.reconnect,
     );
+    return ended.finally(() => {
+      this.ended = true;
+      for (const { reject } of this.waiting.splice(0)) {
+        reject(new TransportClosedError());
+      }
+    });
   }
 
   stop(): void {
@@ -71,8 +81,41 @@ export class RoomConnection {
     return this.transport?.sendControl(encodeFrame(encodeMessage(peerId, message))) ?? closed();
   }
 
-  sendData(frame: Bytes): Promise<void> {
-    return this.transport?.sendData(frame) ?? closed();
+  /**
+   * For file transfer: holds the frame while disconnected and sends it after
+   * the next join. Rejects only once the session has ended. Never await this
+   * in `onJoined`: the next join cannot start before `onJoined` returns.
+   */
+  readonly port: FramePort = {
+    sendData: (frame) => this.sendWhenJoined('sendData', frame),
+    sendControl: (frame) => this.sendWhenJoined('sendControl', frame),
+  };
+
+  private async sendWhenJoined(send: keyof FramePort, frame: Bytes): Promise<void> {
+    for (;;) {
+      const transport = this.transport ?? (await this.nextJoin());
+      try {
+        await transport[send](frame);
+        return;
+      } catch (error) {
+        if (!(error instanceof TransportClosedError)) {
+          throw error;
+        }
+        this.forget(transport);
+      }
+    }
+  }
+
+  private nextJoin(): Promise<Transport> {
+    return this.ended
+      ? closed()
+      : new Promise((resolve, reject) => this.waiting.push({ resolve, reject }));
+  }
+
+  private forget(transport: Transport): void {
+    if (this.transport === transport) {
+      this.transport = null;
+    }
   }
 
   private async onConnected(transport: Transport): Promise<Verdict> {
@@ -80,6 +123,8 @@ export class RoomConnection {
     const joined = await join(transport, frames, this.deps.request);
     if (!joined.ok) {
       if (joined.error.kind !== 'refused') {
+        // Unusable: close it, so the next attempt can start.
+        transport.close();
         return 'keep';
       }
       const { code, message, retryAfter } = joined.error;
@@ -92,6 +137,9 @@ export class RoomConnection {
     }
     this.deps.request.session_token = joined.value.sessionToken;
     this.transport = transport;
+    for (const { resolve } of this.waiting.splice(0)) {
+      resolve(transport);
+    }
     const reconnect = this.joinedOnce;
     this.joinedOnce = true;
     const { peerId, limits, sendPolicy } = joined.value;
@@ -121,9 +169,7 @@ export class RoomConnection {
       }
       await this.deps.onMessage(inbound.value).catch(() => undefined);
     }
-    if (this.transport === transport) {
-      this.transport = null;
-    }
+    this.forget(transport);
   }
 }
 

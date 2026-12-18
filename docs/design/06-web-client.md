@@ -73,7 +73,7 @@ interface Transport {
 | :--- | :--- | :--- |
 | Chunk đã nhận | OPFS `/{room}/{file_id}.part` | Sau khi lưu thành công / hủy / quá 7 ngày |
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
-| `session_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
+| `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |
 
 ## 6. PWA & cập nhật

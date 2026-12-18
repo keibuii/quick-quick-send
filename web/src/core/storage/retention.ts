@@ -3,7 +3,7 @@
 
 import type { FileId } from '../protocol';
 import { listSessions } from './sessions';
-import { deleteRoom, deleteTransfer, listTransfers } from './transfers';
+import { deleteRoom, deleteSession, deleteTransfer, listTransfers } from './transfers';
 import { removeChunkFile, removeRoomFiles, type OpfsDirectory } from './opfs';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -29,7 +29,17 @@ export async function pruneExpired(db: IDBDatabase, root: OpfsDirectory, now = D
   return { rooms, transfers };
 }
 
-/** Room closed, cancelled or expired: keys, records and chunks go. */
+/** The room is over: keys and unfinished files go, received files stay until saved. */
+export async function closeRoom(db: IDBDatabase, root: OpfsDirectory, roomCode: string) {
+  await deleteSession(db, roomCode);
+  for (const record of await listTransfers(db, roomCode)) {
+    if (record.direction === 'out' || record.state !== 'verified') {
+      await forgetTransfer(db, root, roomCode, record.file_id);
+    }
+  }
+}
+
+/** Expired: keys, records and chunks go. */
 export async function forgetRoom(db: IDBDatabase, root: OpfsDirectory, roomCode: string) {
   await deleteRoom(db, roomCode);
   await removeRoomFiles(root, roomCode);

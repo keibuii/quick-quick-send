@@ -3,17 +3,19 @@
 
 import type { Bytes } from '../../lib/bytes';
 import type { ControlBody, Message } from '../protocol';
+import type { StoredPeer } from '../storage/sessions';
 import type { RoomEvent } from './events';
 import { HostPairing, type HostSecrets, type PairingError } from './pairing';
-
-type MemberState = 'pairing' | 'paired' | 'approved' | 'disconnected';
 
 interface Member {
   deviceName: string;
   inviteId: string | null;
-  state: MemberState;
+  /** While the PAKE exchange runs; `null` once it succeeded. */
   pairing: HostPairing | null;
   pairKey: CryptoKey | null;
+  /** The host compared the SAS and said yes; survives a reconnect. */
+  approved: boolean;
+  connected: boolean;
 }
 
 export interface HostPeersDeps {
@@ -28,32 +30,57 @@ export class HostPeers {
 
   constructor(private readonly deps: HostPeersDeps) {}
 
+  /** Members approved before a reload: their keys are known, no pairing needed. */
+  restore(peers: ReadonlyMap<number, StoredPeer>): void {
+    for (const [peerId, { pair_key: pairKey, device_name: deviceName }] of peers) {
+      const seat = { deviceName, inviteId: null, pairing: null, connected: true };
+      this.members.set(peerId, { ...seat, pairKey, approved: true });
+      this.deps.emit({ type: 'peer_joined', peerId, deviceName, inviteId: null });
+      this.deps.emit({ type: 'peer_approved', peerId });
+    }
+  }
+
   /** Pair key of an approved member, for MANIFEST and KEY_WRAP. */
   pairKeyOf(peerId: number): CryptoKey | undefined {
     const member = this.members.get(peerId);
-    return member?.state === 'approved' ? (member.pairKey ?? undefined) : undefined;
+    return member?.approved === true ? (member.pairKey ?? undefined) : undefined;
   }
 
+  /** Approved members that are online. */
   approvedPeers(): number[] {
-    return [...this.members].filter(([, m]) => m.state === 'approved').map(([id]) => id);
+    return [...this.members].filter(([, m]) => m.approved && m.connected).map(([id]) => id);
   }
 
-  onPeerJoined(body: ControlBody<'PEER_JOINED'>): void {
+  /** What to keep for a reload: approved members only. */
+  stored(): Map<number, StoredPeer> {
+    const peers = new Map<number, StoredPeer>();
+    for (const [peerId, { approved, pairKey, deviceName }] of this.members) {
+      if (approved && pairKey !== null) {
+        peers.set(peerId, { pair_key: pairKey, device_name: deviceName });
+      }
+    }
+    return peers;
+  }
+
+  async onPeerJoined(body: ControlBody<'PEER_JOINED'>): Promise<void> {
     const { peer_id: peerId, device_name: deviceName, invite_id, reconnect } = body;
     const known = this.members.get(peerId);
-    if (reconnect && known !== undefined && known.state !== 'pairing') {
-      // Same seat, same keys: no new pairing after a reconnect.
-      known.state =
-        known.pairKey !== null && known.state === 'disconnected' ? 'approved' : known.state;
+    if (reconnect && known?.approved === true) {
+      // Same seat, same keys: no new pairing. PEER_APPROVE may have been lost
+      // with the old connection, so it is sent again.
+      known.connected = true;
       this.deps.emit({ type: 'peer_reconnected', peerId });
+      await this.deps.send(peerId, { type: 'PEER_APPROVE', body: { approved: true } });
       return;
     }
+    // Not approved yet: both ends pair from the start, whatever was lost.
     const inviteId = invite_id ?? null;
     const pairing = new HostPairing(
       { roomCode: this.deps.roomCode, peerId, inviteId },
       this.deps.secrets,
     );
-    this.members.set(peerId, { deviceName, inviteId, state: 'pairing', pairing, pairKey: null });
+    const seat = { deviceName, inviteId, approved: false, connected: true };
+    this.members.set(peerId, { ...seat, pairing, pairKey: null });
     this.deps.emit({ type: 'peer_joined', peerId, deviceName, inviteId });
   }
 
@@ -85,7 +112,6 @@ export class HostPeers {
     }
     member.pairing = null;
     member.pairKey = paired.value.pairKey;
-    member.state = 'paired';
     const { deviceName, inviteId } = member;
     this.deps.emit({
       type: 'peer_paired',
@@ -99,12 +125,12 @@ export class HostPeers {
   /** The host compared the SAS and decided. A refusal counts as a failed pairing at the relay. */
   async approve(peerId: number, approved: boolean): Promise<void> {
     const member = this.members.get(peerId);
-    if (member?.state !== 'paired') {
+    if (!member?.pairKey || member.approved) {
       return;
     }
     await this.deps.send(peerId, { type: 'PEER_APPROVE', body: { approved } });
     if (approved) {
-      member.state = 'approved';
+      member.approved = true;
       this.deps.emit({ type: 'peer_approved', peerId });
     } else {
       this.members.delete(peerId);
@@ -121,7 +147,7 @@ export class HostPeers {
     const { peer_id: peerId, reason, grace_seconds: graceSeconds } = body;
     const member = this.members.get(peerId);
     if (member !== undefined && graceSeconds > 0) {
-      member.state = 'disconnected';
+      member.connected = false;
     } else {
       this.members.delete(peerId);
     }

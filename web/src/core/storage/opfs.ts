@@ -34,6 +34,8 @@ export function opfsRoot(): Promise<OpfsDirectory> {
 const partName = (fileId: FileId) => `${fileId}.part`;
 
 export interface ChunkFile extends ChunkStore {
+  /** Before the bitmap is saved, so it never claims chunks that are not on disk. */
+  flush(): void;
   /** Releases the lock; required before the file can be read as a `File`. */
   close(): void;
 }
@@ -62,6 +64,9 @@ export async function openChunkFile(
       const buffer = new Uint8Array(length);
       const read = handle.read(buffer, { at: offset });
       return Promise.resolve(buffer.subarray(0, read));
+    },
+    flush() {
+      handle.flush();
     },
     close() {
       handle.flush();

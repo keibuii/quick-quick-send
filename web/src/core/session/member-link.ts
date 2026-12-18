@@ -27,6 +27,12 @@ export class MemberLink {
 
   constructor(private readonly deps: MemberLinkDeps) {}
 
+  /** Approved before a reload: the key is known, no pairing needed. */
+  restore(pairKey: CryptoKey): void {
+    this.pairKey = pairKey;
+    this.state = 'approved';
+  }
+
   get linkState(): LinkState {
     return this.state;
   }
@@ -36,8 +42,12 @@ export class MemberLink {
     return this.state === 'approved' ? (this.pairKey ?? undefined) : undefined;
   }
 
-  /** After the first ROOM_JOINED (not after a reconnect: the keys are kept). */
+  /** After every ROOM_JOINED: pairs, unless already approved (the key is kept) or failed. */
   async start(ownPeerId: number): Promise<void> {
+    if (this.state === 'approved' || this.state === 'failed') {
+      return;
+    }
+    this.state = 'pairing';
     const { roomCode, inviteId, mode, password } = this.deps;
     this.pairing = new MemberPairing({ roomCode, peerId: ownPeerId, inviteId }, mode, password);
     await this.deps.send(HOST_PEER_ID, this.pairing.start());
@@ -72,9 +82,12 @@ export class MemberLink {
 
   /** PEER_APPROVE from the host; `false` means this seat is gone. */
   onApprove(approved: boolean): void {
-    if (this.state !== 'waiting_approval') {
+    // `pairKey` alone is enough: after a reconnect the host may repeat an
+    // approval we lost, while we were about to pair again.
+    if (this.state === 'approved' || this.state === 'failed' || this.pairKey === null) {
       return;
     }
+    this.pairing = null;
     this.state = approved ? 'approved' : 'failed';
     this.deps.emit({ type: approved ? 'approved' : 'rejected' });
   }

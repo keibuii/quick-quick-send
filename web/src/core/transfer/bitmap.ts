@@ -41,6 +41,15 @@ export class ChunkBitmap {
     return this.present === this.totalChunks;
   }
 
+  /** The highest chunk present, or -1. */
+  highest(): number {
+    let index = this.totalChunks - 1;
+    while (index >= 0 && !this.has(index)) {
+      index -= 1;
+    }
+    return index;
+  }
+
   /** Sorted, merged ranges of absent chunks. */
   missing(): ChunkRange[] {
     const ranges: ChunkRange[] = [];

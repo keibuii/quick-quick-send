@@ -104,4 +104,21 @@ describe('RoomConnection', () => {
     expect(s.events).toContainEqual({ type: 'join_refused', code: 'ROOM_FULL', message: 'full' });
     expect(s.transports).toHaveLength(1);
   });
+
+  it('drops a connection whose handshake went wrong and tries again', async () => {
+    const s = setup((t, attempt) => {
+      if (attempt > 0) {
+        relayHandshake(t, 2, 'token');
+        return;
+      }
+      t.onSend = () => {
+        t.deliver(0, { type: 'PONG', body: { ts: 1 } });
+      };
+    });
+    const done = s.connection.run(new AbortController().signal);
+    await until(() => s.events.some((e) => e.type === 'joined'));
+    expect(s.transports).toHaveLength(2);
+    s.connection.stop();
+    await done;
+  });
 });

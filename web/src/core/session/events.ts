@@ -3,9 +3,11 @@
 
 import type { ErrorCode, Limits, SendPolicy } from '../protocol';
 import type { ConnectionState } from '../transport';
+import type { FileEvent } from './file-events';
 import type { PairingError } from './pairing';
 
 export type RoomEvent =
+  | FileEvent
   | { type: 'connection'; state: ConnectionState; retryInMs?: number }
   | { type: 'joined'; peerId: number; limits: Limits; sendPolicy: SendPolicy; reconnect: boolean }
   /** The relay would not let us in (room full, locked, invite used, quota...). */

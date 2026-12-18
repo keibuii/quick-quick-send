@@ -39,7 +39,7 @@ async function session(roomCode: string, createdAt = NOW): Promise<SessionRecord
     role: 'member',
     peer_id: 2,
     session_token: 'token',
-    pair_keys: new Map([[1, pairKey]]),
+    peers: new Map([[1, { pair_key: pairKey, device_name: 'Host' }]]),
     created_at: createdAt,
   };
 }
@@ -67,7 +67,7 @@ describe('sessions', () => {
   it('keep pair keys usable but unreadable across a reload', async () => {
     await saveSession(db, await session('4821'));
     const loaded = await loadSession(db, '4821');
-    const key = loaded?.pair_keys.get(1);
+    const key = loaded?.peers.get(1)?.pair_key;
     expect(key?.extractable).toBe(false);
     expect(key?.usages).toContain('wrapKey');
     expect(await loadSession(db, 'nope')).toBeUndefined();

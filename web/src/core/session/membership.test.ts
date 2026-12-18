@@ -33,6 +33,7 @@ function room(member: { mode: PakeMode; password: Uint8Array; inviteId?: string 
   const memberEvents: RoomEvent[] = [];
   const hostSent: { to: number; message: Message }[] = [];
   let link: MemberLink | null = null;
+  let approvalLost = false;
 
   const host = new HostPeers({
     roomCode: ROOM,
@@ -48,7 +49,10 @@ function room(member: { mode: PakeMode; password: Uint8Array; inviteId?: string 
       if (to !== MEMBER || link === null) return;
       if (message.type === 'PAKE_MSG') await link.onPakeMsg(HOST_PEER_ID, message.body.raw);
       if (message.type === 'KEY_CONFIRM') await link.onKeyConfirm(HOST_PEER_ID, message.body.mac);
-      if (message.type === 'PEER_APPROVE') link.onApprove(message.body.approved);
+      if (message.type === 'PEER_APPROVE') {
+        if (!approvalLost) link.onApprove(message.body.approved);
+        approvalLost = false;
+      }
     },
   });
   link = new MemberLink({
@@ -65,12 +69,15 @@ function room(member: { mode: PakeMode; password: Uint8Array; inviteId?: string 
   });
   const join = async () => {
     const body = { peer_id: MEMBER, device_name: 'Lan', reconnect: false };
-    host.onPeerJoined(
+    await host.onPeerJoined(
       member.inviteId === undefined ? body : { ...body, invite_id: member.inviteId },
     );
     await link.start(MEMBER);
   };
-  return { host, link, join, hostEvents, memberEvents, hostSent };
+  const loseNextApproval = () => {
+    approvalLost = true;
+  };
+  return { host, link, join, hostEvents, memberEvents, hostSent, loseNextApproval };
 }
 
 function sasOf(events: RoomEvent[]): string[] | undefined {
@@ -143,9 +150,36 @@ describe('host and member pairing', () => {
     await r.join();
     await r.host.approve(MEMBER, true);
     r.host.onPeerLeft({ peer_id: MEMBER, reason: 'disconnected', grace_seconds: 60 });
-    expect(r.host.pairKeyOf(MEMBER)).toBeUndefined();
-    r.host.onPeerJoined({ peer_id: MEMBER, device_name: 'Lan', reconnect: true });
+    expect(r.host.approvedPeers()).toEqual([]);
+    await r.host.onPeerJoined({ peer_id: MEMBER, device_name: 'Lan', reconnect: true });
     expect(r.hostEvents.at(-1)).toEqual({ type: 'peer_reconnected', peerId: MEMBER });
     expect(r.host.pairKeyOf(MEMBER)).toBeDefined();
+  });
+
+  it('never approves a member just because it reconnected', async () => {
+    const r = room({ mode: PAKE_MODE.pin, password: utf8(PIN) });
+    await r.join();
+    r.host.onPeerLeft({ peer_id: MEMBER, reason: 'disconnected', grace_seconds: 60 });
+    await r.host.onPeerJoined({ peer_id: MEMBER, device_name: 'Lan', reconnect: true });
+    expect(r.host.pairKeyOf(MEMBER)).toBeUndefined();
+    expect(r.host.approvedPeers()).toEqual([]);
+
+    // Both ends pair again; only then can the host approve.
+    await r.link.start(MEMBER);
+    expect(r.link.linkState).toBe('waiting_approval');
+    await r.host.approve(MEMBER, true);
+    expect(r.link.linkState).toBe('approved');
+  });
+
+  it('repeats an approval the member lost while disconnected', async () => {
+    const r = room({ mode: PAKE_MODE.pin, password: utf8(PIN) });
+    await r.join();
+    r.loseNextApproval();
+    await r.host.approve(MEMBER, true);
+    expect(r.link.linkState).toBe('waiting_approval');
+    r.host.onPeerLeft({ peer_id: MEMBER, reason: 'disconnected', grace_seconds: 60 });
+    await r.host.onPeerJoined({ peer_id: MEMBER, device_name: 'Lan', reconnect: true });
+    expect(r.link.linkState).toBe('approved');
+    expect(r.link.hostPairKey()).toBeDefined();
   });
 });

@@ -41,12 +41,13 @@ export class ReceiverEngine {
   private pending: DataChunk[] = [];
   private pendingBytes = 0;
   private expectedSha256: Bytes | null = null;
-  private highestSeen = -1;
+  private highestSeen: number;
   private quietTimer: ReturnType<typeof setTimeout> | undefined;
   private state: ReceiverState = 'waiting_key';
 
   constructor(private readonly deps: ReceiverDeps) {
     this.bitmap = deps.bitmap ?? new ChunkBitmap(deps.file.totalChunks);
+    this.highestSeen = this.bitmap.highest();
     this.tuning = { ...RECEIVER_TUNING, ...deps.tuning };
     this.acks = new AckBatcher(this.tuning, (ranges) => {
       this.sendAck(ranges);
@@ -64,6 +65,9 @@ export class ReceiverEngine {
 
   /** KEY_WRAP arrived and unwrapped; chunks held until now are processed. */
   async setFileKey(fileKey: CryptoKey): Promise<void> {
+    if (this.fileKey !== null) {
+      return;
+    }
     this.fileKey = fileKey;
     this.setState('receiving');
     const held = this.pending;
@@ -114,10 +118,16 @@ export class ReceiverEngine {
     }
   }
 
-  /** After a reconnect: ask for everything missing right away. */
+  /**
+   * After a reconnect: ask for the holes known so far. What lies ahead still
+   * comes live; if the live phase ended meanwhile, the owner answers with
+   * FILE_DONE and the rest is asked for then.
+   */
   async resume(): Promise<void> {
     if (this.state === 'receiving') {
-      await this.sendResume(this.bitmap.missing());
+      await this.sendResume(
+        this.expectedSha256 === null ? this.holesBehind() : this.bitmap.missing(),
+      );
       this.armQuietTimer();
     }
   }
@@ -150,7 +160,7 @@ export class ReceiverEngine {
       // Lagging or lost chunks: ask for holes behind the newest chunk seen;
       // the rest is still coming live. Complete without FILE_DONE: an empty
       // request asks the owner to send FILE_DONE again.
-      const behind = this.bitmap.missing().filter(([start]) => start < this.highestSeen);
+      const behind = this.holesBehind();
       if (behind.length > 0 || this.bitmap.complete) {
         await this.sendResume(behind);
       }
@@ -161,6 +171,10 @@ export class ReceiverEngine {
       await this.sendResume(this.bitmap.missing());
     }
     this.quietTimer = setTimeout(() => void this.onQuiet(), this.tuning.stallMs);
+  }
+
+  private holesBehind(): ChunkRange[] {
+    return this.bitmap.missing().filter(([start]) => start < this.highestSeen);
   }
 
   private async verify(expected: Bytes): Promise<void> {
