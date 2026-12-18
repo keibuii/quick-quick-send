@@ -1,0 +1,44 @@
+# Builds the two images of deploy/docker for amd64 and arm64 and publishes
+# them to ghcr.io/<owner>/<repository>-{relay,web}. Called by ci.yml once
+# everything else has passed on main, or started by hand.
+name: images
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY_USER: ${{ github.actor }}
+  REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  # Compiled on each kind of CPU: emulating one takes many times longer.
+  relay:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/docker/ci-image.sh build relay "linux/${{ matrix.arch }}" "-${{ matrix.arch }}"
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/docker/ci-image.sh build web linux/amd64,linux/arm64
+
+  # `latest` moves only when every image exists, so a server never gets half an update.
+  publish:
+    needs: [relay, web]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/docker/ci-image.sh publish relay -amd64 -arm64
+      - run: deploy/docker/ci-image.sh publish web ""

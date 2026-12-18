@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs QuicQuicSend with Docker behind an existing Caddy. See README.md.
+# Runs QuicQuicSend with Docker behind an existing Caddy.
+# Guide: deploy/docker/README.md in the repository.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -12,11 +13,11 @@ Usage: ./qqs.sh <command>
 
   setup      ask for the domain, find Caddy, write .env
   caddy      print the block to add to your Caddyfile
-  start      start the server (builds it the first time)
+  start      start the server (downloads it the first time)
   stop       stop the server
   restart    restart the server, applying changes to .env
-  update     get new code if there is a git remote, build, switch over;
-             goes back by itself if the new version does not become healthy
+  update     download the newest version and switch over; goes back by
+             itself if the new version does not become healthy
   rollback   switch back to the version before the last update
   status     containers, open rooms and data sent
   logs       follow the logs (add qqs-relay or qqs-web for one of them)
@@ -43,12 +44,6 @@ compose() {
   local placement=compose.ports.yaml
   [[ -z "$(setting QQS_CADDY_NETWORK)" ]] || placement=compose.network.yaml
   docker compose -f compose.yaml -f "$placement" "$@"
-}
-
-# Without it Compose falls back to the old builder, which cannot read our Dockerfile.
-need_buildx() {
-  docker buildx version >/dev/null 2>&1 ||
-    die "Docker's buildx plugin is missing (docker-buildx-plugin, or docker-buildx on Ubuntu)"
 }
 
 # --- setup -------------------------------------------------------------------
@@ -128,14 +123,15 @@ confirm_ending_rooms() {
 
 start() {
   if [[ -z "$(image_id "${IMAGES[0]}:latest")" ]]; then
-    build_and_switch
+    fetch
+    switch_to_next
   else
     switch_to_latest
   fi
 }
 
 switch_to_latest() {
-  compose up -d --no-build --wait --wait-timeout 90
+  compose up -d --wait --wait-timeout 90
 }
 
 stop() {
@@ -145,7 +141,7 @@ stop() {
 
 restart() {
   confirm_ending_rooms
-  compose up -d --no-build --force-recreate --wait --wait-timeout 90
+  compose up -d --force-recreate --wait --wait-timeout 90
 }
 
 status() {
@@ -154,9 +150,16 @@ status() {
   rooms="$(metric qqs_rooms)"
   [[ -n "$rooms" ]] || return 0
   echo
+  echo "Version:         $(version)"
   echo "Open rooms:      $rooms"
   echo "Sent today:      $(metric qqs_budget_daily_egress_bytes | gigabytes)"
   echo "Sent this month: $(metric qqs_budget_monthly_egress_bytes | gigabytes)"
+}
+
+# The commit it was built from.
+version() {
+  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    quicquicsend-relay:latest | cut -c1-7
 }
 
 gigabytes() {
@@ -169,19 +172,22 @@ image_id() {
   docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true
 }
 
-pull_code() {
-  if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
-    git pull --ff-only
-  else
-    echo "No git remote to pull from; building the code that is here."
-  fi
+# Downloads under another name, so the running version is left alone. The web
+# image carries this script and the Compose files, which then always match.
+fetch() {
+  local source image
+  source="$(setting QQS_IMAGE)"
+  [[ -n "$source" ]] || die "QQS_IMAGE is not set in .env"
+  for image in relay web; do
+    docker pull "$source-$image:latest" ||
+      die "cannot download; if the images are private, run: docker login ghcr.io"
+    docker tag "$source-$image:latest" "quicquicsend-$image:next"
+    docker rmi "$source-$image:latest" >/dev/null
+  done
+  docker run --rm quicquicsend-web:next tar -cC /kit . | tar -x
 }
 
-# Runs as a new process: pulling may have replaced this very script.
-# Builds under another tag, so a failed build leaves the running version alone.
-build_and_switch() {
-  need_buildx
-  QQS_TAG=next compose build
+switch_to_next() {
   confirm_ending_rooms
   local first_install=false
   [[ -n "$(image_id "${IMAGES[0]}:latest")" ]] || first_install=true
@@ -196,10 +202,10 @@ build_and_switch() {
     die "update failed, the old version is running again"
   fi
   docker image prune -f --filter label=app=quicquicsend >/dev/null
-  echo "Updated."
+  echo "Running version $(version)."
 }
 
-# next -> latest -> previous. Nothing moves when the build changed nothing,
+# next -> latest -> previous. Nothing moves when there was nothing new,
 # so that `previous` stays a different version.
 promote_next() {
   local image changed=false
@@ -248,10 +254,10 @@ main() {
     stop | restart | status | rollback) need_setup && "$command" ;;
     update)
       need_setup
-      pull_code
-      exec ./qqs.sh build-and-switch "$@"
+      fetch
+      exec ./qqs.sh switch-to-next "$@" # this script may just have been replaced
       ;;
-    build-and-switch) build_and_switch ;;
+    switch-to-next) switch_to_next ;;
     logs) need_setup && compose logs -f --tail 100 "${args[@]:1}" ;;
     *) usage >&2 && die "unknown command: $command" ;;
   esac

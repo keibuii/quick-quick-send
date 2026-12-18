@@ -1,40 +1,42 @@
-# syntax=docker/dockerfile:1
 # Two images from one file: `relay`, and `web` with the built PWA. They stay
 # apart so that a break-in at the relay cannot change the code browsers run.
+# Built by .github/workflows/images.yml.
 
 # The bookworm image brings its own stable toolchain; rust-toolchain.toml is
 # left out because it would download a second one.
-FROM rust:1-bookworm AS rust
+FROM rust:1-bookworm AS relay-build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+RUN cargo build --release --locked -p qqs-relay
 
-FROM rust AS relay-build
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,id=qqs-relay-target \
-    cargo build --release --locked -p qqs-relay \
- && cp target/release/qqs-relay /usr/local/bin/
-
-FROM rust AS wasm-build
+# The web app is the same for every CPU, so it is built once, on the builder's own.
+FROM --platform=$BUILDPLATFORM rust:1-bookworm AS wasm-build
+WORKDIR /src
 RUN rustup target add wasm32-unknown-unknown
-# Must match the wasm-bindgen library version exactly; compiled only when that changes.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')" \
+COPY Cargo.toml Cargo.lock ./
+# Must match the wasm-bindgen library version exactly.
+RUN version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')" \
  && cargo install --locked --root /usr/local wasm-bindgen-cli --version "$version"
+COPY crates crates
 COPY web/scripts web/scripts
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,id=qqs-wasm-target \
-    web/scripts/build-wasm.sh
+RUN web/scripts/build-wasm.sh
 
-FROM node:24-bookworm-slim AS web-build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 COPY web ./
 COPY --from=wasm-build /src/web/src/core/crypto/wasm src/core/crypto/wasm
 RUN pnpm exec vite build
+
+# What a server needs to run the images; see `fetch` in qqs.sh.
+FROM web-build AS kit
+WORKDIR /kit
+ARG QQS_IMAGE
+COPY deploy/docker/qqs.sh deploy/docker/compose*.yaml deploy/docker/.env.example config/relay.example.toml ./
+RUN sed -i "s|^QQS_IMAGE=.*|QQS_IMAGE=${QQS_IMAGE:?}|" .env.example
 
 FROM debian:bookworm-slim AS relay
 LABEL app=quicquicsend
@@ -43,13 +45,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 qqs \
  && install -d -o qqs /var/lib/quicquicsend
-COPY --from=relay-build /usr/local/bin/qqs-relay /usr/local/bin/
+COPY --from=relay-build /src/target/release/qqs-relay /usr/local/bin/
 COPY config/relay.example.toml /etc/quicquicsend/relay.toml
 USER qqs
 CMD ["qqs-relay", "--config", "/etc/quicquicsend/relay.toml"]
 
+# No RUN here: it would need emulation for the other CPU.
 FROM caddy:2-alpine AS web
 LABEL app=quicquicsend
 COPY deploy/docker/web.Caddyfile /etc/caddy/Caddyfile
 COPY --from=web-build /src/web/dist /srv
+COPY --from=kit /kit /kit
 USER nobody

@@ -4,6 +4,7 @@ name: quicquicsend
 
 x-service: &service
   restart: unless-stopped
+  pull_policy: never # qqs.sh fetches images and names them, to keep the previous ones
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -15,8 +16,7 @@ services:
   # The names are prefixed because they are also host names on Caddy's network.
   qqs-relay:
     <<: *service
-    image: quicquicsend-relay:${QQS_TAG:-latest}
-    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: relay }
+    image: quicquicsend-relay:latest
     # Limits can be overridden here: QQS_<SECTION>__<KEY>
     env_file: .env
     environment:
@@ -40,8 +40,8 @@ services:
 
   qqs-web:
     <<: *service
-    image: quicquicsend-web:${QQS_TAG:-latest}
-    build: { context: ../.., dockerfile: deploy/docker/Dockerfile, target: web }
+    image: quicquicsend-web:latest
+    cap_add: [NET_BIND_SERVICE] # the caddy binary is marked as needing it and does not start without
     environment:
       QQS_DOMAIN: ${QQS_DOMAIN}
       XDG_DATA_HOME: /tmp # Caddy insists on a writable folder

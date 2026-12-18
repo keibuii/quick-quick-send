@@ -82,3 +82,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check-doc-links.py
+      - run: shellcheck deploy/docker/*.sh
+
+  images:
+    needs: [rust, web, supply-chain, protocol-vectors, docs]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
