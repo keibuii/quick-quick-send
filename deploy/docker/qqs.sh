@@ -11,7 +11,7 @@ usage() {
   cat <<'TEXT'
 Usage: ./qqs.sh <command>
 
-  setup      ask for the domain, find Caddy, write .env and relay.toml
+  setup      ask for domain, Caddy and limits; write .env and relay.toml
   caddy      print the block to add to your Caddyfile
   start      start the server (downloads it the first time)
   stop       stop the server
@@ -59,20 +59,74 @@ find_caddy_network() {
     grep -vxE 'bridge|host|none' | grep . | head -n 1 || true
 }
 
+# ask <question> <default> <pattern>: asks until the answer fits.
+ask() {
+  local answer
+  while true; do
+    read -rp "$1${2:+ [$2]}: " answer || die "setup needs answers; run it in a terminal"
+    answer="${answer:-$2}"
+    [[ "$answer" =~ ^($3)$ ]] && break
+    echo "  \"$answer\" does not fit here, please try again." >&2
+  done
+  echo "$answer"
+}
+
+readonly NUMBER='[1-9][0-9]{0,7}'
+
 # Keeps files that exist, so it can be run again.
 setup() {
-  [[ -f relay.toml ]] || write_relay_config
-  [[ -f .env ]] || write_env
-  echo "Settings: .env (domain, Caddy) and relay.toml (limits)."
+  echo "Press Enter to take the value in [brackets]."
+  if [[ -f .env ]]; then echo "Keeping .env."; else write_env; fi
+  if [[ -f relay.toml ]]; then echo "Keeping relay.toml."; else write_relay_config; fi
+  echo
+  echo "Saved in .env (domain, Caddy) and relay.toml (limits)."
+  echo "To be asked again, delete the file and run setup once more."
+  echo
+  echo "Next:"
+  echo "1. Add this to your Caddyfile and reload Caddy:"
   echo
   caddy
   echo
-  echo "Next: add the block above to your Caddyfile, reload Caddy, then ./qqs.sh start"
+  echo "2. ./qqs.sh start"
+}
+
+write_env() {
+  local domain network relay_port=8480 web_port=8481
+  echo
+  domain="$(ask "Domain people will open, e.g. send.example.com" "" '[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+')"
+  network="$(ask_caddy_network)"
+  if [[ -z "$network" ]]; then
+    relay_port="$(ask "Free local port for the relay" "$relay_port" "$NUMBER")"
+    web_port="$(ask "Free local port for the web app" "$web_port" "$NUMBER")"
+  fi
+  sed -e "s/^QQS_DOMAIN=.*/QQS_DOMAIN=$domain/" \
+    -e "s/^QQS_CADDY_NETWORK=.*/QQS_CADDY_NETWORK=$network/" \
+    -e "s/^QQS_RELAY_PORT=.*/QQS_RELAY_PORT=$relay_port/" \
+    -e "s/^QQS_WEB_PORT=.*/QQS_WEB_PORT=$web_port/" .env.example > .env
+}
+
+ask_caddy_network() {
+  local found in_docker=n network
+  found="$(find_caddy_network)"
+  [[ -z "$found" ]] || in_docker=y
+  in_docker="$(ask "Does Caddy run in Docker? y/n" "$in_docker" '[yYnN]')"
+  [[ "$in_docker" == [yY] ]] || return 0
+  while true; do
+    network="$(ask "Docker network Caddy is on" "$found" '[A-Za-z0-9_.-]+')"
+    docker network inspect "$network" >/dev/null 2>&1 && break
+    echo "  There is no network \"$network\"; see: docker network ls" >&2
+  done
+  echo "$network"
 }
 
 # Every limit with its default, commented out: only lines the owner changes
 # count, so new defaults and new settings arrive with an update.
 write_relay_config() {
+  local monthly speed file_size
+  echo
+  monthly="$(ask "Traffic your server may send per month, in GB" 8000 "$NUMBER")"
+  speed="$(ask "Speed the app may use, in Mbit/s" 400 "$NUMBER")"
+  file_size="$(ask "Largest file, in GiB (1 to 5)" 2 '[1-5]')"
   {
     echo "# Limits of this server. Remove the # in front of a line to change it,"
     echo "# then run ./qqs.sh restart. Lines with # show the default."
@@ -82,23 +136,23 @@ write_relay_config() {
       shown' relay.example.toml
   } > relay.toml
   chmod 644 relay.toml # read by another user inside the container
+  if [[ "$monthly" != 8000 ]]; then
+    set_limit budget monthly_egress "${monthly}GB"
+    # An average day, and half as much again for busy ones.
+    set_limit budget daily_egress "$((monthly * 1000 / 20))MB"
+  fi
+  if [[ "$speed" != 400 ]]; then
+    set_limit bandwidth global_egress "${speed}Mbit/s"
+    set_limit bandwidth room_egress_max "$((speed * 1000 / 2))Kbit/s"
+  fi
+  [[ "$file_size" == 2 ]] || set_limit file max_file_size "${file_size}GiB"
 }
 
-write_env() {
-  local domain network
-  read -rp "Domain people will open (e.g. send.example.com): " domain
-  domain="${domain#https://}"
-  domain="${domain%/}"
-  [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "not a domain: $domain"
-  network="$(find_caddy_network)"
-  sed -e "s/^QQS_DOMAIN=.*/QQS_DOMAIN=$domain/" \
-    -e "s/^QQS_CADDY_NETWORK=.*/QQS_CADDY_NETWORK=$network/" .env.example > .env
-  if [[ -n "$network" ]]; then
-    echo "Found Caddy in Docker, on network \"$network\"."
-  else
-    echo "No Caddy container on a network of its own found; assuming Caddy runs on this host."
-    echo "If it does run in Docker, set QQS_CADDY_NETWORK in .env."
-  fi
+# set_limit <section> <key> <value>: the same key can exist in two sections.
+set_limit() {
+  local changed
+  changed="$(sed -E "/^\[$1\]/,/^\[/ s|^# ($2 *= )\"[^\"]*\"|\1\"$3\"|" relay.toml)"
+  echo "$changed" > relay.toml
 }
 
 caddy() {

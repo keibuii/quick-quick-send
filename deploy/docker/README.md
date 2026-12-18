@@ -16,7 +16,7 @@ Needs Docker with the Compose plugin, and a domain that points to the server. Po
    ./qqs.sh setup
    ```
 
-   `setup` asks for the domain, looks for a Caddy container, writes `.env` and `relay.toml` and prints a block for your Caddyfile.
+   `setup` asks for the domain, where Caddy runs, the monthly traffic, the speed and the largest file, suggesting a value for each. It writes `.env` and `relay.toml` and prints a block for your Caddyfile.
 2. Add that block to your Caddyfile and reload Caddy.
 3. `./qqs.sh start`
 
