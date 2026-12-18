@@ -29,6 +29,8 @@ export type PairingError =
   | 'bad_message'
   /** The member used the shared code while the host turned it off. */
   | 'shared_code_disabled'
+  /** The PIN was guessed wrong too often: only links still work. */
+  | 'pin_exhausted'
   /** The member claims an invite the host does not have. */
   | 'unknown_invite'
   /** KEY_CONFIRM did not match: wrong PIN / secret, or someone in the middle. */
@@ -47,6 +49,10 @@ export interface HostSecrets {
   roomSecret: Bytes;
   sharedCodeEnabled: boolean;
   inviteSecret(inviteId: string): Bytes | undefined;
+  /** Answering a PIN pairing tells the other end whether its guess was right. */
+  takePinGuess(): boolean;
+  /** The guess was right. */
+  returnPinGuess(): void;
 }
 
 interface PeerRef {
@@ -103,6 +109,9 @@ export class HostPairing {
     if (!(await verifyKeyConfirm(keys.confirmMember, hash, mac))) {
       return err('confirm_failed');
     }
+    if (mode === PAKE_MODE.pin) {
+      this.secrets.returnPinGuess();
+    }
     return ok({ pairKey: keys.pairKey, sas: sasEmoji(keys.sasSeed), mode });
   }
 
@@ -118,7 +127,10 @@ export class HostPairing {
     if (!this.secrets.sharedCodeEnabled) {
       return err('shared_code_disabled');
     }
-    return ok(mode === PAKE_MODE.pin ? utf8(this.secrets.pin) : this.secrets.roomSecret);
+    if (mode === PAKE_MODE.roomSecret) {
+      return ok(this.secrets.roomSecret);
+    }
+    return this.secrets.takePinGuess() ? ok(utf8(this.secrets.pin)) : err('pin_exhausted');
   }
 }
 

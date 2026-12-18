@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { utf8 } from '../../lib/bytes';
+import { utf8, type Bytes } from '../../lib/bytes';
 import {
   generateSecret,
   loadPake,
@@ -13,8 +13,10 @@ import {
 } from '../crypto';
 import type { Message } from '../protocol';
 import type { RoomEvent } from './events';
+import { HostCode } from './host-code';
 import { HostPeers } from './host-peers';
 import { HOST_PEER_ID, MemberLink } from './member-link';
+import { MemberPairing } from './pairing';
 
 beforeAll(async () => {
   const wasm = new URL('../crypto/wasm/qqs_crypto_wasm_bg.wasm', import.meta.url);
@@ -33,16 +35,13 @@ function room(member: { mode: PakeMode; password: Uint8Array; inviteId?: string 
   const memberEvents: RoomEvent[] = [];
   const hostSent: { to: number; message: Message }[] = [];
   let link: MemberLink | null = null;
+  const code = Object.assign(new HostCode(true), { pin: PIN });
+  code.addInvite(INVITE, { name: 'Lan', secret: inviteSecret, autoApprove: false });
   let approvalLost = false;
 
   const host = new HostPeers({
     roomCode: ROOM,
-    secrets: {
-      pin: PIN,
-      roomSecret: generateSecret(),
-      sharedCodeEnabled: true,
-      inviteSecret: (id) => (id === INVITE ? inviteSecret : undefined),
-    },
+    secrets: code,
     emit: (e) => hostEvents.push(e),
     send: async (to, message) => {
       hostSent.push({ to, message });
@@ -77,7 +76,7 @@ function room(member: { mode: PakeMode; password: Uint8Array; inviteId?: string 
   const loseNextApproval = () => {
     approvalLost = true;
   };
-  return { host, link, join, hostEvents, memberEvents, hostSent, loseNextApproval };
+  return { host, code, link, join, hostEvents, memberEvents, hostSent, loseNextApproval };
 }
 
 function sasOf(events: RoomEvent[]): string[] | undefined {
@@ -119,6 +118,34 @@ describe('host and member pairing', () => {
     await r.join();
     expect(r.memberEvents).toEqual([{ type: 'pairing_failed', reason: 'confirm_failed' }]);
     expect(r.hostEvents.map((e) => e.type)).toEqual(['peer_joined']);
+  });
+
+  it('stops answering PIN guesses that are never confirmed, but not links', async () => {
+    const r = room({ mode: PAKE_MODE.pin, password: utf8('000000') });
+    const guess = async (mode: PakeMode, password: Bytes, peerId: number) => {
+      await r.host.onPeerJoined({ peer_id: peerId, device_name: '?', reconnect: false });
+      const peer = { roomCode: ROOM, peerId, inviteId: null };
+      const first = new MemberPairing(peer, mode, password).start();
+      if (first.type !== 'PAKE_MSG') throw new Error('not a PAKE_MSG');
+      await r.host.onPakeMsg(peerId, first.body.raw);
+      return r.hostSent.at(-1)?.message.type;
+    };
+    for (let peerId = 10; peerId < 20; peerId += 1) {
+      expect(await guess(PAKE_MODE.pin, utf8('000000'), peerId)).toBe('KEY_CONFIRM');
+    }
+    // Even the right PIN, and even from a seat that already had its guess.
+    expect(await guess(PAKE_MODE.pin, utf8(PIN), 20)).toBe('KICK');
+    expect(await guess(PAKE_MODE.pin, utf8(PIN), 10)).toBe('KICK');
+    expect(r.hostEvents.at(-1)).toMatchObject({ reason: 'pin_exhausted' });
+    expect(await guess(PAKE_MODE.roomSecret, r.code.roomSecret, 21)).toBe('KEY_CONFIRM');
+  });
+
+  it('does not count people who know the PIN', async () => {
+    const r = room({ mode: PAKE_MODE.pin, password: utf8(PIN) });
+    for (let i = 0; i < 12; i += 1) {
+      await r.join();
+    }
+    expect(r.hostEvents.filter((e) => e.type === 'peer_paired')).toHaveLength(12);
   });
 
   it('sends away a member claiming an unknown invite', async () => {

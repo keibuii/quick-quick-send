@@ -30,7 +30,7 @@
 | ID | Mối đe dọa | Tác nhân | Biện pháp | Rủi ro còn lại |
 | :--- | :--- | :--- | :--- | :--- |
 | TH-01 | Relay đọc nội dung / tên file | T1 | E2EE AES-256-GCM; `MANIFEST` mã hóa bằng `pair_key` | Relay thấy kích thước, số người nhận, thời điểm |
-| TH-02 | Relay làm MITM khi ghép đôi | T1 | PAKE (SPAKE2) dựa trên PIN / secret **không đi qua relay**; `KEY_CONFIRM`; SAS tùy chọn | Relay có 1 lần đoán PIN mỗi lượt ghép (xác suất 10⁻⁶) |
+| TH-02 | Relay làm MITM khi ghép đôi | T1 | PAKE (SPAKE2) dựa trên PIN / secret **không đi qua relay**; `KEY_CONFIRM`; SAS tùy chọn | Mỗi lượt ghép là 1 lần đoán PIN; host chỉ trả lời tối đa 10 lần chưa được xác nhận (xác suất 10⁻⁵ mỗi phòng, [crypto-spec §3](crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)) |
 | TH-03 | Người lạ vào phòng và nhận file | T3 | PAKE + host **duyệt từng thiết bị** (so SAS) + **lời mời riêng dùng 1 lần, tên do host đặt** + giới hạn 3 lần PAKE thất bại → khóa phòng | Người dùng bấm duyệt nhầm thiết bị lạ |
 | TH-04 | Dò `room_code` hàng loạt | T3 | Rate limit `JOIN_ROOM` theo IP, `room_code` ngẫu nhiên, phòng hết hạn | Botnet nhiều IP |
 | TH-05 | Sửa / tráo / phát lại chunk | T1, T2 | AES-GCM tag + AAD (`file_id`, `chunk_index`, `total_chunks`); SHA-256 toàn file | — |

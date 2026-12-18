@@ -30,6 +30,8 @@ function secrets(overrides: Partial<HostSecrets> = {}): HostSecrets {
     roomSecret: generateSecret(),
     sharedCodeEnabled: true,
     inviteSecret: (id) => (id === INVITE ? inviteSecret : undefined),
+    takePinGuess: () => true,
+    returnPinGuess: () => undefined,
     ...overrides,
   };
 }
