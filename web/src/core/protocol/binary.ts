@@ -1,6 +1,7 @@
 // Binary payload layouts (docs/design/09-api-and-data-flow.md §5.2). Field
 // names follow the wire, as in protocol/test-vectors.
 
+import type { Bytes } from '../../lib/bytes';
 import { fromHex, toHex } from '../../lib/hex';
 import { err, ok, type Result } from '../../lib/result';
 import { decodeError, type DecodeError } from './errors';
@@ -30,7 +31,7 @@ export interface DataChunk {
   file_id: FileId;
   chunk_index: number;
   /** `ciphertext ‖ tag`; a view into the frame, not a copy. */
-  sealed: Uint8Array;
+  sealed: Bytes;
 }
 
 /** KEY_WRAP: `file_id(16) ‖ wrap_alg(1) ‖ nonce(12) ‖ wrapped_file_key(32) ‖ tag(16)`. */
@@ -38,23 +39,23 @@ export interface KeyWrap {
   file_id: FileId;
   wrap_alg: number;
   /** `nonce ‖ wrapped_file_key ‖ tag`; 60 bytes for known algorithms. */
-  sealed: Uint8Array;
+  sealed: Bytes;
 }
 
 /** FILE_DONE: `file_id(16) ‖ encrypted_sha256(32) ‖ tag(16)`. */
 export interface FileDone {
   file_id: FileId;
-  sealed: Uint8Array;
+  sealed: Bytes;
 }
 
 const invalid = (what: string, reason: string): DecodeError =>
   decodeError('invalid_payload', `${what}: ${reason}`);
 
-function readFileId(payload: Uint8Array): FileId {
+function readFileId(payload: Bytes): FileId {
   return toHex(payload.subarray(0, FILE_ID_LEN)) as FileId;
 }
 
-export function decodeDataChunk(payload: Uint8Array): Result<DataChunk, DecodeError> {
+export function decodeDataChunk(payload: Bytes): Result<DataChunk, DecodeError> {
   if (payload.length < CHUNK_PREFIX_LEN + TAG_LEN) {
     return err(invalid('DATA_CHUNK', 'shorter than file_id + chunk_index + tag'));
   }
@@ -66,14 +67,14 @@ export function decodeDataChunk(payload: Uint8Array): Result<DataChunk, DecodeEr
   });
 }
 
-export function encodeDataChunk(chunk: DataChunk): Uint8Array {
+export function encodeDataChunk(chunk: DataChunk): Bytes {
   const out = withFileId(chunk.file_id, CHUNK_PREFIX_LEN + chunk.sealed.length);
   new DataView(out.buffer).setUint32(FILE_ID_LEN, chunk.chunk_index);
   out.set(chunk.sealed, CHUNK_PREFIX_LEN);
   return out;
 }
 
-export function decodeKeyWrap(payload: Uint8Array): Result<KeyWrap, DecodeError> {
+export function decodeKeyWrap(payload: Bytes): Result<KeyWrap, DecodeError> {
   const alg = payload[FILE_ID_LEN];
   if (alg === undefined) {
     return err(invalid('KEY_WRAP', 'missing file_id or wrap_alg'));
@@ -86,29 +87,34 @@ export function decodeKeyWrap(payload: Uint8Array): Result<KeyWrap, DecodeError>
   return ok({ file_id: readFileId(payload), wrap_alg: alg, sealed });
 }
 
-export function encodeKeyWrap(wrap: KeyWrap): Uint8Array {
+export function encodeKeyWrap(wrap: KeyWrap): Bytes {
   const out = withFileId(wrap.file_id, FILE_ID_LEN + 1 + wrap.sealed.length);
   out[FILE_ID_LEN] = wrap.wrap_alg;
   out.set(wrap.sealed, FILE_ID_LEN + 1);
   return out;
 }
 
-export function decodeFileDone(payload: Uint8Array): Result<FileDone, DecodeError> {
+export function decodeFileDone(payload: Bytes): Result<FileDone, DecodeError> {
   if (payload.length !== FILE_ID_LEN + FILE_DONE_SEALED_LEN) {
     return err(invalid('FILE_DONE', 'must be file_id + 48-byte sealed hash'));
   }
   return ok({ file_id: readFileId(payload), sealed: payload.subarray(FILE_ID_LEN) });
 }
 
-export function encodeFileDone(done: FileDone): Uint8Array {
+export function encodeFileDone(done: FileDone): Bytes {
   const out = withFileId(done.file_id, FILE_ID_LEN + done.sealed.length);
   out.set(done.sealed, FILE_ID_LEN);
   return out;
 }
 
+/** The 16 raw bytes of a file id (a `FileId` is always valid hex). */
+export function fileIdBytes(fileId: FileId): Bytes {
+  return fromHex(fileId) ?? new Uint8Array(FILE_ID_LEN);
+}
+
 /** A buffer of `length` bytes that starts with the raw file id. */
-function withFileId(fileId: FileId, length: number): Uint8Array {
+function withFileId(fileId: FileId, length: number): Bytes {
   const out = new Uint8Array(length);
-  out.set(fromHex(fileId) ?? new Uint8Array(FILE_ID_LEN));
+  out.set(fileIdBytes(fileId));
   return out;
 }

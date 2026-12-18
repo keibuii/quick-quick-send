@@ -6,6 +6,7 @@ use crate::pake::{Pake, Role};
 
 /// One side of one SPAKE2 exchange (`new Pake("host" | "member", password)`).
 #[wasm_bindgen(js_name = Pake)]
+#[derive(Debug)]
 pub struct JsPake(Pake);
 
 #[wasm_bindgen(js_class = Pake)]

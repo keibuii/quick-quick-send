@@ -5,6 +5,7 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
 import vectorFile from '../../../../protocol/test-vectors/frames.json';
+import type { Bytes } from '../../lib/bytes';
 import { fromHex, toHex } from '../../lib/hex';
 import { isFatal } from './errors';
 import { decodeFrame, encodeFrame, FrameDecoder, frameOf, type Frame } from './frame';
@@ -48,7 +49,7 @@ const limits: FrameLimits = {
   controlFrameMax: vectors.limits.control_frame_max,
 };
 
-function bytes(hex: string): Uint8Array {
+function bytes(hex: string): Bytes {
   const out = fromHex(hex);
   if (out === null) {
     throw new Error(`bad hex in vectors: ${hex.slice(0, 16)}…`);

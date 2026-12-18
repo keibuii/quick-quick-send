@@ -111,7 +111,12 @@ Xóa toàn bộ khóa của phòng khi: phòng đóng, người dùng bấm "H�
 
 ## 7. Test vectors bắt buộc
 
-`protocol/test-vectors/crypto/` (sinh bằng `scripts/gen-crypto-vectors.py`, độc lập với Rust/TS; không sửa tay). Đã có: `pairing.json` — `context`, HKDF labels, transcript, `KEY_CONFIRM` (3 `mode`), SAS. Còn thiếu: `KEY_CONFIRM` (3 `mode`), `KEY_WRAP` (`wrap_alg = 0x01`, cả chiều host → thành viên và thành viên → host), `MANIFEST`, chunk (nonce / AAD / ciphertext), `FILE_DONE`, SAS. Cả Rust (`qqs-crypto-wasm`, `qqs-loadtest`) và TS chạy chung.
+`protocol/test-vectors/crypto/` (sinh bằng `uv run scripts/gen-crypto-vectors.py`, độc lập với Rust/TS — AES-GCM lấy từ OpenSSL qua gói `cryptography`; không sửa tay):
+
+* `pairing.json` — `context`, khóa HKDF, transcript, `KEY_CONFIRM` (3 `mode`), SAS. Rust (`qqs-crypto-wasm`) và TS (`web/src/core/crypto`) cùng chạy.
+* `file.json` — `KEY_WRAP` (`wrap_alg = 0x01`, chiều host → thành viên và thành viên → host), `MANIFEST` (2 chiều), chunk (nonce / AAD / ciphertext, gồm chunk cuối ngắn, `chunk_index` lớn, file rỗng), `FILE_DONE`. Chỉ TS chạy: relay không bao giờ giải mã, nên phía Rust không có code mã hóa file.
+
+Test TS còn kiểm: đảo chiều O → T, đổi `chunk_index` / `total_chunks`, sửa 1 bit đều làm giải mã thất bại; `wrap_alg` lạ → `unsupported_wrap_alg`.
 
 ## 8. Tương lai: khóa danh tính cho `mesh`
 

@@ -1,6 +1,7 @@
 // 12-byte frame header:
 // version(1) | msg_type(1) | flags(1) | reserved(1) | length(u32 BE) | peer_id(u32 BE)
 
+import type { Bytes } from '../../lib/bytes';
 import { err, ok, type Result } from '../../lib/result';
 import { decodeError, type DecodeError } from './errors';
 import { requiresEncryptedFlag } from './msg-type';
@@ -44,10 +45,7 @@ export function flagsFor(msgType: number): number {
  * Parses and validates the first 12 bytes: version, reserved byte, flag bits,
  * the ENCRYPTED flag against the type, and `length` against `limits`.
  */
-export function decodeHeader(
-  bytes: Uint8Array,
-  limits: FrameLimits,
-): Result<FrameHeader, DecodeError> {
+export function decodeHeader(bytes: Bytes, limits: FrameLimits): Result<FrameHeader, DecodeError> {
   if (bytes.length < HEADER_LEN) {
     return err(decodeError('truncated_header', 'frame shorter than the 12-byte header'));
   }
@@ -88,7 +86,7 @@ function checkHeader(header: FrameHeader, limits: FrameLimits): Result<FrameHead
 }
 
 /** Writes the 12 header bytes at the start of `out`. */
-export function encodeHeader(header: FrameHeader, out: Uint8Array): void {
+export function encodeHeader(header: FrameHeader, out: Bytes): void {
   const view = new DataView(out.buffer, out.byteOffset, HEADER_LEN);
   view.setUint8(0, PROTOCOL_VERSION);
   view.setUint8(1, header.msgType);

@@ -11,6 +11,8 @@ export default defineConfig({
       // Never swap the app under a running transfer: the user confirms the update.
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+      // Pairing must work offline after the first visit: precache the SPAKE2 WASM too.
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm}'] },
       manifest: {
         name: vi['app.title'],
         short_name: vi['app.title'],

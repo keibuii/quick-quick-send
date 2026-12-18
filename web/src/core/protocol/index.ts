@@ -1,7 +1,7 @@
 // Wire protocol codec (docs/design/03-wire-protocol.md), the TypeScript twin
 // of crates/qqs-protocol. Both must pass protocol/test-vectors/frames.json.
 
-export { parseFileId, TAG_LEN, NONCE_LEN, WRAP_ALG } from './binary';
+export { fileIdBytes, parseFileId, TAG_LEN, NONCE_LEN, WRAP_ALG } from './binary';
 export type { DataChunk, FileDone, FileId, KeyWrap } from './binary';
 export { ERROR_CODES } from './control-schema';
 export type { ControlBody, ControlMessage, ControlType, ErrorCode } from './control-schema';

@@ -51,6 +51,7 @@ Web client (`web/`, Node ≥ 24, pnpm from `packageManager`):
 ```bash
 cd web
 pnpm install --frozen-lockfile
+pnpm wasm                                 # builds the SPAKE2 WASM (needs Rust + wasm-bindgen-cli)
 pnpm dev                                   # http://localhost:5173
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```

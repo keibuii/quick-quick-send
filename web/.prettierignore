@@ -1,4 +1,5 @@
 dist/
 dev-dist/
 coverage/
+src/core/crypto/wasm/
 pnpm-lock.yaml

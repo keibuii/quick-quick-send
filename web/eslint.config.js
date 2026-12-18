@@ -25,7 +25,7 @@ function layer(name, forbidden) {
 }
 
 export default tseslint.config(
-  { ignores: ['dist/', 'dev-dist/', 'coverage/'] },
+  { ignores: ['dist/', 'dev-dist/', 'coverage/', 'src/core/crypto/wasm/'] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,

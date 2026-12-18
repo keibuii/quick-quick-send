@@ -1,6 +1,7 @@
 // Whole frames: one-shot decoding for message transports (one WebSocket
 // message = one frame) and a streaming decoder for byte streams (WebTransport).
 
+import { concatBytes, type Bytes } from '../../lib/bytes';
 import { err, ok, type Result } from '../../lib/result';
 import { decodeError, type DecodeError } from './errors';
 import {
@@ -19,15 +20,15 @@ export interface Frame {
   /** Client → relay: destination (0 = relay / broadcast). Relay → client: source. */
   peerId: number;
   /** A view into the received bytes, not a copy. */
-  payload: Uint8Array;
+  payload: Bytes;
 }
 
 /** A frame with the flags its type requires. */
-export function frameOf(msgType: number, peerId: number, payload: Uint8Array): Frame {
+export function frameOf(msgType: number, peerId: number, payload: Bytes): Frame {
   return { msgType, flags: flagsFor(msgType), peerId, payload };
 }
 
-export function encodeFrame(frame: Frame): Uint8Array {
+export function encodeFrame(frame: Frame): Bytes {
   const out = new Uint8Array(HEADER_LEN + frame.payload.length);
   encodeHeader({ ...frame, length: frame.payload.length }, out);
   out.set(frame.payload, HEADER_LEN);
@@ -35,7 +36,7 @@ export function encodeFrame(frame: Frame): Uint8Array {
 }
 
 /** Decodes exactly one frame from a complete message. */
-export function decodeFrame(bytes: Uint8Array, limits: FrameLimits): Result<Frame, DecodeError> {
+export function decodeFrame(bytes: Bytes, limits: FrameLimits): Result<Frame, DecodeError> {
   const header = decodeHeader(bytes, limits);
   if (!header.ok) {
     return header;
@@ -50,7 +51,7 @@ export function decodeFrame(bytes: Uint8Array, limits: FrameLimits): Result<Fram
   return ok(frameFrom(header.value, bytes.subarray(HEADER_LEN, end)));
 }
 
-function frameFrom(header: FrameHeader, payload: Uint8Array): Frame {
+function frameFrom(header: FrameHeader, payload: Bytes): Frame {
   return { msgType: header.msgType, flags: header.flags, peerId: header.peerId, payload };
 }
 
@@ -60,7 +61,7 @@ function frameFrom(header: FrameHeader, payload: Uint8Array): Frame {
  * before its payload is buffered. After an error the stream must be closed.
  */
 export class FrameDecoder {
-  private buffer: Uint8Array = new Uint8Array(0);
+  private buffer: Bytes = new Uint8Array(0);
   private header: FrameHeader | null = null;
 
   constructor(private readonly limits: FrameLimits) {}
@@ -69,8 +70,8 @@ export class FrameDecoder {
    * Appends `bytes` and returns every frame that is now complete. Takes
    * ownership of `bytes`: the caller must not write to it afterwards.
    */
-  push(bytes: Uint8Array): Result<Frame[], DecodeError> {
-    this.buffer = concat(this.buffer, bytes);
+  push(bytes: Bytes): Result<Frame[], DecodeError> {
+    this.buffer = this.buffer.length === 0 ? bytes : concatBytes(this.buffer, bytes);
     const frames: Frame[] = [];
     for (;;) {
       const next = this.next();
@@ -104,14 +105,4 @@ export class FrameDecoder {
     this.header = null;
     return ok(frame);
   }
-}
-
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
-  if (a.length === 0) {
-    return b;
-  }
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
 }

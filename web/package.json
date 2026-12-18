@@ -8,12 +8,13 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --build && vite build",
+    "build": "pnpm wasm && tsc --build && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc --build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "wasm": "scripts/build-wasm.sh"
   },
   "dependencies": {
     "react": "^19.3.1",

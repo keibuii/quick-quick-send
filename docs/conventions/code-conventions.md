@@ -87,6 +87,8 @@ lá (ai cũng dùng được, không import module nào của crate): config, or
 ### Phong cách
 * Tên: `camelCase` cho biến / hàm, `PascalCase` cho type / component, `SCREAMING_SNAKE_CASE` cho hằng; file component `PascalCase.tsx`, file khác `kebab-case.ts`.
 * **Không `any`**; dùng `unknown` + thu hẹp kiểu. Dữ liệu từ mạng luôn được validate bằng schema **valibot** trước khi dùng (vd `core/protocol/control-schema.ts`).
+* Test và fixture (`*.test.ts`, `*.fixture.ts`) dùng `tsconfig.test.json` (có kiểu Node, vd đọc file `.wasm`); code app dùng `tsconfig.app.json`, không thấy API của Node.
+* WASM SPAKE2 sinh bằng `pnpm wasm` vào `src/core/crypto/wasm/` (không commit); chỉ `core/crypto/pake.ts` được import nó.
 * Kiểu bản tin trong `core/protocol` giữ **tên trường như trên dây** (`file_id`, `chunk_index`, snake_case) để khớp spec và test vectors; ra khỏi `core/protocol` thì đặt tên theo quy ước TS.
 * Ưu tiên `type` + discriminated union cho bản tin, trạng thái; `switch` phải exhaustive (`assertNever`).
 * **Ranh giới phụ thuộc:** `features → core → lib`; `core/` không import React. `eslint.config.js` cưỡng chế bằng `no-restricted-imports` theo từng lớp (`layer(...)`): `core` không dùng React / `features` / `ui` / `app` / `workers`; `lib` không dùng lớp nào khác; `ui` không biết `core`; `workers` không dùng React / `features` / `ui`.

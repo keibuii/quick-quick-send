@@ -1,5 +1,6 @@
 // A frame payload decoded according to its header type, and the reverse.
 
+import type { Bytes } from '../../lib/bytes';
 import * as v from 'valibot';
 
 import { err, ok, type Result } from '../../lib/result';
@@ -25,9 +26,9 @@ const KEY_CONFIRM_LEN = 32;
 
 /** Binary messages; byte fields are views into the frame. */
 export type BinaryMessage =
-  | { type: 'PAKE_MSG'; body: { raw: Uint8Array } }
-  | { type: 'KEY_CONFIRM'; body: { mac: Uint8Array } }
-  | { type: 'MANIFEST' | 'IDENTITY_KEY' | 'ROSTER'; body: { sealed: Uint8Array } }
+  | { type: 'PAKE_MSG'; body: { raw: Bytes } }
+  | { type: 'KEY_CONFIRM'; body: { mac: Bytes } }
+  | { type: 'MANIFEST' | 'IDENTITY_KEY' | 'ROSTER'; body: { sealed: Bytes } }
   | { type: 'KEY_WRAP'; body: KeyWrap }
   | { type: 'DATA_CHUNK'; body: DataChunk }
   | { type: 'FILE_DONE'; body: FileDone };
@@ -51,7 +52,7 @@ function isControlType(type: MsgTypeName): type is ControlType {
   return MSG_TYPES[type].kind === 'json';
 }
 
-function decodeControl(type: ControlType, payload: Uint8Array): Result<Message, DecodeError> {
+function decodeControl(type: ControlType, payload: Bytes): Result<Message, DecodeError> {
   let json: unknown;
   try {
     json = JSON.parse(utf8.decode(payload));
@@ -68,7 +69,7 @@ function decodeControl(type: ControlType, payload: Uint8Array): Result<Message, 
 
 function decodeBinary(
   type: Exclude<MsgTypeName, ControlType>,
-  payload: Uint8Array,
+  payload: Bytes,
 ): Result<Message, DecodeError> {
   const tooShort = (min: number, what: string) =>
     err(
@@ -115,14 +116,14 @@ export function isControlMessage(message: Message): message is ControlMessage {
   return MSG_TYPES[message.type].kind === 'json';
 }
 
-function payloadOf(message: Message): Uint8Array {
+function payloadOf(message: Message): Bytes {
   // JSON.stringify drops absent optional fields, as the Rust codec does.
   return isControlMessage(message)
     ? utf8Encoder.encode(JSON.stringify(message.body))
     : binaryPayload(message);
 }
 
-function binaryPayload(message: BinaryMessage): Uint8Array {
+function binaryPayload(message: BinaryMessage): Bytes {
   switch (message.type) {
     case 'PAKE_MSG':
       return message.body.raw;
