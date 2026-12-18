@@ -3,7 +3,7 @@
 
 use qqs_protocol::{
     ControlMessage, Frame, Message, PeerJoined, PeerLeft, PeerLeftReason, Role, RoomClosed,
-    RoomClosedReason,
+    RoomClosedReason, RoomJoined,
 };
 use tokio::time::Instant;
 
@@ -14,6 +14,25 @@ use crate::quota::IpPrefix;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
 impl RoomActor {
+    /// Seats a connection and greets it. The actor sends `ROOM_JOINED` itself:
+    /// once seated, frames from other peers reach the connection, and
+    /// `ROOM_JOINED` must come before any of them.
+    pub(super) fn enter(
+        &mut self,
+        request: JoinRequest,
+        out: Outbound,
+    ) -> Result<Joined, JoinError> {
+        let joined = self.join(request, out)?;
+        let greeting = ControlMessage::RoomJoined(RoomJoined {
+            peer_id: joined.peer_id,
+            session_token: joined.session_token.clone(),
+            limits: joined.limits.clone(),
+            send_policy: joined.send_policy,
+        });
+        self.send_control(joined.peer_id, &Frame::control(0, &greeting));
+        Ok(joined)
+    }
+
     pub(super) fn join(
         &mut self,
         request: JoinRequest,

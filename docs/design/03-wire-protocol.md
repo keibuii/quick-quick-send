@@ -64,7 +64,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | client ↔ R | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
 | `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect |
-| `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách |
+| `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách. Luôn là bản tin **đầu tiên** sau `JOIN_ROOM` (kể cả khi reconnect lúc phòng đang truyền) |
 | `0x04` | `PEER_JOINED` | R → H | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại |
 | `0x05` | `PEER_LEFT` | R → H (và O liên quan) | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng |
 | `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên) |

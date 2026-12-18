@@ -120,7 +120,7 @@ impl RoomActor {
                 out,
                 reply,
             } => {
-                let _ = reply.send(self.join(request, out));
+                let _ = reply.send(self.enter(request, out));
             }
             RoomCmd::Frame { from, conn, frame } => {
                 if self.is_current(from, conn) {

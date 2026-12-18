@@ -1,5 +1,7 @@
 //! Reconnects, grace periods and room timers.
 
+use tokio::sync::oneshot;
+
 use super::*;
 
 #[tokio::test]
@@ -118,4 +120,42 @@ async fn room_closes_at_max_lifetime() {
     let told = host.messages();
     assert!(matches!(&told[..], [(0, ControlMessage::RoomClosed(c))]
         if c.reason == RoomClosedReason::Expired));
+}
+
+/// A member that keeps talking must not reach the host's new connection
+/// before the answer to its `JOIN_ROOM`.
+#[tokio::test]
+async fn room_joined_is_the_first_frame_of_a_new_connection() {
+    let mut actor = actor();
+    let (host, member) = host_and_member(&mut actor).await;
+    let (out, rx) = outbound::channel(1 << 20);
+    let (reply, joined) = oneshot::channel();
+    let request = JoinRequest {
+        session_token: Some(host.session_token.clone()),
+        ..request(Role::Host)
+    };
+    actor
+        .handle(RoomCmd::Join {
+            request,
+            out: out.clone(),
+            reply,
+        })
+        .await;
+    actor
+        .on_frame(member.peer_id, binary(MsgType::PakeMsg, HOST))
+        .await;
+
+    let joined = joined.await.expect("an answer").expect("reconnect");
+    let mut back = Client {
+        peer_id: joined.peer_id,
+        conn: joined.conn,
+        session_token: joined.session_token,
+        out,
+        rx,
+    };
+    assert_eq!(
+        back.msg_types(),
+        [MsgType::RoomJoined, MsgType::PakeMsg],
+        "ROOM_JOINED comes first"
+    );
 }

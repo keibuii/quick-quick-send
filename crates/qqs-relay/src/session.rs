@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use qqs_protocol::{
     ControlMessage, ErrorCode, ErrorMsg, Frame, Hello, JoinRoom, Message, PROTOCOL_VERSION,
-    RoomJoined,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -77,7 +76,6 @@ pub async fn run(
             return;
         }
     };
-    reply(&out, &room_joined(&joined));
     forward(&cfg, &mut inbound, &out, &room, &joined).await;
     room.send(RoomCmd::Disconnected {
         peer: joined.peer_id,
@@ -113,7 +111,8 @@ async fn handshake(inbound: &mut mpsc::Receiver<Frame>, out: &Outbound) -> bool 
     true
 }
 
-/// Joins the room named in `JOIN_ROOM`, or returns the `ERROR` to send back.
+/// Joins the room named in `JOIN_ROOM` (the room answers `ROOM_JOINED`), or
+/// returns the `ERROR` to send back.
 async fn enter_room(
     cfg: &SessionConfig,
     client: IpPrefix,
@@ -152,16 +151,6 @@ async fn enter_room(
         // The room closed between lookup and join.
         Err(_) => Err(no_room()),
     }
-}
-
-fn room_joined(joined: &Joined) -> Frame {
-    let msg = ControlMessage::RoomJoined(RoomJoined {
-        peer_id: joined.peer_id,
-        session_token: joined.session_token.clone(),
-        limits: joined.limits.clone(),
-        send_policy: joined.send_policy,
-    });
-    Frame::control(0, &msg)
 }
 
 /// Hands every frame to the room until the client leaves, the room ends
