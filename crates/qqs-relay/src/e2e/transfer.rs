@@ -64,16 +64,17 @@ async fn a_slow_receiver_catches_up_without_slowing_the_others() {
         ("QQS_FILE__RETRANSMIT_ALLOWANCE", "2"),
     ];
     let relay = Relay::start(&overrides).await;
-    let size = 2 * MIB;
+    // Well beyond what socket buffers absorb, or nobody looks slow.
+    let size = 4 * MIB;
     let mut room = Room::open(&relay, 3, plan(size)).await;
     let ids = room.member_ids();
     let start = Instant::now();
-    // 2 MiB at 8 Mbit/s takes ~2.1 s for the slow one.
+    // 4 MiB at 16 Mbit/s takes ~2.1 s for the slow one.
     let receivers: Vec<_> = room
         .members
         .drain(..)
         .enumerate()
-        .map(|(i, m)| spawn_receiver(m, if i == 0 { 8.0 } else { 0.0 }, size))
+        .map(|(i, m)| spawn_receiver(m, if i == 0 { 16.0 } else { 0.0 }, size))
         .collect();
 
     room.host.send_file(0.0).await.expect("send");
