@@ -155,6 +155,7 @@ export const CONTROL_SCHEMAS = {
     remove: v.optional(v.array(v.string())),
     shared_code: v.optional(v.boolean()),
   }),
+  CLOSE_ROOM: v.object({}),
   PING: ping,
   PONG: ping,
   FILE_ANNOUNCE: fileAnnounce,

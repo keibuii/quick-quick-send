@@ -159,6 +159,7 @@ type Kick         = { peer_id: number; reason?: string };
 type LockRoom     = { locked: boolean };
 type RoomClosed   = { reason: 'host_left' | 'expired' | 'quota' | 'closed_by_host' };
 type InviteUpdate = { add?: string[]; remove?: string[]; shared_code?: boolean };
+type CloseRoom    = Record<string, never>;             // {} — chỉ host, đóng phòng ngay
 type Ping         = { ts: number };
 
 // Truyền file
@@ -355,7 +356,8 @@ sequenceDiagram
 
 * Khóa E2EE (`pair_key`, `file_key`) được nạp lại từ IndexedDB — **không chạy lại PAKE**.
 * `session_token` mới thay thế token cũ sau mỗi lần reconnect.
-* Hết `disconnect_grace` → relay xóa peer; host hết grace → `ROOM_CLOSED` cho mọi người nhận.
+* Hết `disconnect_grace` → relay xóa peer; host hết grace → `ROOM_CLOSED(host_left)` cho mọi người nhận.
+* Host bấm rời phòng → gửi `CLOSE_ROOM` rồi đóng kết nối (đang mất mạng thì chờ nối lại tối đa 5 s để gửi; không kịp thì phòng tự đóng khi hết grace). Tải lại trang hoặc `suspend_room` **không** gửi `CLOSE_ROOM`.
 
 ## 8. Xử lý lỗi phía client
 

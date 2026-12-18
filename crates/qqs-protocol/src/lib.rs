@@ -18,10 +18,10 @@ mod msg_type;
 
 pub use binary::{DataChunk, FileDone, FileId, KeyWrap, NONCE_LEN, TAG_LEN, WrapAlg};
 pub use control::{
-    BudgetMode, Cancel, ChunkAck, ChunkRange, ControlMessage, ErrorCode, ErrorMsg, FileAccept,
-    FileAnnounce, FileAnnounceAck, FileReject, FileVerified, Hello, InviteUpdate, JoinRoom, Kick,
-    Limits, LockRoom, PeerApprove, PeerJoined, PeerLeft, PeerLeftReason, Ping, RejectReason,
-    ResumeRequest, Role, RoomClosed, RoomClosedReason, RoomJoined, SendPolicy,
+    BudgetMode, Cancel, ChunkAck, ChunkRange, CloseRoom, ControlMessage, ErrorCode, ErrorMsg,
+    FileAccept, FileAnnounce, FileAnnounceAck, FileReject, FileVerified, Hello, InviteUpdate,
+    JoinRoom, Kick, Limits, LockRoom, PeerApprove, PeerJoined, PeerLeft, PeerLeftReason, Ping,
+    RejectReason, ResumeRequest, Role, RoomClosed, RoomClosedReason, RoomJoined, SendPolicy,
 };
 pub use error::DecodeError;
 pub use frame::{Frame, FrameDecoder, Message, decode_frame};

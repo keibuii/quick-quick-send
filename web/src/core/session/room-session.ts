@@ -90,7 +90,18 @@ export abstract class RoomSession {
   }
 
   /** Leaves for good and deletes the room's keys and unfinished files. */
-  leave(): void {
+  async leave(): Promise<void> {
+    await this.sayGoodbye();
+    this.end();
+  }
+
+  /** Last words to the relay before leaving for good. */
+  protected sayGoodbye(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** The room is over for this device. */
+  protected end(): void {
     this.over = true;
     this.connection.stop();
   }
@@ -206,7 +217,7 @@ export abstract class RoomSession {
       }
     } else if (message.type === 'ROOM_CLOSED') {
       this.emit({ type: 'room_closed', reason: message.body.reason });
-      this.leave();
+      this.end();
     } else if (message.type === 'ERROR') {
       await this.onRelayError(message.body);
     } else {

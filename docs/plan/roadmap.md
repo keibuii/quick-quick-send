@@ -76,7 +76,8 @@
   - [x] `core/session` — luồng file (`HostSession` / `MemberSession`): `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối–hủy, `KEY_WRAP`, chờ mọi đích trả lời tối đa 30 s rồi phát live lần lượt từng file ("Gửi luôn" để bỏ chờ), gửi lại bản tin bị mất khi reconnect, lưu và resume sau reload ở cả hai phía. Đã thử với relay thật: host + 2 thành viên, 4 file (48 MB), ngắt một thành viên rồi host giữa chừng.
   - [x] `workers/transfer.worker` + `core/client`: chạy phiên ngoài main thread, lệnh / sự kiện có kiểu main ↔ worker, lời mời riêng, mỗi phòng chỉ mở ở một tab. Đã thử bằng Chromium với relay thật, bản build production có CSP: 3 file (404 MB), tắt ngang worker của người nhận giữa chừng rồi resume, hash khớp.
 - [ ] Relay: host vào lại phòng thì báo lại các thành viên đang chờ duyệt (hiện `PEER_JOINED` gửi lúc host mất kết nối bị mất, người đó phải vào lại).
-- [ ] Giao thức: bản tin để host đóng phòng ngay (`ROOM_CLOSED(closed_by_host)`). Hiện host rời phòng thì phòng còn treo hết `disconnect_grace` (10 phút): thành viên phải chờ, và host tạo phòng mới dễ bị `IP_QUOTA_EXCEEDED` vì `max_open_rooms = 2`.
+- [x] Giao thức: `CLOSE_ROOM` (0x0B) để host đóng phòng ngay (`ROOM_CLOSED(closed_by_host)`), thay vì phòng treo hết `disconnect_grace`.
+- [ ] Thành viên rời hẳn vẫn bị giữ chỗ 10 phút (chiếm 1 trong `max_receivers`), host thấy như mất kết nối; `PEER_LEFT` đã có sẵn lý do `left` nhưng chưa có bản tin để thành viên báo rời.
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 

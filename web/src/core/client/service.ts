@@ -83,7 +83,7 @@ export class SessionService {
       return DONE;
     },
     leave_room: async () => {
-      this.room?.session.leave();
+      await this.room?.session.leave();
       await this.room?.ended;
       return DONE;
     },

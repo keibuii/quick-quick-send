@@ -101,7 +101,11 @@ export class MemoryRelay {
     if (!approved && message.type !== 'PAKE_MSG' && message.type !== 'KEY_CONFIRM') {
       throw new Error(`${message.type} from a member not approved yet`);
     }
-    if (message.type === 'PEER_APPROVE') {
+    if (message.type === 'CLOSE_ROOM') {
+      for (const peerId of this.seats.keys()) {
+        this.deliver(peerId, 0, { type: 'ROOM_CLOSED', body: { reason: 'closed_by_host' } });
+      }
+    } else if (message.type === 'PEER_APPROVE') {
       const seat = this.seats.get(to);
       if (seat !== undefined) seat.approved = message.body.approved;
       this.deliver(to, from, message);

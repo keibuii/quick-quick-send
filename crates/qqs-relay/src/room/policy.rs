@@ -38,6 +38,7 @@ const HOST_COMMANDS: &[MsgType] = &[
     MsgType::Kick,
     MsgType::LockRoom,
     MsgType::InviteUpdate,
+    MsgType::CloseRoom,
 ];
 
 /// The only traffic between the host and a member awaiting approval.

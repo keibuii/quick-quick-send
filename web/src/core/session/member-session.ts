@@ -75,12 +75,12 @@ export class MemberSession extends RoomSession {
       if (message.body.approved) {
         await this.save();
       } else {
-        this.leave();
+        this.end();
       }
     } else if (message.type === 'KICK') {
       const { reason } = message.body;
       this.emit(reason === undefined ? { type: 'kicked' } : { type: 'kicked', reason });
-      this.leave();
+      this.end();
     }
   }
 }

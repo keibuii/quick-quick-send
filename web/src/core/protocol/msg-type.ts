@@ -15,6 +15,7 @@ export const MSG_TYPES = {
   LOCK_ROOM: { code: 0x08, kind: 'json' },
   ROOM_CLOSED: { code: 0x09, kind: 'json' },
   INVITE_UPDATE: { code: 0x0a, kind: 'json' },
+  CLOSE_ROOM: { code: 0x0b, kind: 'json' },
   PING: { code: 0x0e, kind: 'json' },
   PONG: { code: 0x0f, kind: 'json' },
   PAKE_MSG: { code: 0x10, kind: 'binary' },

@@ -109,6 +109,27 @@ async fn room_closes_when_the_host_does_not_come_back() {
     assert!(member.out.is_closed());
 }
 
+#[tokio::test]
+async fn room_closes_at_once_when_the_host_says_so() {
+    let mut actor = actor();
+    let (host, mut member) = host_and_member(&mut actor).await;
+    let (tx, rx) = mpsc::channel(8);
+    let room = tokio::spawn(actor.run(rx));
+    tx.send(RoomCmd::Frame {
+        from: HOST,
+        conn: host.conn,
+        frame: Frame::control(0, &ControlMessage::CloseRoom(CloseRoom {})),
+    })
+    .await
+    .expect("actor running");
+    room.await
+        .expect("actor ends without waiting for any timer");
+    let told = member.messages();
+    assert!(matches!(&told[..], [(0, ControlMessage::RoomClosed(c))]
+        if c.reason == RoomClosedReason::ClosedByHost));
+    assert!(member.out.is_closed());
+}
+
 #[tokio::test(start_paused = true)]
 async fn room_closes_at_max_lifetime() {
     let mut actor = actor();

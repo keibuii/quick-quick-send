@@ -196,6 +196,16 @@
       }
     },
     {
+      "name": "close_room",
+      "hex": "010b000000000002000000007b7d",
+      "decoded": {
+        "msg_type": "CLOSE_ROOM",
+        "flags": 0,
+        "peer_id": 0,
+        "payload": {}
+      }
+    },
+    {
       "name": "ping",
       "hex": "010e000000000014000000007b227473223a313736353935313230303030307d",
       "decoded": {

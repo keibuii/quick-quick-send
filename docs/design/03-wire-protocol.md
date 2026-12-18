@@ -72,6 +72,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | `0x08` | `LOCK_ROOM` | H → R | `locked` | Khóa / mở nhận người mới |
 | `0x09` | `ROOM_CLOSED` | R → H, M | `reason` | Phòng đóng; relay đóng kết nối ngay sau đó |
 | `0x0A` | `INVITE_UPDATE` | H → R | `add[]`, `remove[]`, `shared_code` | Đăng ký / thu hồi `invite_id`; bật / tắt vào bằng mã chung |
+| `0x0B` | `CLOSE_ROOM` | H → R | `{}` | Host đóng phòng ngay: relay gửi `ROOM_CLOSED(closed_by_host)` cho mọi peer rồi giải phóng phòng, không chờ `disconnect_grace` |
 | `0x0E` | `PING` / `0x0F` `PONG` | client ↔ R | `ts` | Keepalive, đo RTT |
 
 **Ghép đôi & danh tính** (relay chuyển tiếp nguyên văn theo `peer_id`)
@@ -161,7 +162,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | Bản tin đầu tiên không phải `HELLO` hoặc quá 5 s chưa có `HELLO` | Đóng kết nối |
 | `JOIN_ROOM(role=host)` thiếu / sai `host_token` | `ERROR PROTOCOL_VIOLATION`, đóng kết nối |
 | `JOIN_ROOM` với `invite_id` không còn hiệu lực, hoặc không có `invite_id` khi `shared_code = false` | `ERROR INVITE_INVALID` |
-| Thành viên gửi bản tin chỉ host được gửi (`PEER_APPROVE`, `KICK`, `LOCK_ROOM`, `INVITE_UPDATE`, `ROSTER`) | `ERROR PROTOCOL_VIOLATION`, kick |
+| Thành viên gửi bản tin chỉ host được gửi (`PEER_APPROVE`, `KICK`, `LOCK_ROOM`, `INVITE_UPDATE`, `CLOSE_ROOM`, `ROSTER`) | `ERROR PROTOCOL_VIOLATION`, kick |
 | Thành viên chưa được duyệt gửi bản tin ngoài `HELLO`, `PAKE_MSG`, `KEY_CONFIRM`, `PING` | `ERROR PROTOCOL_VIOLATION` |
 | `FILE_ANNOUNCE` có `targets` vi phạm `send_policy` (vd thành viên gửi cho thành viên khác trong MVP), đích không ở trong phòng / chưa duyệt / là chính chủ file | `FILE_ANNOUNCE_ACK(ok = false, POLICY_VIOLATION)` |
 | Bản tin file từ peer không phải chủ file (`MANIFEST`, `KEY_WRAP`, `DATA_CHUNK`, `FILE_DONE`) | `ERROR PROTOCOL_VIOLATION` |

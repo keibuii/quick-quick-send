@@ -144,6 +144,10 @@ pub struct InviteUpdate {
     pub shared_code: Option<bool>,
 }
 
+/// The host ends the room for everybody; a lost connection never sends this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseRoom {}
+
 /// `PING` / `PONG`; `ts` is ms since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ping {
@@ -264,6 +268,7 @@ pub enum ControlMessage {
     LockRoom(LockRoom),
     RoomClosed(RoomClosed),
     InviteUpdate(InviteUpdate),
+    CloseRoom(CloseRoom),
     Ping(Ping),
     Pong(Ping),
     FileAnnounce(FileAnnounce),
@@ -330,6 +335,7 @@ control_messages!(
     LockRoom,
     RoomClosed,
     InviteUpdate,
+    CloseRoom,
     Ping,
     FileAnnounce,
     FileAnnounceAck,

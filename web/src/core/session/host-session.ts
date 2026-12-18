@@ -1,11 +1,14 @@
 // The host's session: pairs and approves members, offers files to them.
 
-import type { Message } from '../protocol';
+import { encodeFrame, encodeMessage, type Message } from '../protocol';
 import type { StoredPeer } from '../storage/sessions';
 import { toBase64Url } from '../crypto';
 import type { HostCode } from './host-code';
 import { HostPeers } from './host-peers';
 import { RoomSession, type SessionDeps } from './room-session';
+
+/** How long leaving may wait for a connection. */
+const GOODBYE_TIMEOUT_MS = 5000;
 
 export interface HostOptions {
   roomCode: string;
@@ -83,6 +86,18 @@ export class HostSession extends RoomSession {
   /** Offers files to `targets`, by default every approved member online. */
   sendFiles(files: readonly File[], targets = this.peers.approvedPeers()): Promise<void> {
     return this.offer(files, targets);
+  }
+
+  /**
+   * Closes the room for everybody; without this the relay keeps it for a
+   * host that merely lost its connection. While disconnected, waits a little
+   * for the next join to say so.
+   */
+  protected override async sayGoodbye(): Promise<void> {
+    const frame = encodeFrame(encodeMessage(0, { type: 'CLOSE_ROOM', body: {} }));
+    const sent = this.connection.port.sendControl(frame).catch(() => undefined);
+    const timeout = new Promise((resolve) => setTimeout(resolve, GOODBYE_TIMEOUT_MS));
+    await Promise.race([sent, timeout]);
   }
 
   protected pairKeyOf(peerId: number): CryptoKey | undefined {

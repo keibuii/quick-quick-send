@@ -177,6 +177,7 @@ impl RoomActor {
             MsgType::Kick => self.on_kick(&frame),
             MsgType::LockRoom => self.on_lock(&frame),
             MsgType::InviteUpdate => self.on_invite_update(&frame),
+            MsgType::CloseRoom => self.closing = Some(RoomClosedReason::ClosedByHost),
             MsgType::FileAnnounce => self.on_announce(from, &frame),
             MsgType::Manifest => self.on_manifest(from, &frame),
             MsgType::KeyWrap => self.on_key_wrap(from, &frame),

@@ -13,9 +13,9 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use futures_util::FutureExt;
 use qqs_protocol::{
-    ControlMessage, DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileAnnounce, FileId, Frame, FrameLimits,
-    KeyWrap, Kick, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason, Ping, Role,
-    RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
+    CloseRoom, ControlMessage, DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileAnnounce, FileId, Frame,
+    FrameLimits, KeyWrap, Kick, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason, Ping,
+    Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;

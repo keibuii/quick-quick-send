@@ -208,6 +208,32 @@ it('resumes a saved room with a new code and the old settings', async () => {
   expect(await reloaded.failure('resume_room', target)).toBe('NO_ROOM');
 });
 
+it('closes the room for everybody when the host leaves', async () => {
+  const { relay, hostTab, created } = await hosting();
+  const { member, memberTab } = await join(relay, { kind: 'pin', pin: created.code.pin });
+  await member.next('joined');
+  await hostTab.do('leave_room', null);
+  expect((await member.next('room_closed')).reason).toBe('closed_by_host');
+  expect(await memberTab.do('saved_rooms', null)).toEqual([]);
+});
+
+it('closes the room when the host leaves during a lost connection', async () => {
+  const { relay, hostTab, created } = await hosting();
+  const { member } = await join(relay, { kind: 'pin', pin: created.code.pin });
+  await member.next('joined');
+  relay.drop(1);
+  await hostTab.do('leave_room', null);
+  expect((await member.next('room_closed')).reason).toBe('closed_by_host');
+});
+
+it('keeps the room while the host is only suspended', async () => {
+  const { relay, hostTab, created } = await hosting();
+  const { member } = await join(relay, { kind: 'pin', pin: created.code.pin });
+  await member.next('joined');
+  await hostTab.do('suspend_room', null);
+  expect(member.events.map((e) => e.type)).not.toContain('room_closed');
+});
+
 it('keeps to one room per worker and one tab per room', async () => {
   const { host, hostTab } = await hosting();
   const target = { relay: RELAY, roomCode: ROOM, deviceName: 'Host' };
