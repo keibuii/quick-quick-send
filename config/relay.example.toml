@@ -49,7 +49,7 @@ lag_timeout               = "2s"    # total time one receiver may hold back the 
 global_buffer             = "2GiB"  # leaves RAM for the OS, kernel UDP/TCP buffers and QUIC
 
 [bandwidth]
-global_egress        = "400Mbit/s"  # tune after benchmarking (WebSocket can go higher)
+global_egress        = "400Mbit/s"  # pre-benchmark guess; retune on the VPS (docs/design/07-limits-and-quota.md)
 room_egress_max      = "200Mbit/s"  # one room never takes more than half the bandwidth
 # Rooms that are transferring share global_egress equally (fair share), so big rooms cannot starve small ones.
 

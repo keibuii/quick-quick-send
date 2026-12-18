@@ -83,6 +83,7 @@
 - [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
 - [ ] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.
+- [ ] Đo card mạng VPS bằng `iperf3`, chỉnh `global_egress` / `room_egress_max` theo [07](../design/07-limits-and-quota.md#vì-sao-trần-băng-thông-là-400--200-mbits).
 
 **Tiêu chí hoàn thành:** các mục **Transport** và **Resume** trong [test-plan](test-plan.md) pass trên môi trường production.
 

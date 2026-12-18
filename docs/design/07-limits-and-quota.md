@@ -46,7 +46,7 @@ lag_timeout               = "2s"    # tổng thời gian 1 người nhận đư�
 global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
 
 [bandwidth]
-global_egress        = "400Mbit/s"  # chỉnh sau benchmark (WebSocket có thể cao hơn)
+global_egress        = "400Mbit/s"  # ước lượng trước benchmark; chỉnh khi lên VPS (xem "Vì sao trần băng thông...")
 room_egress_max      = "200Mbit/s"  # một phòng không chiếm quá nửa băng thông
 # Các phòng đang truyền chia đều global_egress (fair share); phòng nhỏ không bị phòng lớn chèn.
 
@@ -81,6 +81,23 @@ keep_alive           = "10s"
 * Trường hợp thường gặp (ảnh/video 200 MB × 2 người = 400 MB): ~**20 000 lần / tháng**.
 * Một IP mỗi ngày: upload tối đa 10 GB, khiến relay gửi ra tối đa 40 GB.
 * Thành viên gửi ngược cho host dùng **chung** `max_room_upload` / `max_room_egress` của phòng; quota `per_ip` tính theo IP của chính chủ file.
+
+
+## Vì sao trần băng thông là 400 / 200 Mbit/s
+Hai con số `[bandwidth]` là **ước lượng an toàn đặt trước benchmark**, chưa tính từ số đo:
+* `global_egress = 400Mbit/s`: khoảng 40% card mạng ~1 Gbit/s của A1 1 OCPU (con số Oracle công bố, chưa đo), chừa chỗ cho chiều vào relay, TLS và dịch vụ khác trong tài khoản, lúc chưa biết 1 core chịu được bao nhiêu.
+* `room_egress_max = 200Mbit/s`: một nửa `global_egress`, để một phòng lớn không chiếm hết server.
+
+Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) cho thấy:
+* **CPU không phải giới hạn:** 1,2 Gbit/s ra tốn ~40–45% một core A1 với WebSocket (quy đổi từ M1). Lo ngại CPU khi đặt 400 Mbit/s là thừa.
+* **Giới hạn thật là card mạng và ngân sách egress.** Chạy liên tục ở 400 Mbit/s đốt hết ngân sách một ngày (~270 GB) trong ~1,5 giờ; việc giữ ngân sách thuộc về chế độ tiết kiệm / tạm dừng ở trên, không thuộc trần băng thông.
+* **Trần phòng ít khi chạm:** tải lên của người dùng (4G ~10–20 Mbit/s, cáp quang ~100 Mbit/s) thường thấp hơn 200 Mbit/s; chỉ chạm khi người gửi mạng mạnh gửi cho nhiều người (5 người nhận → ~40 Mbit/s mỗi người).
+
+**Cách chỉnh khi relay lên VPS thật (Giai đoạn 3):**
+1. Đo card mạng thật của máy bằng `iperf3` (bài B1 trong [test-plan](../plan/test-plan.md#2-benchmark-hạ-tầng-giai-đoạn-0)).
+2. `global_egress` ≈ 70–80% số đo (vd đo 1 Gbit/s → 700–800 Mbit/s).
+3. `room_egress_max` ≈ một nửa `global_egress` (vd 300–400 Mbit/s), giữ quy tắc một phòng không chiếm quá nửa.
+4. Ghi số đo và giá trị mới vào `docs/plan/benchmarks/` và cập nhật mục này.
 
 ## Chế độ theo ngân sách băng thông
 
