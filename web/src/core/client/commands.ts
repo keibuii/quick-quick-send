@@ -95,7 +95,7 @@ export type LocalCode =
   | 'NO_ROOM'
   /** A room is open already: leave it first. */
   | 'ROOM_OPEN'
-  /** Open in another tab. */
+  /** Another tab has a room open: one room at a time. */
   | 'ROOM_IN_USE'
   /** The secret in the link is damaged. */
   | 'BAD_LINK'

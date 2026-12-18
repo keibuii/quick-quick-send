@@ -57,7 +57,9 @@ class Browser {
   readonly events: RoomEvent[] = [];
   readonly urls: string[] = [];
   online = true;
-  private readonly locked = new Set<string>();
+  /** Rooms this browser asked the relay for. */
+  roomsCreated = 0;
+  private locked = false;
   private readonly database = openDatabase(new IDBFactory());
   private readonly root = new MemoryDirectory();
 
@@ -90,15 +92,20 @@ class Browser {
         this.urls.push(url);
         return Promise.resolve(this.online ? ok(this.relay.connect()) : err('offline'));
       },
-      lockRoom: (roomCode) => {
-        if (this.locked.has(roomCode)) return Promise.resolve(null);
-        this.locked.add(roomCode);
-        return Promise.resolve(() => this.locked.delete(roomCode));
+      lockRoom: () => {
+        if (this.locked) return Promise.resolve(null);
+        this.locked = true;
+        return Promise.resolve(() => {
+          this.locked = false;
+        });
       },
       emit: (event) => {
         port.postMessage({ kind: 'event', event });
       },
-      fetch: () => Promise.resolve(new Response(JSON.stringify(CREATED), { status: 201 })),
+      fetch: () => {
+        this.roomsCreated += 1;
+        return Promise.resolve(new Response(JSON.stringify(CREATED), { status: 201 }));
+      },
       session: {
         freeBytes: () => Promise.resolve(null),
         tuning: { ackDelayMs: 5, quietAfterDoneMs: 10, stallMs: 60 },
@@ -283,11 +290,30 @@ it('pairs with somebody who joined while the host was away', async () => {
   expect(member.events.map((e) => e.type)).not.toContain('pairing_failed');
 });
 
-it('keeps to one room per worker and one tab per room', async () => {
+it('keeps a browser to one room at a time, across its tabs', async () => {
   const { host, hostTab } = await hosting();
-  const target = { relay: RELAY, roomCode: ROOM, deviceName: 'Host' };
-  expect(await hostTab.failure('resume_room', target)).toBe('ROOM_OPEN');
-  expect(await host.tab().failure('resume_room', target)).toBe('ROOM_IN_USE');
+  const another = { relay: RELAY, roomCode: '7350', deviceName: 'Host' };
+  const joining = { ...another, credential: { kind: 'pin', pin: '123456' } } as const;
+  const creating = { relay: RELAY, deviceName: 'Host', sharedCode: true };
+  const otherTab = host.tab();
+  expect(await hostTab.failure('join_room', joining)).toBe('ROOM_OPEN');
+  expect(await otherTab.failure('join_room', joining)).toBe('ROOM_IN_USE');
+  expect(await otherTab.failure('create_room', creating)).toBe('ROOM_IN_USE');
+  expect(host.roomsCreated).toBe(1);
+
+  await hostTab.do('leave_room', null);
+  await otherTab.do('join_room', joining);
+});
+
+it('can open a room after a failed attempt', async () => {
+  const { relay } = await hosting();
+  const browser = new Browser(relay);
+  const target = { relay: RELAY, roomCode: ROOM, deviceName: 'Lan' };
+  const damaged = { kind: 'link', secret: 'not a secret' } as const;
+  expect(await browser.tab().failure('join_room', { ...target, credential: damaged })).toBe(
+    'BAD_LINK',
+  );
+  await browser.tab().do('join_room', { ...target, credential: { kind: 'pin', pin: '123456' } });
 });
 
 it('refuses commands that do not apply', async () => {

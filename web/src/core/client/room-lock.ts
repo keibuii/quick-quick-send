@@ -1,16 +1,13 @@
-// One tab per room: two tabs would keep taking the connection from each other.
+// One room at a time in the whole browser, whichever tab it is open in.
 
-/** Frees the room for other tabs. */
+/** Lets this browser open a room again. */
 export type Release = () => void;
 
-/** `null` if another tab has the room. Freed by the browser if the tab goes away. */
-export function lockRoom(
-  roomCode: string,
-  locks: LockManager = navigator.locks,
-): Promise<Release | null> {
+/** `null` if another tab has a room open. Freed by the browser if the tab goes away. */
+export function lockRoom(locks: LockManager = navigator.locks): Promise<Release | null> {
   return new Promise((resolve, reject) => {
     locks
-      .request(`qqs-room-${roomCode}`, { ifAvailable: true }, (lock) => {
+      .request('qqs-room', { ifAvailable: true }, (lock) => {
         if (lock === null) {
           resolve(null);
           return undefined;

@@ -40,7 +40,7 @@ Main ↔ worker giao tiếp bằng message có kiểu (`core/client/commands.ts`
 * **Lệnh** (main → worker) có `id`, luôn nhận lại đúng một trả lời `Result`; lỗi là giá trị, không ném ngoại lệ. Worker không khởi động được → mọi lệnh trả `UNSUPPORTED`.
 * **Sự kiện** (worker → main): `RoomEvent` của `core/session`.
 * Nội dung file không đi qua message: main gửi `File`, worker trả `File` trỏ vào OPFS; trình duyệt chỉ chuyển tham chiếu, không copy dữ liệu. Không gửi khóa hay `session_token` ra main thread; chỉ có PIN và secret của link mà host cần hiển thị.
-* Mỗi worker một phòng; mỗi phòng chỉ mở ở một tab (Web Locks), tab thứ hai nhận `ROOM_IN_USE`.
+* **Mỗi trình duyệt chỉ ở một phòng tại một thời điểm**, dù là host hay thành viên: một khóa Web Locks chung cho mọi tab, lấy trước khi gọi relay. Cùng tab → `ROOM_OPEN`, tab khác → `ROOM_IN_USE`; muốn vào phòng khác phải rời phòng hiện tại (host rời = đóng phòng). Không có tài khoản nên không chặn được người dùng hai thiết bị hoặc hai trình duyệt.
 * Worker dọn dữ liệu hết hạn (§5) lúc khởi động. App phải gọi `suspend_room` trước khi tải lại để cập nhật.
 * Sau khi tải lại, host có mã chung **mới** (PIN / secret chỉ nằm trong bộ nhớ) và các lời mời cũ chưa dùng mất hiệu lực; thành viên đã duyệt không phải ghép đôi lại.
 

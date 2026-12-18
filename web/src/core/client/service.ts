@@ -33,7 +33,7 @@ export interface ServiceDeps {
   db: IDBDatabase;
   root: OpfsDirectory;
   connect(url: string): Promise<Result<Transport, unknown>>;
-  lockRoom(roomCode: string): Promise<Release | null>;
+  lockRoom(): Promise<Release | null>;
   emit(event: RoomEvent): void;
   fetch?: typeof fetch;
   /** Timings, for tests. */
@@ -68,15 +68,15 @@ export class SessionService {
 
   private readonly handlers: Handlers = {
     limits: ({ relay }) => fetchLimits(relay, this.deps.fetch),
-    create_room: (args) => this.opened(() => this.createRoom(args)),
-    join_room: (args) => this.opened(() => this.joinRoom(args)),
+    create_room: (args) => this.opened((release) => this.createRoom(args, release)),
+    join_room: (args) => this.opened((release) => this.joinRoom(args, release)),
     saved_rooms: async () => {
       const sessions = await listSessions(this.deps.db);
       return ok(
         sessions.map((s) => ({ roomCode: s.room_code, role: s.role, createdAt: s.created_at })),
       );
     },
-    resume_room: (args) => this.opened(() => this.resumeRoom(args)),
+    resume_room: (args) => this.opened((release) => this.resumeRoom(args, release)),
     suspend_room: async () => {
       this.room?.stopper.abort();
       await this.room?.ended;
@@ -126,11 +126,10 @@ export class SessionService {
     },
   };
 
-  private async createRoom({
-    relay,
-    deviceName,
-    sharedCode,
-  }: Args<'create_room'>): Promise<Reply<'create_room'>> {
+  private async createRoom(
+    { relay, deviceName, sharedCode }: Args<'create_room'>,
+    release: Release,
+  ): Promise<Reply<'create_room'>> {
     const created = await createRoom(relay, { shared_code: sharedCode }, this.deps.fetch);
     if (!created.ok) {
       return created;
@@ -138,30 +137,27 @@ export class SessionService {
     const { room_code: roomCode, host_token: hostToken, limits } = created.value;
     const code = new HostCode(sharedCode);
     const options = { roomCode, hostToken, deviceName, code };
-    const started = await this.start(relay, roomCode, (deps) => new HostSession(deps, options));
-    return started ? ok({ roomCode, code: shown(code), limits }) : IN_USE;
+    this.start(relay, release, (deps) => new HostSession(deps, options));
+    return ok({ roomCode, code: shown(code), limits });
   }
 
-  private async joinRoom({
-    relay,
-    roomCode,
-    deviceName,
-    credential,
-  }: Args<'join_room'>): Promise<Reply<'join_room'>> {
+  private joinRoom(
+    { relay, roomCode, deviceName, credential }: Args<'join_room'>,
+    release: Release,
+  ): Reply<'join_room'> {
     const pairing = pairingOf(credential);
     if (pairing === null) {
       return failure('BAD_LINK', 'the secret in the link is damaged');
     }
     const options = { roomCode, deviceName, ...pairing };
-    const started = await this.start(relay, roomCode, (deps) => new MemberSession(deps, options));
-    return started ? DONE : IN_USE;
+    this.start(relay, release, (deps) => new MemberSession(deps, options));
+    return DONE;
   }
 
-  private async resumeRoom({
-    relay,
-    roomCode,
-    deviceName,
-  }: Args<'resume_room'>): Promise<Reply<'resume_room'>> {
+  private async resumeRoom(
+    { relay, roomCode, deviceName }: Args<'resume_room'>,
+    release: Release,
+  ): Promise<Reply<'resume_room'>> {
     const saved = await loadSession(this.deps.db, roomCode);
     if (saved === undefined) {
       return NO_ROOM;
@@ -171,28 +167,22 @@ export class SessionService {
       // Never used: the pair key was saved, so there is no pairing.
       const pairing = { mode: PAKE_MODE.pin, password: new Uint8Array(0), inviteId: null };
       const options = { roomCode, deviceName, ...pairing };
-      const make = (deps: SessionDeps) => new MemberSession(deps, options);
-      return (await this.start(relay, roomCode, make, saved)) ? ok({ role, code: null }) : IN_USE;
+      this.start(relay, release, (deps) => new MemberSession(deps, options), saved);
+      return ok({ role, code: null });
     }
     const code = new HostCode(saved.shared_code ?? true);
     const options = { roomCode, hostToken: saved.host_token ?? '', deviceName, code };
-    const make = (deps: SessionDeps) => new HostSession(deps, options);
-    return (await this.start(relay, roomCode, make, saved))
-      ? ok({ role, code: shown(code) })
-      : IN_USE;
+    this.start(relay, release, (deps) => new HostSession(deps, options), saved);
+    return ok({ role, code: shown(code) });
   }
 
-  /** `false` if another tab has the room. */
-  private async start(
+  /** Frees the lock when the session ends. */
+  private start(
     relay: string,
-    roomCode: string,
+    release: Release,
     make: (deps: SessionDeps) => HostSession | MemberSession,
     saved?: SessionRecord,
-  ): Promise<boolean> {
-    const release = await this.deps.lockRoom(roomCode);
-    if (release === null) {
-      return false;
-    }
+  ): void {
     const { db, root } = this.deps;
     const session = make({
       ...this.deps.session,
@@ -214,21 +204,30 @@ export class SessionService {
       }),
     };
     this.room = room;
-    return true;
   }
 
+  /** Locks before `open` runs, so the relay never gets a room this browser may not use. */
   private async opened<T>(
-    open: () => Promise<Result<T, CommandFailure>>,
+    open: (release: Release) => Result<T, CommandFailure> | Promise<Result<T, CommandFailure>>,
   ): Promise<Result<T, CommandFailure>> {
-    if (this.room !== null || this.opening) {
+    if (this.inUse() || this.opening) {
       return failure('ROOM_OPEN', 'leave the open room first');
     }
     this.opening = true;
+    let release: Release | null = null;
     try {
-      return await open();
+      release = await this.deps.lockRoom();
+      return release === null ? IN_USE : await open(release);
     } finally {
       this.opening = false;
+      if (!this.inUse()) {
+        release?.();
+      }
     }
+  }
+
+  private inUse(): boolean {
+    return this.room !== null;
   }
 
   private host(): HostSession | null {
@@ -259,7 +258,7 @@ function failure(code: LocalCode, message: string): Result<never, CommandFailure
 
 const DONE = ok(null);
 const NO_ROOM = failure('NO_ROOM', 'no such room is open');
-const IN_USE = failure('ROOM_IN_USE', 'the room is open in another tab');
+const IN_USE = failure('ROOM_IN_USE', 'another tab has a room open');
 
 function shown(code: HostCode): SharedCode {
   return {
