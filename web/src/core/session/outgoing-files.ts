@@ -115,6 +115,11 @@ export class OutgoingFiles {
     return true;
   }
 
+  /** Broadcasts without waiting for targets that have not answered. */
+  startNow(fileId: FileId): void {
+    this.files.get(fileId)?.startNow();
+  }
+
   onAnnounceAck(ack: ControlBody<'FILE_ANNOUNCE_ACK'>): void {
     this.announcer.onAck(ack);
   }
@@ -127,7 +132,6 @@ export class OutgoingFiles {
     switch (message.type) {
       case 'FILE_ACCEPT':
         await file.engine.accept(from);
-        this.startLive(file);
         return;
       case 'FILE_REJECT':
         file.engine.reject(from);
@@ -201,6 +205,9 @@ export class OutgoingFiles {
       emit: (event) => {
         this.deps.emit(event);
       },
+      onReady: () => {
+        this.queueLive(outgoing);
+      },
       onSettled: (complete) => {
         this.files.delete(fileId);
         // Frees the sender slot the relay keeps until FILE_DONE or CANCEL.
@@ -218,16 +225,10 @@ export class OutgoingFiles {
       await this.sendManifest(peerId, [file]);
     }
     await file.engine.resume();
-    this.startLive(file);
   }
 
-  /** Once some target has the key. Live broadcasts run one after another, in that order. */
-  private startLive(file: OutgoingFile): void {
-    const wanted = [...file.record.targets.values()].includes('receiving');
-    if (!wanted || file.started || file.signal.aborted) {
-      return;
-    }
-    file.started = true;
+  /** Live broadcasts run one after another, in the order they became ready. */
+  private queueLive(file: OutgoingFile): void {
     this.liveQueue = this.liveQueue.then(async () => {
       try {
         await file.engine.broadcast(file.signal);

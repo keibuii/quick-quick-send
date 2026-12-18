@@ -98,6 +98,11 @@ export abstract class RoomSession {
     await this.files?.incoming.reject(fileId);
   }
 
+  /** Sends a file now instead of waiting for targets that have not answered. */
+  startNow(fileId: FileId): void {
+    this.files?.outgoing.startNow(fileId);
+  }
+
   /** Cancels a file in either direction. */
   async cancelFile(fileId: FileId): Promise<void> {
     if ((await this.files?.outgoing.cancel(fileId)) === false) {

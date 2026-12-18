@@ -255,7 +255,8 @@ async function sendChunk(ctx: SendContext, f: OutgoingFile, i: number, plain: Ui
 ```
 
 * **Gửi lại:** `RESUME_REQUEST(X)` đưa các khoảng `missing` vào hàng đợi `f.resends` (gộp trùng). `drainResends` đọc lại chunk từ file, mã hóa lại (ciphertext giống hệt nhờ nonce tất định) và gửi với `peerId = X`. Chunk gửi lại **không** cập nhật hasher.
-* **Thứ tự:** file bắt đầu phát khi có đích đầu tiên đồng ý; mỗi lúc chỉ phát live **một** file, các file sau xếp hàng (phần gửi bù không chặn hàng đợi). Mọi đích từ chối / rời trước khi phát xong → `CANCEL` để trả chỗ `max_concurrent_senders`.
+* **Khi nào bắt đầu phát:** phải có ít nhất một đích đã đồng ý, **và** một trong ba: mọi đích trong `targets` đã trả lời (đồng ý / từ chối / rời phòng); hết 30 s kể từ lần đồng ý đầu tiên (`ACCEPT_WAIT_MS`); chủ file bấm "Gửi luôn". Ai đồng ý trước lúc phát thì dùng chung một lần upload, ai đồng ý sau thì phải gửi bù riêng. Một đích thì không có bước chờ.
+* **Thứ tự:** mỗi lúc chỉ phát live **một** file, các file sau xếp hàng (phần gửi bù không chặn hàng đợi). Mọi đích từ chối / rời trước khi phát xong → `CANCEL` để trả chỗ `max_concurrent_senders`.
 * **Người accept muộn:** chỉ cần `KEY_WRAP` (kèm `FILE_DONE` nếu đã phát xong) rồi để họ tự `RESUME_REQUEST` phần còn thiếu.
 * **Người được duyệt sau `FILE_ANNOUNCE`:** không nằm trong `targets` (relay chỉ nhận đích đã duyệt), nên host phải mời lại file cho họ bằng một `FILE_ANNOUNCE` mới.
 * **Hủy:** `CANCEL {file_id}` → dừng vòng gửi, relay hủy subscription của file.

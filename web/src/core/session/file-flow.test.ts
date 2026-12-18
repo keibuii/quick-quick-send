@@ -138,7 +138,7 @@ async function received(device: Device<HostSession | MemberSession>, fileId: Fil
 
 describe('file flow', () => {
   it('sends several files to every member that accepts', async () => {
-    const { host, members } = await room(2);
+    const { relay, host, members } = await room(2);
     const sent = [fileOf('a.png', 5000), fileOf('ảnh/../b.png', 1024), fileOf('empty.txt', 0)];
     await host.session.sendFiles(sent.map(({ file }) => file));
     for (const member of members) {
@@ -155,6 +155,8 @@ describe('file flow', () => {
         expect(await received(member, offer.file.fileId)).toEqual(sent[i]?.data);
       }
     }
+    // Everybody answered in time: each chunk went up once for both (5 + 1 + 0).
+    expect(relay.chunks).toBe(6);
     await host.next('send_progress');
     expect(await listTransfers(host.db, ROOM)).toEqual([]);
   });
@@ -173,13 +175,17 @@ describe('file flow', () => {
   });
 
   it('serves a member that accepts after everyone else is done', async () => {
-    const { host, members } = await room(2);
+    const { relay, host, members } = await room(2);
     const { file, data } = fileOf('late.png', 4000);
     await host.session.sendFiles([file]);
     const [first, late] = members;
     if (first === undefined || late === undefined) throw new Error('two members');
     const offer = await first.next('file_offered');
     await first.session.acceptFile(offer.file.fileId);
+    // The second member has not answered: nothing is sent until the host insists.
+    await host.next('send_waiting');
+    expect(relay.chunks).toBe(0);
+    host.session.startNow(offer.file.fileId);
     await first.next('file_received');
     await late.next('file_offered');
     await late.session.acceptFile(offer.file.fileId);

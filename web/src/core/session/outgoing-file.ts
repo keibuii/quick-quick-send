@@ -5,8 +5,10 @@ import { deleteTransfer, saveTransfer, type OutgoingTransfer } from '../storage/
 import { blobChunkSource } from '../transfer/chunker';
 import type { FramePort } from '../transfer/ports';
 import { SenderEngine, type SenderProgress } from '../transfer/sender';
+import { ACCEPT_WAIT_MS } from '../transfer/tuning';
 import type { FileEvent } from './file-events';
 import type { ManifestEntry } from './manifest';
+import { StartGate } from './start-gate';
 
 const SAVE_INTERVAL_MS = 1000;
 const REPORT_INTERVAL_MS = 200;
@@ -17,14 +19,15 @@ export interface OutgoingFileDeps {
   ownPeerId: number;
   pairKeyOf(peerId: number): CryptoKey | undefined;
   emit(event: FileEvent): void;
+  /** Time to broadcast: the targets that accepted have the file key. */
+  onReady(): void;
   /** No target is left. `complete` is false if FILE_DONE never went out. */
   onSettled(complete: boolean): void;
 }
 
 export class OutgoingFile {
   readonly engine: SenderEngine;
-  /** Queued for, in, or past the live phase. */
-  started = false;
+  private readonly gate: StartGate;
   private readonly stopper = new AbortController();
   private progress: SenderProgress | null = null;
   private settled = false;
@@ -37,6 +40,19 @@ export class OutgoingFile {
     fileKey: CryptoKey,
     private readonly deps: OutgoingFileDeps,
   ) {
+    this.gate = new StartGate({
+      waitMs: ACCEPT_WAIT_MS,
+      start: () => {
+        deps.onReady();
+      },
+      onWaiting: () => {
+        deps.emit({ type: 'send_waiting', fileId: record.file_id, startsInMs: ACCEPT_WAIT_MS });
+      },
+    });
+    if (record.live_sent > 0) {
+      // Under way before a reload: nobody is waited for any more.
+      this.gate.skip();
+    }
     this.engine = new SenderEngine({
       file: {
         fileId: record.file_id,
@@ -59,6 +75,11 @@ export class OutgoingFile {
     return this.stopper.signal;
   }
 
+  /** Broadcast without waiting for targets that have not answered. */
+  startNow(): void {
+    this.gate.skip();
+  }
+
   save(): Promise<void> {
     return this.settled || this.signal.aborted
       ? Promise.resolve()
@@ -67,6 +88,7 @@ export class OutgoingFile {
 
   /** Stops sending but keeps the record, so a reload can continue. */
   async suspend(): Promise<void> {
+    this.gate.close();
     await this.saver.flush();
     this.stopper.abort();
   }
@@ -74,6 +96,7 @@ export class OutgoingFile {
   /** Stops sending for good. */
   async discard(): Promise<void> {
     this.settled = true;
+    this.gate.close();
     this.stopper.abort();
     await deleteTransfer(this.deps.db, this.record.room_code, this.record.file_id);
   }
@@ -91,6 +114,8 @@ export class OutgoingFile {
       void this.reporter.flush();
       void this.discard();
       this.deps.onSettled(this.engine.liveDone);
+    } else {
+      this.gate.update([...this.record.targets.values()]);
     }
   }
 

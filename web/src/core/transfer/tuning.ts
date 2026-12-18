@@ -27,3 +27,6 @@ export const RECEIVER_TUNING: ReceiverTuning = {
 
 /** Resent chunks sent between two live chunks, so resends never starve the broadcast. */
 export const RESENDS_PER_LIVE_CHUNK = 2;
+
+/** After the first accept, wait this long for the other targets before broadcasting. */
+export const ACCEPT_WAIT_MS = 30_000;

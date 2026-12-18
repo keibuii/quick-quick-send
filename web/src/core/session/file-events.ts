@@ -34,6 +34,8 @@ export type FileEvent =
   | { type: 'file_announced'; file: FileInfo; targets: number[] }
   /** The relay refused the announcement; nothing was sent. */
   | { type: 'file_refused'; name: string; code: ErrorCode; message: string }
+  /** Somebody accepted; the others get this long to answer (`startNow` skips it). */
+  | { type: 'send_waiting'; fileId: FileId; startsInMs: number }
   | { type: 'send_progress'; fileId: FileId; sent: number; targets: Map<number, TargetProgress> }
   /** After a reload the `File` is gone: the user has to pick it again. */
   | { type: 'file_needs_source'; file: FileInfo }
