@@ -1,0 +1,258 @@
+# shellcheck shell=bash
+# The setup and config commands of qqs.sh, which sources this file.
+#
+# Changes are made to .env.new and relay.toml.new, which replace the real files
+# only once everything is known to be fine.
+
+readonly NUMBER='[1-9][0-9]{0,7}'
+# What the settings with a name of their own accept.
+readonly DOMAIN_PATTERN='[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
+readonly NETWORK_PATTERN='[A-Za-z0-9_.-]+'
+readonly TRAFFIC_PATTERN="$NUMBER(GB|TB)"
+readonly SPEED_PATTERN="$NUMBER(Mbit/s)?"
+readonly FILE_SIZE_PATTERN='[1-5](GiB)?'
+
+# --- commands ----------------------------------------------------------------
+
+setup() {
+  [[ ! -f .env || ! -f relay.toml ]] || die "already set up; to change something: ./qqs.sh config"
+  open_draft
+  ask_settings
+  save_draft
+  echo
+  echo "Saved in .env (domain, Caddy) and relay.toml (limits)."
+  echo
+  echo "Next:"
+  echo "1. Add this to your Caddyfile and reload Caddy:"
+  echo
+  caddy
+  echo
+  echo "2. ./qqs.sh start"
+}
+
+# config                  asks the setup questions again
+# config list             shows the settings and their values
+# config <name>=<value>…  changes only these
+config() {
+  local caddy_before change
+  caddy_before="$(caddy)"
+  open_draft
+  if [[ "${1:-}" == list ]]; then
+    list_settings
+    return 0
+  elif [[ $# -gt 0 ]]; then
+    for change in "$@"; do
+      [[ "$change" == *=* ]] || die "expected name=value, not \"$change\""
+      change_setting "${change%%=*}" "${change#*=}"
+    done
+  else
+    ask_settings
+  fi
+  if cmp -s .env .env.new && cmp -s relay.toml relay.toml.new; then
+    echo "Nothing changed."
+    return 0
+  fi
+  if is_installed; then check_config relay.toml.new; fi
+  save_draft
+  if [[ "$(caddy)" != "$caddy_before" ]]; then
+    printf '\nReplace the block in your Caddyfile with this one and reload Caddy:\n\n'
+    caddy
+    echo
+  fi
+  apply_settings
+}
+
+apply_settings() {
+  if ! is_installed; then
+    echo "Saved. Next: ./qqs.sh start"
+  elif [[ "${assume_yes:-false}" == true ]] ||
+    [[ "$(ask "Saved. Restart the server now to apply it? y/n" y '[yYnN]')" == [yY] ]]; then
+    restart
+  else
+    echo "It applies after ./qqs.sh restart."
+  fi
+}
+
+list_settings() {
+  cat <<TEXT
+domain=$(setting QQS_DOMAIN)
+network=$(setting QQS_CADDY_NETWORK)
+relay-port=$(setting QQS_RELAY_PORT)
+web-port=$(setting QQS_WEB_PORT)
+traffic=$(limit budget.monthly_egress)
+speed=$(limit bandwidth.global_egress)
+file-size=$(limit file.max_file_size)
+
+Any limit of relay.toml also works by its full name:
+TEXT
+  local section="" line
+  while read -r line; do
+    if [[ "$line" =~ ^\[([a-z_]+)\] ]]; then
+      section="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^(# )?([a-z_]+)\ *=\ (.*) ]]; then
+      echo "$section.${BASH_REMATCH[2]}=$(limit "$section.${BASH_REMATCH[2]}")"
+    fi
+  done < relay.toml
+}
+
+# --- draft -------------------------------------------------------------------
+
+open_draft() {
+  trap 'rm -f .env.new relay.toml.new' EXIT
+  if [[ -f .env ]]; then cp .env .env.new; else cp .env.example .env.new; fi
+  if [[ -f relay.toml ]]; then cp relay.toml relay.toml.new; else default_limits > relay.toml.new; fi
+  chmod 644 relay.toml.new # read by another user inside the container
+}
+
+save_draft() {
+  mv .env.new .env
+  mv relay.toml.new relay.toml
+}
+
+# --- questions ---------------------------------------------------------------
+
+# ask <question> <current value> <pattern>: asks until the answer fits.
+ask() {
+  local answer
+  while true; do
+    read -rp "$1${2:+ [$2]}: " answer || die "this needs answers; run it in a terminal"
+    answer="${answer:-$2}"
+    [[ -n "$2" && "$answer" == "$2" || "$answer" =~ ^($3)$ ]] && break
+    echo "  \"$answer\" does not fit here, please try again." >&2
+  done
+  echo "$answer"
+}
+
+ask_settings() {
+  echo "Press Enter to take the value in [brackets]."
+  echo
+  local answer
+  answer="$(ask "Domain people will open, e.g. send.example.com" "$(setting QQS_DOMAIN .env.new)" "$DOMAIN_PATTERN")"
+  change_setting domain "$answer"
+  answer="$(ask_caddy_network)"
+  change_setting network "$answer"
+  if [[ -z "$answer" ]]; then
+    answer="$(ask "Free local port for the relay" "$(setting QQS_RELAY_PORT .env.new)" "$NUMBER")"
+    change_setting relay-port "$answer"
+    answer="$(ask "Free local port for the web app" "$(setting QQS_WEB_PORT .env.new)" "$NUMBER")"
+    change_setting web-port "$answer"
+  fi
+  ask_limit traffic budget.monthly_egress "$TRAFFIC_PATTERN" \
+    "Traffic your server may send per month, e.g. 500GB or 2TB"
+  ask_limit speed bandwidth.global_egress "$SPEED_PATTERN" "Speed the app may use, e.g. 200Mbit/s"
+  ask_limit file-size file.max_file_size "$FILE_SIZE_PATTERN" "Largest file, 1GiB to 5GiB"
+}
+
+# The current value may be one that only an editor could have put there: keep it then.
+ask_limit() {
+  local old new
+  old="$(limit "$2")"
+  new="$(ask "$4" "$old" "$3")"
+  [[ "$new" == "$old" ]] || change_setting "$1" "$new"
+}
+
+ask_caddy_network() {
+  local current in_docker=n network
+  current="$(setting QQS_CADDY_NETWORK .env.new)"
+  # Set up before without a network means: Caddy is on this host.
+  [[ -n "$current" || -f .env ]] || current="$(find_caddy_network)"
+  [[ -z "$current" ]] || in_docker=y
+  in_docker="$(ask "Does Caddy run in Docker? y/n" "$in_docker" '[yYnN]')"
+  [[ "$in_docker" == [yY] ]] || return 0
+  [[ -n "$current" ]] || current="$(find_caddy_network)"
+  while true; do
+    network="$(ask "Docker network Caddy is on" "$current" "$NETWORK_PATTERN")"
+    network_exists "$network" && break
+    echo "  There is no network \"$network\"; see: docker network ls" >&2
+  done
+  echo "$network"
+}
+
+network_exists() {
+  docker network inspect "$1" >/dev/null 2>&1
+}
+
+# The network of a running Caddy container; nothing if Caddy is on the host.
+find_caddy_network() {
+  local id
+  id="$(docker ps --format '{{.ID}} {{.Image}} {{.Names}}' |
+    grep -v quicquicsend | grep -i caddy | head -n 1 | cut -d' ' -f1 || true)"
+  [[ -n "$id" ]] || return 0
+  # Containers on the networks Docker creates itself cannot find each other by name.
+  docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$id" |
+    grep -vxE 'bridge|host|none' | grep . | head -n 1 || true
+}
+
+# --- values ------------------------------------------------------------------
+
+change_setting() {
+  case "$1" in
+    domain) need "$1" "$2" "$DOMAIN_PATTERN" && set_address QQS_DOMAIN "$2" ;;
+    network) # empty: Caddy runs on this host
+      [[ -z "$2" ]] || need "$1" "$2" "$NETWORK_PATTERN"
+      [[ -z "$2" ]] || network_exists "$2" || die "there is no Docker network \"$2\""
+      set_address QQS_CADDY_NETWORK "$2"
+      ;;
+    relay-port) need "$1" "$2" "$NUMBER" && set_address QQS_RELAY_PORT "$2" ;;
+    web-port) need "$1" "$2" "$NUMBER" && set_address QQS_WEB_PORT "$2" ;;
+    traffic) need "$1" "$2" "$TRAFFIC_PATTERN" && set_monthly_traffic "$2" ;;
+    speed) need "$1" "$2" "$SPEED_PATTERN" && set_speed "${2%Mbit/s}" ;;
+    file-size) need "$1" "$2" "$FILE_SIZE_PATTERN" && set_limit file.max_file_size "${2%GiB}GiB" ;;
+    *)
+      [[ "$1" == *.* && -n "$(limit "$1")" ]] ||
+        die "there is no setting \"$1\"; see: ./qqs.sh config list"
+      need "$1" "$2" '[A-Za-z0-9_./-]+'
+      set_limit "$1" "$2"
+      ;;
+  esac
+}
+
+need() {
+  [[ "$2" =~ ^($3)$ ]] || die "\"$2\" does not fit $1"
+}
+
+set_monthly_traffic() {
+  local gigabytes="${1%?B}"
+  [[ "$1" != *TB ]] || gigabytes=$((gigabytes * 1000))
+  set_limit budget.monthly_egress "$1"
+  # An average day, and half as much again for busy ones.
+  set_limit budget.daily_egress "$((gigabytes * 1000 / 20))MB"
+}
+
+set_speed() {
+  set_limit bandwidth.global_egress "$1Mbit/s"
+  set_limit bandwidth.room_egress_max "$(($1 * 1000 / 2))Kbit/s"
+}
+
+# Every limit with its default, commented out: only lines the owner changes
+# count, so new defaults and new settings arrive with an update.
+default_limits() {
+  echo "# Limits of this server. Remove the # in front of a line to change it,"
+  echo "# then run ./qqs.sh restart. Lines with # show the default."
+  echo
+  awk '/^\[/ { shown = !/^\[(server|transport|runtime)/ }
+    shown && /^[a-z]/ { $0 = "# " $0 }
+    shown' relay.example.toml
+}
+
+# limit <section>.<key>: the value, whether it is set or still the default.
+limit() {
+  sed -nE "/^\[${1%.*}\]/,/^\[/ s/^(# )?${1#*.} *= (\"([^\"]*)\"|([^ ]*)).*/\3\4/p" relay.toml.new
+}
+
+# The same key can exist in two sections. Quotes stay as they are in the file.
+set_limit() {
+  [[ "$(limit "$1")" != "$2" ]] || return 0
+  local changed line="^(# )?(${1#*.} *= )"
+  changed="$(sed -E "/^\[${1%.*}\]/,/^\[/ {
+    s|$line\"[^\"]*\"|\2\"$2\"|
+    s|${line}[^\" ]+|\2$2|
+  }" relay.toml.new)"
+  echo "$changed" > relay.toml.new
+}
+
+set_address() {
+  local changed
+  changed="$(sed "s|^$1=.*|$1=$2|" .env.new)"
+  echo "$changed" > .env.new
+}

@@ -36,7 +36,7 @@ RUN pnpm exec vite build
 FROM web-build AS kit
 WORKDIR /kit
 ARG QQS_IMAGE
-COPY deploy/docker/qqs.sh deploy/docker/compose*.yaml deploy/docker/.env.example config/relay.example.toml ./
+COPY deploy/docker/qqs.sh deploy/docker/settings.sh deploy/docker/compose*.yaml deploy/docker/.env.example config/relay.example.toml ./
 RUN sed -i "s|^QQS_IMAGE=.*|QQS_IMAGE=${QQS_IMAGE:?}|" .env.example
 
 FROM debian:bookworm-slim AS relay
