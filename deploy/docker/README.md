@@ -26,6 +26,7 @@ Both services listen only on the Caddy container's network, or on `127.0.0.1` wh
 
 | Command | What it does |
 | :--- | :--- |
+| `./qqs.sh config` | Asks the setup questions again with the current values, then offers a restart |
 | `./qqs.sh start` | Starts the server, also after a reboot if you had stopped it |
 | `./qqs.sh stop` | Stops it |
 | `./qqs.sh restart` | Restarts it and applies changes to `.env` and `relay.toml`, after checking them |
@@ -41,7 +42,7 @@ Rooms live in memory, so stopping or switching versions **ends the open rooms**.
 
 ## Settings
 
-Two files next to the script; `setup` creates them and updates leave them alone. Run `./qqs.sh restart` after a change.
+Two files next to the script; `setup` creates them and updates leave them alone. `./qqs.sh config` changes the usual values; for the rest, edit the files and run `./qqs.sh restart`.
 
 * `.env`: the domain and how to reach Caddy.
 * `relay.toml`: limits such as file size, people per room, rooms per address and monthly traffic. Every line starts with `#` and shows the default; remove the `#` to change it. `relay.example.toml` is the full reference and is replaced by updates.
