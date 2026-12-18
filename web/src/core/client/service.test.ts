@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeAll, expect, it } from 'vitest';
 
-import { ok } from '../../lib/result';
+import { err, ok } from '../../lib/result';
 import { loadPake } from '../crypto';
 import type { RoomEvent } from '../session';
 import { MemoryRelay } from '../session/memory-relay.fixture';
@@ -56,6 +56,7 @@ function workerPorts(): { main: WorkerPort; worker: ClientPort } {
 class Browser {
   readonly events: RoomEvent[] = [];
   readonly urls: string[] = [];
+  online = true;
   private readonly locked = new Set<string>();
   private readonly database = openDatabase(new IDBFactory());
   private readonly root = new MemoryDirectory();
@@ -70,9 +71,11 @@ class Browser {
     return new Tab(client);
   }
 
-  async next<T extends RoomEvent['type']>(type: T) {
+  async next<T extends RoomEvent['type']>(type: T, from = 0) {
     for (let i = 0; i < 600; i += 1) {
-      const event = this.events.find((e): e is Extract<RoomEvent, { type: T }> => e.type === type);
+      const event = this.events
+        .slice(from)
+        .find((e): e is Extract<RoomEvent, { type: T }> => e.type === type);
       if (event !== undefined) return event;
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
@@ -85,7 +88,7 @@ class Browser {
       root: this.root,
       connect: (url) => {
         this.urls.push(url);
-        return Promise.resolve(ok(this.relay.connect()));
+        return Promise.resolve(this.online ? ok(this.relay.connect()) : err('offline'));
       },
       lockRoom: (roomCode) => {
         if (this.locked.has(roomCode)) return Promise.resolve(null);
@@ -232,6 +235,52 @@ it('keeps the room while the host is only suspended', async () => {
   await member.next('joined');
   await hostTab.do('suspend_room', null);
   expect(member.events.map((e) => e.type)).not.toContain('room_closed');
+});
+
+it('frees the seat when a member leaves, approved or not', async () => {
+  const { relay, host, hostTab, created } = await hosting();
+  const { memberTab } = await join(relay, { kind: 'pin', pin: created.code.pin });
+  const { peerId } = await host.next('peer_paired');
+  await memberTab.do('leave_room', null);
+  const left = { peerId, reason: 'left', graceSeconds: 0 };
+  expect(await host.next('peer_left')).toMatchObject(left);
+
+  const again = await join(relay, { kind: 'pin', pin: created.code.pin });
+  const seen = host.events.length;
+  const second = await host.next(
+    'peer_paired',
+    host.events.findIndex((e) => e.type === 'peer_left'),
+  );
+  await hostTab.do('approve', { peerId: second.peerId, approved: true });
+  await again.member.next('approved');
+  await again.memberTab.do('leave_room', null);
+  expect((await host.next('peer_left', seen)).peerId).toBe(second.peerId);
+});
+
+it('pairs with somebody who joined while the host was away', async () => {
+  const { relay, host, hostTab, created } = await hosting();
+  const pin = { kind: 'pin', pin: created.code.pin } as const;
+  const early = await join(relay, pin);
+  const { peerId } = await host.next('peer_paired');
+  await hostTab.do('approve', { peerId, approved: true });
+  await early.member.next('approved');
+
+  host.online = false;
+  relay.drop(1);
+  await early.member.next('host_away');
+  const { member } = await join(relay, pin);
+  await member.next('host_away');
+  await early.memberTab.do('leave_room', null);
+
+  const seen = host.events.length;
+  host.online = true;
+  await member.next('host_back');
+  const paired = await host.next('peer_paired', seen);
+  // The one that left meanwhile is gone for the host as well.
+  expect(await host.next('peer_left', seen)).toMatchObject({ peerId, graceSeconds: 0 });
+  await hostTab.do('approve', { peerId: paired.peerId, approved: true });
+  await member.next('approved');
+  expect(member.events.map((e) => e.type)).not.toContain('pairing_failed');
 });
 
 it('keeps to one room per worker and one tab per room', async () => {

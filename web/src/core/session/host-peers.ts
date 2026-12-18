@@ -94,6 +94,11 @@ export class HostPeers {
     this.deps.emit({ type: 'peer_joined', peerId, deviceName, inviteId });
   }
 
+  /** After a join: known members without a seat left while the host was away. */
+  missing(seated: readonly number[]): number[] {
+    return [...this.members.keys()].filter((peerId) => !seated.includes(peerId));
+  }
+
   async onPakeMsg(from: number, payload: Bytes): Promise<void> {
     const pairing = this.members.get(from)?.pairing ?? null;
     if (pairing === null) {

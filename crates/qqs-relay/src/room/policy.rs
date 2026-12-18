@@ -41,6 +41,9 @@ const HOST_COMMANDS: &[MsgType] = &[
     MsgType::CloseRoom,
 ];
 
+/// A member ends only its own stay; the host closes the room instead.
+const MEMBER_COMMANDS: &[MsgType] = &[MsgType::LeaveRoom];
+
 /// The only traffic between the host and a member awaiting approval.
 const PAIRING: &[MsgType] = &[MsgType::PakeMsg, MsgType::KeyConfirm];
 
@@ -80,12 +83,19 @@ fn check_kind(policy: SendPolicy, from: Party, msg_type: MsgType) -> Result<(), 
             "only the host may send this",
         ));
     }
+    if MEMBER_COMMANDS.contains(&msg_type) && from.role != Role::Member {
+        return Err(denied(
+            ErrorCode::PolicyViolation,
+            "only a member may send this",
+        ));
+    }
     Ok(())
 }
 
-/// Until approved, a member only pairs with the host.
+/// Until approved, a member only pairs with the host (or leaves).
 fn check_approval(from: Party, msg_type: MsgType, to: Option<Party>) -> Result<(), Denied> {
-    if !from.approved && !is_pairing_with_host(msg_type, to) && msg_type != MsgType::Ping {
+    let always = matches!(msg_type, MsgType::Ping | MsgType::LeaveRoom);
+    if !from.approved && !always && !is_pairing_with_host(msg_type, to) {
         return Err(denied(
             ErrorCode::PolicyViolation,
             "not approved by the host yet",
@@ -234,6 +244,16 @@ mod tests {
                 Some(ErrorCode::PolicyViolation)
             );
         }
+    }
+
+    #[test]
+    fn only_members_leave_even_before_approval() {
+        assert!(check(P, MEMBER, MsgType::LeaveRoom, None).is_ok());
+        assert!(check(P, PENDING, MsgType::LeaveRoom, None).is_ok());
+        assert_eq!(
+            code(check(P, HOST, MsgType::LeaveRoom, None)),
+            Some(ErrorCode::PolicyViolation)
+        );
     }
 
     #[test]

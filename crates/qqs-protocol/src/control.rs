@@ -76,6 +76,9 @@ pub struct RoomJoined {
     pub session_token: String,
     pub limits: Limits,
     pub send_policy: SendPolicy,
+    /// Host only: members that still hold a seat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +150,10 @@ pub struct InviteUpdate {
 /// The host ends the room for everybody; a lost connection never sends this.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloseRoom {}
+
+/// A member gives up its seat for good.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaveRoom {}
 
 /// `PING` / `PONG`; `ts` is ms since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +276,7 @@ pub enum ControlMessage {
     RoomClosed(RoomClosed),
     InviteUpdate(InviteUpdate),
     CloseRoom(CloseRoom),
+    LeaveRoom(LeaveRoom),
     Ping(Ping),
     Pong(Ping),
     FileAnnounce(FileAnnounce),
@@ -336,6 +344,7 @@ control_messages!(
     RoomClosed,
     InviteUpdate,
     CloseRoom,
+    LeaveRoom,
     Ping,
     FileAnnounce,
     FileAnnounceAck,

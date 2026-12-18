@@ -6,12 +6,16 @@ import { ScriptedTransport, TEST_LIMITS, type Sent } from './session.fixture';
 
 const HOST = 1;
 const GRACE_SECONDS = 60;
+/** What a member may send before it is approved. */
+const FROM_PENDING = new Set<Message['type']>(['PAKE_MSG', 'KEY_CONFIRM', 'LEAVE_ROOM']);
 
 interface Seat {
   transport: ScriptedTransport;
   token: string;
+  connected: boolean;
   approved: boolean;
   deviceName: string;
+  inviteId: string | undefined;
 }
 
 interface FileEntry {
@@ -45,9 +49,12 @@ export class MemoryRelay {
       }
     };
     void transport.closed.then(() => {
-      if (peerId !== HOST && this.seats.get(peerId)?.transport === transport) {
-        const body = { reason: 'disconnected' as const, grace_seconds: GRACE_SECONDS };
-        this.deliver(HOST, peerId, { type: 'PEER_LEFT', body: { peer_id: peerId, ...body } });
+      const seat = this.seats.get(peerId);
+      if (seat?.transport === transport) {
+        seat.connected = false;
+        for (const to of peerId === HOST ? this.members() : [HOST]) {
+          this.tellLeft(to, peerId, 'disconnected', GRACE_SECONDS);
+        }
       }
     });
     return transport;
@@ -68,11 +75,14 @@ export class MemoryRelay {
     const peerId = known?.[0] ?? (request.role === 'host' ? HOST : this.nextPeer++);
     const seat: Seat = known?.[1] ?? {
       transport,
+      connected: true,
       token: `token-${String(peerId)}`,
       approved: peerId === HOST,
       deviceName: request.device_name,
+      inviteId: request.invite_id,
     };
     seat.transport = transport;
+    seat.connected = true;
     this.seats.set(peerId, seat);
     const limits = { ...TEST_LIMITS, chunk_size: this.chunkSize };
     transport.deliver(0, {
@@ -82,29 +92,64 @@ export class MemoryRelay {
         session_token: seat.token,
         limits,
         send_policy: 'host_and_members',
+        ...(peerId === HOST ? { members: this.members() } : {}),
       },
     });
-    if (peerId !== HOST) {
-      const body = {
-        peer_id: peerId,
-        device_name: seat.deviceName,
-        reconnect: known !== undefined,
-        ...(request.invite_id === undefined ? {} : { invite_id: request.invite_id }),
-      };
-      this.deliver(HOST, peerId, { type: 'PEER_JOINED', body });
+    if (peerId === HOST) {
+      this.reintroduce();
+    } else {
+      this.tellJoined(HOST, peerId, known !== undefined);
+      if (this.seats.get(HOST)?.connected === false) {
+        this.tellLeft(peerId, HOST, 'disconnected', GRACE_SECONDS);
+      }
     }
     return peerId;
   }
 
+  private members(): number[] {
+    return [...this.seats.keys()].filter((id) => id !== HOST);
+  }
+
+  /** The host joined (again): it hears about everybody, and they about it. */
+  private reintroduce(): void {
+    for (const member of this.members()) {
+      if (this.seats.get(member)?.connected === true) {
+        this.tellJoined(HOST, member, true);
+        this.tellJoined(member, HOST, true);
+      } else {
+        this.tellLeft(HOST, member, 'disconnected', GRACE_SECONDS);
+      }
+    }
+  }
+
+  private tellJoined(to: number, peerId: number, reconnect: boolean): void {
+    const seat = this.seats.get(peerId);
+    const body = {
+      peer_id: peerId,
+      device_name: peerId === HOST ? '' : (seat?.deviceName ?? ''),
+      reconnect,
+      ...(seat?.inviteId === undefined ? {} : { invite_id: seat.inviteId }),
+    };
+    this.deliver(to, peerId, { type: 'PEER_JOINED', body });
+  }
+
+  private tellLeft(to: number, peerId: number, reason: 'left' | 'disconnected', grace: number) {
+    const body = { peer_id: peerId, reason, grace_seconds: grace };
+    this.deliver(to, 0, { type: 'PEER_LEFT', body });
+  }
+
   private route(from: number, { to, message }: Sent): void {
     const approved = this.seats.get(from)?.approved === true;
-    if (!approved && message.type !== 'PAKE_MSG' && message.type !== 'KEY_CONFIRM') {
+    if (!approved && !FROM_PENDING.has(message.type)) {
       throw new Error(`${message.type} from a member not approved yet`);
     }
     if (message.type === 'CLOSE_ROOM') {
       for (const peerId of this.seats.keys()) {
         this.deliver(peerId, 0, { type: 'ROOM_CLOSED', body: { reason: 'closed_by_host' } });
       }
+    } else if (message.type === 'LEAVE_ROOM') {
+      this.seats.delete(from);
+      this.tellLeft(HOST, from, 'left', 0);
     } else if (message.type === 'PEER_APPROVE') {
       const seat = this.seats.get(to);
       if (seat !== undefined) seat.approved = message.body.approved;

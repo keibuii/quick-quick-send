@@ -64,15 +64,16 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | client ↔ R | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
 | `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect |
-| `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách. Luôn là bản tin **đầu tiên** sau `JOIN_ROOM` (kể cả khi reconnect lúc phòng đang truyền) |
-| `0x04` | `PEER_JOINED` | R → H | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại |
-| `0x05` | `PEER_LEFT` | R → H (và O liên quan) | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng |
+| `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy`, `members?` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách. `members` chỉ gửi cho host: `peer_id` các thành viên còn giữ chỗ; ai không có trong danh sách là đã rời. Luôn là bản tin **đầu tiên** sau `JOIN_ROOM` (kể cả khi reconnect lúc phòng đang truyền) |
+| `0x04` | `PEER_JOINED` | R → H, M | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại. Gửi cho thành viên thì luôn nói về **host** vừa quay lại (`peer_id = 1`, `device_name` rỗng) |
+| `0x05` | `PEER_LEFT` | R → H, M | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng. Gửi cho thành viên thì luôn nói về **host** đang vắng mặt, kèm số giây trước khi phòng đóng |
 | `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên) |
 | `0x07` | `KICK` | H → R (→ M bị kick) | `peer_id`, `reason` | Đuổi thành viên; relay chuyển tiếp cho người bị kick rồi đóng kết nối |
 | `0x08` | `LOCK_ROOM` | H → R | `locked` | Khóa / mở nhận người mới |
 | `0x09` | `ROOM_CLOSED` | R → H, M | `reason` | Phòng đóng; relay đóng kết nối ngay sau đó |
 | `0x0A` | `INVITE_UPDATE` | H → R | `add[]`, `remove[]`, `shared_code` | Đăng ký / thu hồi `invite_id`; bật / tắt vào bằng mã chung |
 | `0x0B` | `CLOSE_ROOM` | H → R | `{}` | Host đóng phòng ngay: relay gửi `ROOM_CLOSED(closed_by_host)` cho mọi peer rồi giải phóng phòng, không chờ `disconnect_grace` |
+| `0x0C` | `LEAVE_ROOM` | M → R | `{}` | Thành viên rời hẳn (kể cả khi chưa được duyệt): trả chỗ ngay, host nhận `PEER_LEFT(left, grace_seconds = 0)` |
 | `0x0E` | `PING` / `0x0F` `PONG` | client ↔ R | `ts` | Keepalive, đo RTT |
 
 **Ghép đôi & danh tính** (relay chuyển tiếp nguyên văn theo `peer_id`)

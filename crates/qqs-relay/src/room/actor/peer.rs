@@ -13,6 +13,8 @@ use crate::room::token::Token;
 #[derive(Debug)]
 pub(super) struct Peer {
     pub(super) role: Role,
+    /// What the device calls itself; never logged.
+    pub(super) device_name: String,
     /// The network it joined from; its files count against that network.
     pub(super) client: IpPrefix,
     pub(super) out: Outbound,
@@ -31,6 +33,7 @@ pub(super) struct Peer {
 impl Peer {
     pub(super) fn new(
         role: Role,
+        device_name: String,
         client: IpPrefix,
         out: Outbound,
         conn: ConnId,
@@ -38,6 +41,7 @@ impl Peer {
     ) -> Self {
         Self {
             role,
+            device_name,
             client,
             out,
             conn,

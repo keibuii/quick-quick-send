@@ -2,15 +2,13 @@
 //! (docs/design/02-room-model.md, room and member lifecycles).
 
 use qqs_protocol::{
-    ControlMessage, Frame, Message, PeerJoined, PeerLeft, PeerLeftReason, Role, RoomClosed,
-    RoomClosedReason, RoomJoined,
+    ControlMessage, Frame, Message, PeerLeftReason, Role, RoomClosed, RoomClosedReason, RoomJoined,
 };
 use tokio::time::Instant;
 
 use super::peer::Peer;
 use super::{HOST, RoomActor};
 use crate::outbound::Outbound;
-use crate::quota::IpPrefix;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
 impl RoomActor {
@@ -28,8 +26,10 @@ impl RoomActor {
             session_token: joined.session_token.clone(),
             limits: joined.limits.clone(),
             send_policy: joined.send_policy,
+            members: (joined.peer_id == HOST).then(|| self.member_ids()),
         });
         self.send_control(joined.peer_id, &Frame::control(0, &greeting));
+        self.introduce(joined.peer_id);
         Ok(joined)
     }
 
@@ -42,17 +42,17 @@ impl RoomActor {
             return self.rejoin(&request, token, out);
         }
         match request.role {
-            Role::Host => self.join_host(&request, out),
+            Role::Host => self.join_host(request, out),
             Role::Member => self.join_member(request, out),
         }
     }
 
-    fn join_host(&mut self, request: &JoinRequest, out: Outbound) -> Result<Joined, JoinError> {
+    fn join_host(&mut self, request: JoinRequest, out: Outbound) -> Result<Joined, JoinError> {
         self.check_host_token(request.host_token.as_deref())?;
         if self.peers.contains_key(&HOST) {
             return Err(JoinError::HostTaken);
         }
-        self.seat(HOST, Role::Host, request.client, out)
+        self.seat(HOST, request, out)
     }
 
     fn join_member(&mut self, request: JoinRequest, out: Outbound) -> Result<Joined, JoinError> {
@@ -70,12 +70,9 @@ impl RoomActor {
         }
         let peer_id = self.next_peer;
         self.next_peer += 1;
-        let joined = self.seat(peer_id, Role::Member, request.client, out)?;
-        if let Some(peer) = self.peers.get_mut(&peer_id) {
-            peer.invite_id = request.invite_id;
-        }
+        let joined = self.seat(peer_id, request, out)?;
         self.idle_deadline = None;
-        self.announce_member(peer_id, request.device_name, false);
+        self.tell_joined(HOST, peer_id, false);
         Ok(joined)
     }
 
@@ -99,9 +96,10 @@ impl RoomActor {
         let conn = self.new_conn();
         if let Some(peer) = self.peers.get_mut(&peer_id) {
             peer.reattach(out, conn);
+            peer.device_name.clone_from(&request.device_name);
         }
         if request.role == Role::Member {
-            self.announce_member(peer_id, request.device_name.clone(), true);
+            self.tell_joined(HOST, peer_id, true);
         }
         Ok(self.joined(peer_id, conn))
     }
@@ -117,8 +115,7 @@ impl RoomActor {
     fn seat(
         &mut self,
         peer_id: u32,
-        role: Role,
-        client: IpPrefix,
+        request: JoinRequest,
         out: Outbound,
     ) -> Result<Joined, JoinError> {
         let token = Token::generate().map_err(|err| {
@@ -126,8 +123,16 @@ impl RoomActor {
             JoinError::Unavailable
         })?;
         let conn = self.new_conn();
-        self.peers
-            .insert(peer_id, Peer::new(role, client, out, conn, token));
+        let JoinRequest {
+            role,
+            device_name,
+            client,
+            invite_id,
+            ..
+        } = request;
+        let mut peer = Peer::new(role, device_name, client, out, conn, token);
+        peer.invite_id = invite_id;
+        self.peers.insert(peer_id, peer);
         Ok(self.joined(peer_id, conn))
     }
 
@@ -151,16 +156,6 @@ impl RoomActor {
         }
     }
 
-    fn announce_member(&self, peer_id: u32, device_name: String, reconnect: bool) {
-        let msg = ControlMessage::PeerJoined(PeerJoined {
-            peer_id,
-            device_name,
-            invite_id: self.peers.get(&peer_id).and_then(|p| p.invite_id.clone()),
-            reconnect,
-        });
-        self.send_control(HOST, &Frame::control(peer_id, &msg));
-    }
-
     /// The connection dropped: keep the seat for `disconnect_grace`.
     pub(super) fn disconnect(&mut self, peer_id: u32) {
         let grace = self.config.disconnect_grace;
@@ -170,10 +165,7 @@ impl RoomActor {
         peer.grace_deadline = Some(Instant::now() + grace);
         // Ends the writer now; the seat would otherwise keep the dead socket open.
         peer.out.close();
-        if peer.role == Role::Member {
-            let grace_seconds = u32::try_from(grace.as_secs()).unwrap_or(u32::MAX);
-            self.tell_host_left(peer_id, PeerLeftReason::Disconnected, grace_seconds);
-        }
+        self.tell_away(peer_id);
     }
 
     /// `PEER_APPROVE` from the host; header `peer_id` names the member.
@@ -237,23 +229,15 @@ impl RoomActor {
         }
     }
 
-    fn remove_member(&mut self, peer_id: u32, reason: Option<PeerLeftReason>) {
+    /// Frees a seat; `reason` goes to the host unless it already knows.
+    pub(super) fn remove_member(&mut self, peer_id: u32, reason: Option<PeerLeftReason>) {
         if let Some(peer) = self.peers.remove(&peer_id) {
             peer.out.close();
         }
         self.drop_peer(peer_id);
         if let Some(reason) = reason {
-            self.tell_host_left(peer_id, reason, 0);
+            self.tell_left(HOST, peer_id, reason, 0);
         }
-    }
-
-    fn tell_host_left(&self, peer_id: u32, reason: PeerLeftReason, grace_seconds: u32) {
-        let msg = ControlMessage::PeerLeft(PeerLeft {
-            peer_id,
-            reason,
-            grace_seconds,
-        });
-        self.send_control(HOST, &Frame::control(0, &msg));
     }
 
     /// Timers: idle room, room lifetime, and peers whose grace ran out.

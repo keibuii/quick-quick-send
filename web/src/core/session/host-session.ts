@@ -1,14 +1,12 @@
 // The host's session: pairs and approves members, offers files to them.
 
-import { encodeFrame, encodeMessage, type Message } from '../protocol';
+import type { ControlBody, Message } from '../protocol';
 import type { StoredPeer } from '../storage/sessions';
 import { toBase64Url } from '../crypto';
+import type { Joined } from './handshake';
 import type { HostCode } from './host-code';
 import { HostPeers } from './host-peers';
 import { RoomSession, type SessionDeps } from './room-session';
-
-/** How long leaving may wait for a connection. */
-const GOODBYE_TIMEOUT_MS = 5000;
 
 export interface HostOptions {
   roomCode: string;
@@ -88,16 +86,9 @@ export class HostSession extends RoomSession {
     return this.offer(files, targets);
   }
 
-  /**
-   * Closes the room for everybody; without this the relay keeps it for a
-   * host that merely lost its connection. While disconnected, waits a little
-   * for the next join to say so.
-   */
-  protected override async sayGoodbye(): Promise<void> {
-    const frame = encodeFrame(encodeMessage(0, { type: 'CLOSE_ROOM', body: {} }));
-    const sent = this.connection.port.sendControl(frame).catch(() => undefined);
-    const timeout = new Promise((resolve) => setTimeout(resolve, GOODBYE_TIMEOUT_MS));
-    await Promise.race([sent, timeout]);
+  /** Without this the relay keeps the room for a host that merely lost its connection. */
+  protected goodbye(): Message {
+    return { type: 'CLOSE_ROOM', body: {} };
   }
 
   protected pairKeyOf(peerId: number): CryptoKey | undefined {
@@ -116,21 +107,31 @@ export class HostSession extends RoomSession {
     return Promise.resolve();
   }
 
+  protected async onFilesOpen({ members }: Joined): Promise<void> {
+    for (const peerId of members === undefined ? [] : this.peers.missing(members)) {
+      await this.onPeerLeft({ peer_id: peerId, reason: 'left', grace_seconds: 0 });
+    }
+  }
+
   protected async onRoleMessage(from: number, message: Message): Promise<void> {
     if (message.type === 'PEER_JOINED') {
       await this.peers.onPeerJoined(message.body);
       await this.onPeerBack(message.body.peer_id);
     } else if (message.type === 'PEER_LEFT') {
-      this.peers.onPeerLeft(message.body);
-      if (message.body.grace_seconds === 0) {
-        this.onPeerGone(message.body.peer_id);
-        await this.save();
-      }
+      await this.onPeerLeft(message.body);
     } else if (message.type === 'PAKE_MSG') {
       await this.peers.onPakeMsg(from, message.body.raw);
     } else if (message.type === 'KEY_CONFIRM') {
       await this.peers.onKeyConfirm(from, message.body.mac);
       await this.autoApprove(from);
+    }
+  }
+
+  private async onPeerLeft(body: ControlBody<'PEER_LEFT'>): Promise<void> {
+    this.peers.onPeerLeft(body);
+    if (body.grace_seconds === 0) {
+      this.onPeerGone(body.peer_id);
+      await this.save();
     }
   }
 

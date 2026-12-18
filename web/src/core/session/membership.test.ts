@@ -198,6 +198,19 @@ describe('host and member pairing', () => {
     expect(r.link.linkState).toBe('approved');
   });
 
+  it('accepts the same PAKE_MSG twice when the host comes back', async () => {
+    const r = room({ mode: PAKE_MODE.pin, password: utf8(PIN) });
+    await r.join();
+    await r.host.onPeerJoined({ peer_id: MEMBER, device_name: 'Lan', reconnect: true });
+    const peer = { roomCode: ROOM, peerId: MEMBER, inviteId: null };
+    const first = new MemberPairing(peer, PAKE_MODE.pin, utf8(PIN)).start();
+    if (first.type !== 'PAKE_MSG') throw new Error('not a PAKE_MSG');
+    r.hostSent.length = 0;
+    await r.host.onPakeMsg(MEMBER, first.body.raw);
+    await r.host.onPakeMsg(MEMBER, first.body.raw);
+    expect(r.hostSent.map((s) => s.message.type)).toEqual(['PAKE_MSG', 'KEY_CONFIRM']);
+  });
+
   it('repeats an approval the member lost while disconnected', async () => {
     const r = room({ mode: PAKE_MODE.pin, password: utf8(PIN) });
     await r.join();

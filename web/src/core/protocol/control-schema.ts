@@ -132,6 +132,7 @@ export const CONTROL_SCHEMAS = {
     session_token: v.string(),
     limits: limitsSchema,
     send_policy: sendPolicySchema,
+    members: v.optional(v.array(u32)),
   }),
   PEER_JOINED: v.object({
     peer_id: u32,
@@ -156,6 +157,7 @@ export const CONTROL_SCHEMAS = {
     shared_code: v.optional(v.boolean()),
   }),
   CLOSE_ROOM: v.object({}),
+  LEAVE_ROOM: v.object({}),
   PING: ping,
   PONG: ping,
   FILE_ANNOUNCE: fileAnnounce,

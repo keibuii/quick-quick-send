@@ -99,6 +99,32 @@
       }
     },
     {
+      "name": "room_joined_host",
+      "hex": "01030000000000f6000000007b22706565725f6964223a312c2273657373696f6e5f746f6b656e223a226332567a63326c76626931306232746c6267222c226c696d697473223a7b226d6f6465223a226e6f726d616c222c226d61785f66696c655f73697a65223a323134373438333634382c226d61785f66696c65735f7065725f726f6f6d223a3230302c226d61785f726f6f6d5f75706c6f6164223a353336383730393132302c226d61785f726563656976657273223a352c226368756e6b5f73697a65223a313034383537367d2c2273656e645f706f6c696379223a22686f73745f616e645f6d656d62657273222c226d656d62657273223a5b322c355d7d",
+      "decoded": {
+        "msg_type": "ROOM_JOINED",
+        "flags": 0,
+        "peer_id": 0,
+        "payload": {
+          "peer_id": 1,
+          "session_token": "c2Vzc2lvbi10b2tlbg",
+          "limits": {
+            "mode": "normal",
+            "max_file_size": 2147483648,
+            "max_files_per_room": 200,
+            "max_room_upload": 5368709120,
+            "max_receivers": 5,
+            "chunk_size": 1048576
+          },
+          "send_policy": "host_and_members",
+          "members": [
+            2,
+            5
+          ]
+        }
+      }
+    },
+    {
       "name": "peer_joined_invite",
       "hex": "010400000000004e000000037b22706565725f6964223a332c226465766963655f6e616d65223a226950686f6e65203135222c22696e766974655f6964223a226b335a703971222c227265636f6e6e656374223a66616c73657d",
       "decoded": {
@@ -200,6 +226,16 @@
       "hex": "010b000000000002000000007b7d",
       "decoded": {
         "msg_type": "CLOSE_ROOM",
+        "flags": 0,
+        "peer_id": 0,
+        "payload": {}
+      }
+    },
+    {
+      "name": "leave_room",
+      "hex": "010c000000000002000000007b7d",
+      "decoded": {
+        "msg_type": "LEAVE_ROOM",
         "flags": 0,
         "peer_id": 0,
         "payload": {}

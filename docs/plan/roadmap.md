@@ -75,9 +75,10 @@
   - [x] `core/session` — kết nối và thành viên: REST tạo phòng / `limits` (kiểm tra dữ liệu trả về), `HELLO` / `JOIN_ROOM` (vào lại bằng `session_token` sau khi rớt mạng; bị từ chối thì dừng hẳn), host ghép đôi → hiện SAS → duyệt / từ chối / kick (ghép đôi sai thì kick, lời mời lộ thì thu hồi), thành viên reconnect không phải ghép đôi lại.
   - [x] `core/session` — luồng file (`HostSession` / `MemberSession`): `FILE_ANNOUNCE` / `MANIFEST` / nhận–từ chối–hủy, `KEY_WRAP`, chờ mọi đích trả lời tối đa 30 s rồi phát live lần lượt từng file ("Gửi luôn" để bỏ chờ), gửi lại bản tin bị mất khi reconnect, lưu và resume sau reload ở cả hai phía. Đã thử với relay thật: host + 2 thành viên, 4 file (48 MB), ngắt một thành viên rồi host giữa chừng.
   - [x] `workers/transfer.worker` + `core/client`: chạy phiên ngoài main thread, lệnh / sự kiện có kiểu main ↔ worker, lời mời riêng, mỗi phòng chỉ mở ở một tab. Đã thử bằng Chromium với relay thật, bản build production có CSP: 3 file (404 MB), tắt ngang worker của người nhận giữa chừng rồi resume, hash khớp.
-- [ ] Relay: host vào lại phòng thì báo lại các thành viên đang chờ duyệt (hiện `PEER_JOINED` gửi lúc host mất kết nối bị mất, người đó phải vào lại).
+- [x] Relay: host vào lại phòng thì được báo lại toàn bộ thành viên (`ROOM_JOINED.members` + `PEER_JOINED` / `PEER_LEFT`), người đang chờ ghép đôi lại được.
 - [x] Giao thức: `CLOSE_ROOM` (0x0B) để host đóng phòng ngay (`ROOM_CLOSED(closed_by_host)`), thay vì phòng treo hết `disconnect_grace`.
-- [ ] Thành viên rời hẳn vẫn bị giữ chỗ 10 phút (chiếm 1 trong `max_receivers`), host thấy như mất kết nối; `PEER_LEFT` đã có sẵn lý do `left` nhưng chưa có bản tin để thành viên báo rời.
+- [x] Host giới hạn số lần đoán PIN (10 lần chưa được xác nhận mỗi phòng), vì người đoán sai không bao giờ báo lại.
+- [x] Giao thức: `LEAVE_ROOM` (0x0C) để thành viên trả chỗ ngay; thành viên biết khi host vắng mặt / quay lại.
 - [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 

@@ -3,7 +3,7 @@
 // member-session.ts). Runs in the transfer worker.
 
 import type { Result } from '../../lib/result';
-import type { FileId, Limits, Message } from '../protocol';
+import { encodeFrame, encodeMessage, type FileId, type Limits, type Message } from '../protocol';
 import type { OpfsDirectory } from '../storage/opfs';
 import { closeRoom } from '../storage/retention';
 import { saveSession, type SessionRecord, type StoredPeer } from '../storage/sessions';
@@ -18,6 +18,9 @@ import type { JoinRequest, Joined } from './handshake';
 import type { Inbound } from './inbound';
 import { IncomingFiles } from './incoming-files';
 import { OutgoingFiles } from './outgoing-files';
+
+/** How long leaving may wait for a connection. */
+const GOODBYE_TIMEOUT_MS = 5000;
 
 export interface SessionDeps {
   connect: () => Promise<Result<Transport, unknown>>;
@@ -40,7 +43,8 @@ interface Files {
 export abstract class RoomSession {
   protected readonly connection: RoomConnection;
   private files: Files | null = null;
-  private peerId = 0;
+  /** 0: never had a seat. */
+  private peerId: number;
   private readonly createdAt: number;
   /** The room is gone for this device: nothing is kept for a reload. */
   private over = false;
@@ -49,6 +53,7 @@ export abstract class RoomSession {
     protected readonly deps: SessionDeps,
     private readonly request: JoinRequest,
   ) {
+    this.peerId = deps.saved?.peer_id ?? 0;
     this.createdAt = deps.saved?.created_at ?? Date.now();
     if (deps.saved !== undefined) {
       request.session_token = deps.saved.session_token;
@@ -76,6 +81,9 @@ export abstract class RoomSession {
 
   /** Joined, for the first time or again. */
   protected abstract onSeated(peerId: number): Promise<void>;
+  /** After `onSeated`, once files know about their targets. */
+  protected abstract onFilesOpen(joined: Joined): Promise<void>;
+
   /** Pairing and membership messages. */
   protected abstract onRoleMessage(from: number, message: Message): Promise<void>;
 
@@ -91,14 +99,22 @@ export abstract class RoomSession {
 
   /** Leaves for good and deletes the room's keys and unfinished files. */
   async leave(): Promise<void> {
-    await this.sayGoodbye();
+    if (this.peerId !== 0) {
+      await this.sayGoodbye();
+    }
     this.end();
   }
 
-  /** Last words to the relay before leaving for good. */
-  protected sayGoodbye(): Promise<void> {
-    return Promise.resolve();
+  /** While disconnected, waits a little for the next join. */
+  private async sayGoodbye(): Promise<void> {
+    const frame = encodeFrame(encodeMessage(0, this.goodbye()));
+    const sent = this.connection.port.sendControl(frame).catch(() => undefined);
+    const timeout = new Promise((resolve) => setTimeout(resolve, GOODBYE_TIMEOUT_MS));
+    await Promise.race([sent, timeout]);
   }
+
+  /** Tells the relay that this is no lost connection. */
+  protected abstract goodbye(): Message;
 
   /** The room is over for this device. */
   protected end(): void {
@@ -175,6 +191,7 @@ export abstract class RoomSession {
     await this.onSeated(joined.peerId);
     await this.save();
     this.files ??= await this.openFiles(joined);
+    await this.onFilesOpen(joined);
     if (reconnect || this.deps.saved !== undefined) {
       // Not awaited: these sends may have to wait for yet another join.
       void this.files.outgoing.onRejoined();

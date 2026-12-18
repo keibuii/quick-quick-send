@@ -19,7 +19,8 @@ CONTROL_FRAME_MAX = 64 * 1024
 MSG = {
     "HELLO": 0x01, "JOIN_ROOM": 0x02, "ROOM_JOINED": 0x03, "PEER_JOINED": 0x04,
     "PEER_LEFT": 0x05, "PEER_APPROVE": 0x06, "KICK": 0x07, "LOCK_ROOM": 0x08,
-    "ROOM_CLOSED": 0x09, "INVITE_UPDATE": 0x0A, "CLOSE_ROOM": 0x0B, "PING": 0x0E, "PONG": 0x0F,
+    "ROOM_CLOSED": 0x09, "INVITE_UPDATE": 0x0A, "CLOSE_ROOM": 0x0B, "LEAVE_ROOM": 0x0C,
+    "PING": 0x0E, "PONG": 0x0F,
     "PAKE_MSG": 0x10, "KEY_CONFIRM": 0x11, "IDENTITY_KEY": 0x12, "ROSTER": 0x13,
     "FILE_ANNOUNCE": 0x20, "MANIFEST": 0x21, "FILE_ACCEPT": 0x22, "FILE_REJECT": 0x23,
     "KEY_WRAP": 0x24, "DATA_CHUNK": 0x25, "CHUNK_ACK": 0x26, "RESUME_REQUEST": 0x27,
@@ -92,6 +93,9 @@ ok_json("join_room_member_reconnect", "JOIN_ROOM", 0,
 ok_json("room_joined", "ROOM_JOINED", 0,
         {"peer_id": 3, "session_token": "c2Vzc2lvbi10b2tlbg", "limits": LIMITS,
          "send_policy": "host_and_members"})
+ok_json("room_joined_host", "ROOM_JOINED", 0,
+        {"peer_id": 1, "session_token": "c2Vzc2lvbi10b2tlbg", "limits": LIMITS,
+         "send_policy": "host_and_members", "members": [2, 5]})
 ok_json("peer_joined_invite", "PEER_JOINED", 3,
         {"peer_id": 3, "device_name": "iPhone 15", "invite_id": "k3Zp9q", "reconnect": False})
 ok_json("peer_left_disconnected", "PEER_LEFT", 0,
@@ -103,6 +107,7 @@ ok_json("room_closed", "ROOM_CLOSED", 0, {"reason": "host_left"})
 ok_json("invite_update", "INVITE_UPDATE", 0,
         {"add": ["k3Zp9q", "Xa81mT"], "remove": ["old001"], "shared_code": False})
 ok_json("close_room", "CLOSE_ROOM", 0, {})
+ok_json("leave_room", "LEAVE_ROOM", 0, {})
 ok_json("ping", "PING", 0, {"ts": 1765951200000})
 ok_json("pong", "PONG", 0, {"ts": 1765951200000})
 ok_json("unknown_json_field_ignored", "LOCK_ROOM", 0, {"locked": False, "future_field": [1, 2]})

@@ -53,6 +53,18 @@ export class MemberLink {
     await this.deps.send(HOST_PEER_ID, this.pairing.start());
   }
 
+  /**
+   * The host is back and starts over with everyone not approved. If it never
+   * answered, the same message goes again: the first one may still arrive.
+   */
+  async onHostBack(ownPeerId: number): Promise<void> {
+    if (this.pairing?.answered === false) {
+      await this.deps.send(HOST_PEER_ID, this.pairing.start());
+    } else {
+      await this.start(ownPeerId);
+    }
+  }
+
   async onPakeMsg(from: number, raw: Bytes): Promise<void> {
     if (from !== HOST_PEER_ID || this.pairing === null) {
       return;

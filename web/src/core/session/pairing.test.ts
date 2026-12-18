@@ -119,6 +119,8 @@ describe('pairing', () => {
       ok: false,
       error: 'confirm_failed',
     });
-    expect((await host.onPakeMsg(bytesOf(member.start()))).ok).toBe(false);
+    // A second guess needs a new pairing; only the same message may repeat.
+    const other = new MemberPairing(peer, PAKE_MODE.pin, utf8('482193'));
+    expect((await host.onPakeMsg(bytesOf(other.start()))).ok).toBe(false);
   });
 });

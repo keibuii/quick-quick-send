@@ -17,6 +17,7 @@ pub enum MsgType {
     RoomClosed,
     InviteUpdate,
     CloseRoom,
+    LeaveRoom,
     Ping,
     Pong,
     PakeMsg,
@@ -116,6 +117,7 @@ msg_types! {
     RoomClosed      = 0x09, "ROOM_CLOSED",       Json;
     InviteUpdate    = 0x0A, "INVITE_UPDATE",     Json;
     CloseRoom       = 0x0B, "CLOSE_ROOM",        Json;
+    LeaveRoom       = 0x0C, "LEAVE_ROOM",        Json;
     Ping            = 0x0E, "PING",              Json;
     Pong            = 0x0F, "PONG",              Json;
     PakeMsg         = 0x10, "PAKE_MSG",          Binary;

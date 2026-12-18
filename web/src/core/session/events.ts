@@ -37,6 +37,10 @@ export type RoomEvent =
   /** Show `sas` big and wait for the host. */
   | { type: 'paired'; sas: string[] }
   | { type: 'pairing_failed'; reason: PairingError }
+  /** The room closes in `graceSeconds` unless the host is back by then. */
+  | { type: 'host_away'; graceSeconds: number }
+  /** Also true after every `joined` that no `host_away` follows. */
+  | { type: 'host_back' }
   | { type: 'approved' }
   | { type: 'rejected' }
   | { type: 'kicked'; reason?: string };

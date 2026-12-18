@@ -61,7 +61,7 @@ export interface Commands {
   resume_room: { args: RoomTarget; result: { role: 'host' | 'member'; code: SharedCode | null } };
   /** Saves everything and disconnects, e.g. before reloading for an update. */
   suspend_room: { args: null; result: null };
-  /** Leaves for good, and as the host closes the room; received files stay until released. */
+  /** Leaves for good: gives up the seat, or as the host closes the room; received files stay until released. */
   leave_room: { args: null; result: null };
 
   // Host only.

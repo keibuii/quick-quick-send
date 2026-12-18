@@ -21,6 +21,7 @@ const HOST_NAME = 'host';
 
 export class MemberSession extends RoomSession {
   private readonly link: MemberLink;
+  private ownPeerId = 0;
 
   constructor(deps: SessionDeps, options: MemberOptions) {
     const { roomCode, deviceName, inviteId, mode, password } = options;
@@ -61,8 +62,17 @@ export class MemberSession extends RoomSession {
     );
   }
 
+  protected goodbye(): Message {
+    return { type: 'LEAVE_ROOM', body: {} };
+  }
+
   protected onSeated(peerId: number): Promise<void> {
+    this.ownPeerId = peerId;
     return this.link.start(peerId);
+  }
+
+  protected onFilesOpen(): Promise<void> {
+    return Promise.resolve();
   }
 
   protected async onRoleMessage(from: number, message: Message): Promise<void> {
@@ -77,6 +87,11 @@ export class MemberSession extends RoomSession {
       } else {
         this.end();
       }
+    } else if (message.type === 'PEER_LEFT' && message.body.peer_id === HOST_PEER_ID) {
+      this.emit({ type: 'host_away', graceSeconds: message.body.grace_seconds });
+    } else if (message.type === 'PEER_JOINED' && message.body.peer_id === HOST_PEER_ID) {
+      this.emit({ type: 'host_back' });
+      await this.link.onHostBack(this.ownPeerId);
     } else if (message.type === 'KICK') {
       const { reason } = message.body;
       this.emit(reason === undefined ? { type: 'kicked' } : { type: 'kicked', reason });

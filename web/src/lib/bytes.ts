@@ -22,3 +22,8 @@ export function concatBytes(...parts: readonly Uint8Array[]): Bytes {
   }
   return out;
 }
+
+/** Not constant-time: only for data that is no secret. */
+export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}

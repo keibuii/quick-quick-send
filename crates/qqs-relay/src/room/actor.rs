@@ -1,5 +1,5 @@
 //! The room actor: owns all room state and handles one command at a time.
-//! Membership lives in [`membership`] and [`invites`], the file table in
+//! Membership lives in [`membership`], [`presence`] and [`invites`], the file table in
 //! [`files`] and [`announce`], and data fan-out in [`fanout`]; every frame
 //! passes [`policy::check`] first.
 
@@ -9,6 +9,7 @@ mod files;
 mod invites;
 mod membership;
 mod peer;
+mod presence;
 #[cfg(test)]
 mod tests;
 mod usage;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 
 use qqs_protocol::{
     BudgetMode, ControlMessage, ErrorCode, ErrorMsg, FileId, Frame, Message, MsgType,
-    RoomClosedReason,
+    PeerLeftReason, RoomClosedReason,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -178,6 +179,7 @@ impl RoomActor {
             MsgType::LockRoom => self.on_lock(&frame),
             MsgType::InviteUpdate => self.on_invite_update(&frame),
             MsgType::CloseRoom => self.closing = Some(RoomClosedReason::ClosedByHost),
+            MsgType::LeaveRoom => self.remove_member(from, Some(PeerLeftReason::Left)),
             MsgType::FileAnnounce => self.on_announce(from, &frame),
             MsgType::Manifest => self.on_manifest(from, &frame),
             MsgType::KeyWrap => self.on_key_wrap(from, &frame),

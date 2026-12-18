@@ -20,8 +20,8 @@ pub use binary::{DataChunk, FileDone, FileId, KeyWrap, NONCE_LEN, TAG_LEN, WrapA
 pub use control::{
     BudgetMode, Cancel, ChunkAck, ChunkRange, CloseRoom, ControlMessage, ErrorCode, ErrorMsg,
     FileAccept, FileAnnounce, FileAnnounceAck, FileReject, FileVerified, Hello, InviteUpdate,
-    JoinRoom, Kick, Limits, LockRoom, PeerApprove, PeerJoined, PeerLeft, PeerLeftReason, Ping,
-    RejectReason, ResumeRequest, Role, RoomClosed, RoomClosedReason, RoomJoined, SendPolicy,
+    JoinRoom, Kick, LeaveRoom, Limits, LockRoom, PeerApprove, PeerJoined, PeerLeft, PeerLeftReason,
+    Ping, RejectReason, ResumeRequest, Role, RoomClosed, RoomClosedReason, RoomJoined, SendPolicy,
 };
 pub use error::DecodeError;
 pub use frame::{Frame, FrameDecoder, Message, decode_frame};

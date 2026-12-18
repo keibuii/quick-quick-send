@@ -5,7 +5,7 @@
 //   member → host: KEY_CONFIRM (member)
 // Both ends then show the same 4 SAS emoji; the host approves.
 
-import { utf8, type Bytes } from '../../lib/bytes';
+import { equalBytes, utf8, type Bytes } from '../../lib/bytes';
 import { err, ok, type Result } from '../../lib/result';
 import {
   derivePairKeys,
@@ -68,6 +68,7 @@ export class HostPairing {
   private keys: PairKeys | null = null;
   private hash: Bytes | null = null;
   private mode: PakeMode | null = null;
+  private answered: Bytes | null = null;
 
   constructor(
     private readonly peer: PeerRef,
@@ -76,6 +77,10 @@ export class HostPairing {
 
   /** The member's PAKE_MSG; on success the host's PAKE_MSG and KEY_CONFIRM go back. */
   async onPakeMsg(payload: Bytes): Promise<Result<Message[], PairingError>> {
+    if (this.answered !== null && equalBytes(this.answered, payload)) {
+      // Repeated because the member could not know that it arrived.
+      return ok([]);
+    }
     const parsed = parseMemberPakePayload(payload);
     if (parsed === null || this.keys !== null) {
       return err('bad_message');
@@ -93,6 +98,7 @@ export class HostPairing {
     this.keys = await derivePairKeys(kPake.value, context);
     this.hash = await transcript(context, pake.message, payload);
     this.mode = parsed.mode;
+    this.answered = payload;
     const mac = await keyConfirm(this.keys.confirmHost, this.hash);
     return ok([
       { type: 'PAKE_MSG', body: { raw: pake.message } },
@@ -151,7 +157,12 @@ export class MemberPairing {
     this.payload = memberPakePayload(mode, this.pake.message);
   }
 
-  /** The first message, to the host. */
+  /** The host answered, so its side of this pairing exists. */
+  get answered(): boolean {
+    return this.keys !== null;
+  }
+
+  /** The first message, to the host; may be repeated until answered. */
   start(): Message {
     return { type: 'PAKE_MSG', body: { raw: this.payload } };
   }

@@ -151,7 +151,8 @@ type JoinRoom     = { room_code: string; role: 'host' | 'member'; device_name: s
                       host_token?: string;      // bắt buộc khi role = 'host'
                       invite_id?: string;       // khi vào bằng lời mời riêng
                       session_token?: string }; // có = reconnect
-type RoomJoined   = { peer_id: number; session_token: string; limits: Limits; send_policy: SendPolicy };
+type RoomJoined   = { peer_id: number; session_token: string; limits: Limits; send_policy: SendPolicy;
+                      members?: number[] };     // chỉ host: thành viên còn giữ chỗ
 type PeerJoined   = { peer_id: number; device_name: string; invite_id?: string; reconnect: boolean };
 type PeerLeft     = { peer_id: number; reason: 'left' | 'disconnected' | 'kicked'; grace_seconds: number };
 type PeerApprove  = { approved: boolean };             // header.peer_id = thành viên được duyệt
@@ -160,6 +161,7 @@ type LockRoom     = { locked: boolean };
 type RoomClosed   = { reason: 'host_left' | 'expired' | 'quota' | 'closed_by_host' };
 type InviteUpdate = { add?: string[]; remove?: string[]; shared_code?: boolean };
 type CloseRoom    = Record<string, never>;             // {} — chỉ host, đóng phòng ngay
+type LeaveRoom    = Record<string, never>;             // {} — chỉ thành viên, trả chỗ ngay
 type Ping         = { ts: number };
 
 // Truyền file
@@ -357,7 +359,7 @@ sequenceDiagram
 * Khóa E2EE (`pair_key`, `file_key`) được nạp lại từ IndexedDB — **không chạy lại PAKE**.
 * `session_token` mới thay thế token cũ sau mỗi lần reconnect.
 * Hết `disconnect_grace` → relay xóa peer; host hết grace → `ROOM_CLOSED(host_left)` cho mọi người nhận.
-* Host bấm rời phòng → gửi `CLOSE_ROOM` rồi đóng kết nối (đang mất mạng thì chờ nối lại tối đa 5 s để gửi; không kịp thì phòng tự đóng khi hết grace). Tải lại trang hoặc `suspend_room` **không** gửi `CLOSE_ROOM`.
+* Host bấm rời phòng → gửi `CLOSE_ROOM`, thành viên → gửi `LEAVE_ROOM`, rồi đóng kết nối (đang mất mạng thì chờ nối lại tối đa 5 s để gửi; không kịp thì phòng tự đóng khi hết grace). Tải lại trang hoặc `suspend_room` **không** gửi hai bản tin này.
 
 ## 8. Xử lý lỗi phía client
 

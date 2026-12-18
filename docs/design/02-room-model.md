@@ -163,6 +163,9 @@ stateDiagram-v2
 
 * Host rời hẳn thì gửi `CLOSE_ROOM` → `ROOM_CLOSED(closed_by_host)` ngay, phòng được trả lại cho `max_open_rooms`. Chỉ mất kết nối (kể cả tắt tab, hết pin) thì relay **không** biết host có quay lại hay không, nên vẫn giữ phòng hết `disconnect_grace`; `PING` phát hiện được mất kết nối chứ không cho biết ý định.
 
+* **Host quay lại phòng:** bản tin gửi vào kết nối đã chết thì mất, nên mỗi lần host vào phòng relay báo lại toàn bộ: `ROOM_JOINED.members`, rồi với từng thành viên là `PEER_JOINED(reconnect = true)` nếu đang kết nối hoặc `PEER_LEFT` nếu đang vắng. Thành viên đang kết nối cũng nhận `PEER_JOINED` về host; ai chưa được duyệt thì ghép đôi lại từ đầu ([crypto-spec §3](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)).
+* **Host vắng mặt:** mọi thành viên (kể cả người vào sau đó) nhận `PEER_LEFT` về host kèm thời gian còn lại, để giao diện báo "host đang mất kết nối".
+
 ## Vòng đời thành viên
 
 ```mermaid

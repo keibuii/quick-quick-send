@@ -105,8 +105,10 @@ async fn room_closes_when_the_host_does_not_come_back() {
     tokio::time::sleep(Duration::from_secs(61)).await;
     room.await.expect("actor ends");
     let told = member.messages();
-    assert!(matches!(&told[..], [(0, ControlMessage::RoomClosed(c))]
-        if c.reason == RoomClosedReason::HostLeft));
+    assert!(matches!(&told[..], [
+        (0, ControlMessage::PeerLeft(l)),
+        (0, ControlMessage::RoomClosed(c)),
+    ] if l.peer_id == HOST && l.grace_seconds == 60 && c.reason == RoomClosedReason::HostLeft));
     assert!(member.out.is_closed());
 }
 
@@ -177,7 +179,7 @@ async fn room_joined_is_the_first_frame_of_a_new_connection() {
     };
     assert_eq!(
         back.msg_types(),
-        [MsgType::RoomJoined, MsgType::PakeMsg],
+        [MsgType::RoomJoined, MsgType::PeerJoined, MsgType::PakeMsg],
         "ROOM_JOINED comes first"
     );
 }

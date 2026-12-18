@@ -24,6 +24,8 @@ export interface Joined {
   sessionToken: string;
   limits: Limits;
   sendPolicy: SendPolicy;
+  /** Host only: members that still hold a seat. */
+  members?: number[];
 }
 
 export type JoinFailure =
@@ -57,8 +59,14 @@ export async function join(
     if (joined?.type !== 'ROOM_JOINED') {
       return failure(joined);
     }
-    const { peer_id, session_token, limits, send_policy } = joined.body;
-    return ok({ peerId: peer_id, sessionToken: session_token, limits, sendPolicy: send_policy });
+    const { peer_id, session_token, limits, send_policy, members } = joined.body;
+    return ok({
+      peerId: peer_id,
+      sessionToken: session_token,
+      limits,
+      sendPolicy: send_policy,
+      ...(members === undefined ? {} : { members }),
+    });
   } catch {
     return err({ kind: 'closed' });
   }

@@ -5,6 +5,7 @@ mod files;
 mod invites;
 mod lifecycle;
 mod membership;
+mod presence;
 mod quota;
 
 use std::sync::Arc;
@@ -14,8 +15,8 @@ use bytes::{Bytes, BytesMut};
 use futures_util::FutureExt;
 use qqs_protocol::{
     CloseRoom, ControlMessage, DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileAnnounce, FileId, Frame,
-    FrameLimits, KeyWrap, Kick, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason, Ping,
-    Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
+    FrameLimits, KeyWrap, Kick, LeaveRoom, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason,
+    Ping, Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
