@@ -26,6 +26,7 @@ crates/
         │   ├── mod.rs       # RoomCmd, RoomHandle, Joined / JoinError
         │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>, tạo phòng (mã 4 số ngẫu nhiên, max_rooms)
         │   ├── token.rs     # bí mật 256-bit (host_token), so sánh thời gian hằng
+        │   ├── limits.rs    # FileLimits, giới hạn chế độ tiết kiệm, limits gửi cho client
         │   ├── policy.rs    # hàm thuần: ai gửi được bản tin nào tới ai (duyệt, lệnh chỉ host, send_policy) và targets hợp lệ
         │   ├── actor.rs     # vòng lặp actor, hẹn giờ (idle_ttl, max_room_lifetime, grace), định tuyến qua policy
         │   └── actor/
@@ -34,11 +35,15 @@ crates/
         │       ├── peer.rs       # một chỗ ngồi: kết nối hiện tại (ConnId), token, trạng thái duyệt, lời mời, grace
         │       ├── announce.rs   # FILE_ANNOUNCE: send_policy, giới hạn file / phòng, max_concurrent_senders
         │       ├── files.rs      # bảng file (owner_peer, targets, subscribers), định tuyến KEY_WRAP / MANIFEST / phản hồi / CANCEL
+        │       ├── usage.rs      # bộ đếm của phòng; dừng file vượt retransmit_allowance / max_room_egress / quota IP
         │       └── fanout.rs     # hàng đợi theo người nhận, chính sách tụt lại
-        ├── quota/
-        │   ├── ip.rs        # QuotaManager theo IP / IPv6 /64
-        │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, ghi đĩa
-        │   └── rate.rs      # token bucket (governor)
+        ├── quota/           # module lá: thời gian truyền vào, test không cần đồng hồ thật
+        │   ├── mod.rs       # IpPrefix (IPv4 / IPv6 /64), QuotaError, Quotas::maintain (dọn + ghi đĩa)
+        │   ├── ip.rs        # QuotaManager theo IP: cửa sổ 24 giờ, max_open_rooms (OpenRoom), rate limit
+        │   ├── rate.rs      # token bucket theo mạng (room_create_rate, join_rate)
+        │   ├── budget.rs    # BudgetManager: egress ngày / tháng, chế độ, retry_after
+        │   ├── period.rs    # ngày địa phương (budget.timezone) và chu kỳ billing_cycle_day
+        │   └── store.rs     # <state_dir>/budget.json
         └── metrics.rs
 ```
 

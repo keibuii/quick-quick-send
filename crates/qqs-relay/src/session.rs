@@ -7,12 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use qqs_protocol::{
-    BudgetMode, ControlMessage, ErrorCode, ErrorMsg, Frame, Hello, JoinRoom, Limits, Message,
-    PROTOCOL_VERSION, RoomJoined,
+    ControlMessage, ErrorCode, ErrorMsg, Frame, Hello, JoinRoom, Message, PROTOCOL_VERSION,
+    RoomJoined,
 };
 use tokio::sync::{mpsc, oneshot};
 
 use crate::outbound::{self, Outbound, OutboundRx};
+use crate::quota::{IpPrefix, QuotaError, Quotas};
 use crate::room::{JoinRequest, Joined, Registry, RoomCmd, RoomHandle};
 use crate::stats::Stats;
 
@@ -25,8 +26,8 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct SessionConfig {
     pub registry: Registry,
     pub stats: Arc<Stats>,
+    pub quotas: Quotas,
     pub per_receiver_queue: usize,
-    pub limits: Limits,
 }
 
 /// How long a closing connection may take to write its last frames (such as
@@ -48,8 +49,14 @@ pub fn outbound(cfg: &SessionConfig) -> (Outbound, OutboundRx) {
     outbound::channel(cfg.per_receiver_queue)
 }
 
-/// Runs one connection to completion: `HELLO`, `JOIN_ROOM`, then frames to the room.
-pub async fn run(cfg: SessionConfig, mut inbound: mpsc::Receiver<Frame>, out: Outbound) {
+/// Runs one connection from `client` to completion: `HELLO`, `JOIN_ROOM`,
+/// then frames to the room.
+pub async fn run(
+    cfg: SessionConfig,
+    client: IpPrefix,
+    mut inbound: mpsc::Receiver<Frame>,
+    out: Outbound,
+) {
     if !handshake(&mut inbound, &out).await {
         return;
     }
@@ -63,14 +70,14 @@ pub async fn run(cfg: SessionConfig, mut inbound: mpsc::Receiver<Frame>, out: Ou
         );
         return;
     };
-    let (room, joined) = match enter_room(&cfg, join, &out).await {
+    let (room, joined) = match enter_room(&cfg, client, join, &out).await {
         Ok(entered) => entered,
         Err(refusal) => {
             reply(&out, &refusal);
             return;
         }
     };
-    reply(&out, &room_joined(&cfg, &joined));
+    reply(&out, &room_joined(&joined));
     forward(&cfg, &mut inbound, &out, &room, &joined).await;
     room.send(RoomCmd::Disconnected {
         peer: joined.peer_id,
@@ -109,9 +116,15 @@ async fn handshake(inbound: &mut mpsc::Receiver<Frame>, out: &Outbound) -> bool 
 /// Joins the room named in `JOIN_ROOM`, or returns the `ERROR` to send back.
 async fn enter_room(
     cfg: &SessionConfig,
+    client: IpPrefix,
     join: JoinRoom,
     out: &Outbound,
 ) -> Result<(RoomHandle, Joined), Frame> {
+    let now = std::time::Instant::now();
+    cfg.quotas
+        .per_ip
+        .check_join_rate(client, now)
+        .map_err(quota_error)?;
     let no_room = || error(ErrorCode::ProtocolViolation, "no such room");
     let room = cfg
         .registry
@@ -120,6 +133,7 @@ async fn enter_room(
     let (tx, rx) = oneshot::channel();
     let cmd = RoomCmd::Join {
         request: JoinRequest {
+            client,
             role: join.role,
             device_name: join.device_name,
             host_token: join.host_token,
@@ -140,11 +154,11 @@ async fn enter_room(
     }
 }
 
-fn room_joined(cfg: &SessionConfig, joined: &Joined) -> Frame {
+fn room_joined(joined: &Joined) -> Frame {
     let msg = ControlMessage::RoomJoined(RoomJoined {
         peer_id: joined.peer_id,
         session_token: joined.session_token.clone(),
-        limits: cfg.limits.clone(),
+        limits: joined.limits.clone(),
         send_policy: joined.send_policy,
     });
     Frame::control(0, &msg)
@@ -181,26 +195,19 @@ async fn forward(
 }
 
 fn error(code: ErrorCode, message: &str) -> Frame {
-    Frame::control(
-        0,
-        &ControlMessage::Error(ErrorMsg {
-            code,
-            message: message.into(),
-            file_id: None,
-            retry_after: None,
-        }),
-    )
+    error_after(code, message, None)
 }
 
-/// Limits announced in `ROOM_JOINED` for the bench relay.
-#[must_use]
-pub fn bench_limits(chunk_size: u32, max_receivers: u32) -> Limits {
-    Limits {
-        mode: BudgetMode::Normal,
-        max_file_size: 2 * 1024 * 1024 * 1024,
-        max_files_per_room: 200,
-        max_room_upload: 5 * 1024 * 1024 * 1024,
-        max_receivers,
-        chunk_size,
-    }
+fn quota_error(err: QuotaError) -> Frame {
+    error_after(err.code(), &err.to_string(), err.retry_after_secs())
+}
+
+fn error_after(code: ErrorCode, message: &str, retry_after: Option<u32>) -> Frame {
+    let msg = ControlMessage::Error(ErrorMsg {
+        code,
+        message: message.into(),
+        file_id: None,
+        retry_after,
+    });
+    Frame::control(0, &msg)
 }

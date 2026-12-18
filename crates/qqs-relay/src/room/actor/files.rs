@@ -25,6 +25,15 @@ pub(super) struct FileEntry {
     pub(super) sending: bool,
 }
 
+/// Where an owner's `DATA_CHUNK` goes.
+#[derive(Debug)]
+pub(super) struct ChunkRoute {
+    pub(super) file_id: FileId,
+    pub(super) receivers: Vec<u32>,
+    /// File bytes in the chunk (ciphertext without its tag).
+    pub(super) data_len: u64,
+}
+
 /// Why a file message is refused, sent back as `ERROR`.
 pub(super) type Refusal = (ErrorCode, &'static str);
 
@@ -79,7 +88,7 @@ impl RoomActor {
 
     /// Who gets the owner's `DATA_CHUNK`: every subscriber for a broadcast,
     /// else the one subscriber it is addressed to.
-    pub(super) fn chunk_receivers(&self, from: u32, frame: &Frame) -> Result<Vec<u32>, Refusal> {
+    pub(super) fn chunk_route(&self, from: u32, frame: &Frame) -> Result<ChunkRoute, Refusal> {
         let chunk = DataChunk::decode(&frame.payload)
             .map_err(|_| (ErrorCode::ProtocolViolation, "bad DATA_CHUNK"))?;
         let file = self.files.get(&chunk.file_id).ok_or(UNKNOWN_FILE)?;
@@ -92,7 +101,11 @@ impl RoomActor {
         if chunk.sealed.len() > file.chunk_size as usize + TAG_LEN {
             return Err((ErrorCode::ProtocolViolation, "chunk larger than chunk_size"));
         }
-        Ok(addressed(&file.subscribers, frame.peer_id))
+        Ok(ChunkRoute {
+            file_id: chunk.file_id,
+            receivers: addressed(&file.subscribers, frame.peer_id),
+            data_len: (chunk.sealed.len() - TAG_LEN) as u64,
+        })
     }
 
     pub(super) fn on_file_done(&mut self, from: u32, frame: &Frame) {
@@ -164,9 +177,9 @@ impl RoomActor {
             return;
         };
         let receivers = if file.owner == from {
-            file.sending = false;
-            file.subscribers.clear();
-            file.targets.clone()
+            self.halt_file(file_id)
+                .map(|(_, targets)| targets)
+                .unwrap_or_default()
         } else {
             file.subscribers.retain(|&s| s != from);
             vec![file.owner]
@@ -179,6 +192,15 @@ impl RoomActor {
         for to in receivers {
             self.send_control(to, &frame);
         }
+    }
+
+    /// Stops a file's data for good: it no longer counts as sending and
+    /// nobody is subscribed. Returns its owner and targets.
+    pub(super) fn halt_file(&mut self, file_id: FileId) -> Option<(u32, Vec<u32>)> {
+        let file = self.files.get_mut(&file_id)?;
+        file.sending = false;
+        file.subscribers.clear();
+        Some((file.owner, file.targets.clone()))
     }
 
     /// Forgets `peer` in the file table: files it owns are cancelled for

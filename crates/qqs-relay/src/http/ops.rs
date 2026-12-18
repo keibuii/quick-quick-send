@@ -8,7 +8,10 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
+use qqs_protocol::BudgetMode;
+
 use crate::config::IpNet;
+use crate::quota::BudgetManager;
 use crate::room::Registry;
 use crate::stats::Stats;
 
@@ -18,6 +21,7 @@ const PROMETHEUS_TEXT: &str = "text/plain; version=0.0.4";
 pub struct OpsState {
     pub registry: Registry,
     pub stats: Arc<Stats>,
+    pub budget: Arc<BudgetManager>,
     pub metrics_allow: Arc<[IpNet]>,
 }
 
@@ -37,10 +41,29 @@ pub async fn metrics(
     {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let totals = state.stats.totals();
     let mut body = String::new();
+    for (name, kind, help, value) in samples(&state) {
+        // Writing to a String cannot fail.
+        let _ = write!(
+            body,
+            "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {value}\n"
+        );
+    }
+    ([(header::CONTENT_TYPE, PROMETHEUS_TEXT)], body).into_response()
+}
+
+type Sample = (&'static str, &'static str, &'static str, u64);
+
+fn samples(state: &OpsState) -> Vec<Sample> {
+    let mut samples = traffic_samples(state).to_vec();
+    samples.extend(budget_samples(state));
+    samples
+}
+
+fn traffic_samples(state: &OpsState) -> [Sample; 4] {
+    let totals = state.stats.totals();
     let rooms = state.registry.len() as u64;
-    for (name, kind, help, value) in [
+    [
         ("qqs_rooms", "gauge", "Open rooms.", rooms),
         (
             "qqs_bytes_in_total",
@@ -60,12 +83,34 @@ pub async fn metrics(
             "Broadcast bytes not sent to lagging receivers.",
             totals.bytes_skipped,
         ),
-    ] {
-        // Writing to a String cannot fail.
-        let _ = write!(
-            body,
-            "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {value}\n"
-        );
-    }
-    ([(header::CONTENT_TYPE, PROMETHEUS_TEXT)], body).into_response()
+    ]
+}
+
+fn budget_samples(state: &OpsState) -> [Sample; 3] {
+    let (daily, monthly) = state.budget.used();
+    let mode = match state.budget.mode() {
+        BudgetMode::Normal => 0,
+        BudgetMode::Saver => 1,
+        BudgetMode::Paused => 2,
+    };
+    [
+        (
+            "qqs_budget_daily_egress_bytes",
+            "gauge",
+            "Egress counted today.",
+            daily,
+        ),
+        (
+            "qqs_budget_monthly_egress_bytes",
+            "gauge",
+            "Egress counted this cycle.",
+            monthly,
+        ),
+        (
+            "qqs_budget_mode",
+            "gauge",
+            "0 normal, 1 saver, 2 paused.",
+            mode,
+        ),
+    ]
 }

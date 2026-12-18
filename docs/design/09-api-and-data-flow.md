@@ -61,7 +61,7 @@ Request:
 | `send_policy` | `host_and_members` | `host_only` \| `host_and_members`; `mesh` → `400 POLICY_NOT_SUPPORTED` (chưa hỗ trợ) |
 | `shared_code` | `true` | `false` = chỉ nhận người có lời mời riêng |
 
-Tên thiết bị của host không gửi ở đây mà gửi trong `JOIN_ROOM`; trường lạ trong body bị bỏ qua. Body tối đa 4 KiB; JSON sai → `400 PROTOCOL_VIOLATION`; hết `capacity.max_rooms` → `503 SERVER_BUSY` kèm `Retry-After`.
+Tên thiết bị của host không gửi ở đây mà gửi trong `JOIN_ROOM`; trường lạ trong body bị bỏ qua. Body tối đa 4 KiB; JSON sai → `400 PROTOCOL_VIOLATION`; hết `capacity.max_rooms` → `503 SERVER_BUSY` kèm `Retry-After`; tạo phòng quá nhanh (`per_ip.room_create_rate`) → `429 RATE_LIMITED`; mạng của người tạo đã có `per_ip.max_open_rooms` phòng đang mở → `429 IP_QUOTA_EXCEEDED`; ngân sách ở chế độ tạm dừng → `503 BUDGET_EXHAUSTED`. `limits` trong phản hồi (và trong `ROOM_JOINED`) là giới hạn của chế độ ngân sách lúc tạo phòng; `GET /api/v1/limits` trả giới hạn của chế độ hiện hành.
 
 Response `201 Created`:
 ```json

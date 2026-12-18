@@ -4,20 +4,15 @@
 //! answered with `FILE_ANNOUNCE_ACK`, refusals included.
 
 use std::collections::HashSet;
+use std::time::Instant;
 
 use qqs_protocol::{ControlMessage, ErrorCode, FileAnnounce, FileAnnounceAck, Frame, Message};
 
 use super::RoomActor;
 use super::files::FileEntry;
+use super::usage::RoomUsage;
 use crate::room::FileLimits;
 use crate::room::policy::{self, Denied, Party};
-
-/// Totals over the room's life: leaving does not give files or bytes back.
-#[derive(Debug, Default)]
-pub(super) struct Announced {
-    files: u32,
-    bytes: u64,
-}
 
 impl RoomActor {
     pub(super) fn on_announce(&mut self, from: u32, frame: &Frame) {
@@ -53,8 +48,22 @@ impl RoomActor {
         let parties: Vec<(u32, Option<Party>)> =
             targets.iter().map(|&id| (id, self.party(id))).collect();
         policy::check_targets(self.settings.send_policy, from, owner, &parties)?;
-        check_limits(&self.config.files, &self.announced, announce)?;
-        self.check_senders(from)
+        check_limits(&self.config.files, &self.usage, announce)?;
+        self.check_senders(from)?;
+        self.reserve_ip_quota(from, announce.size, targets.len())
+    }
+
+    /// Last, since it counts the file against the owner's network.
+    fn reserve_ip_quota(&self, from: u32, size: u64, targets: usize) -> Result<(), Denied> {
+        let Some(peer) = self.peers.get(&from) else {
+            return Ok(());
+        };
+        let egress = size.saturating_mul(targets as u64);
+        let reserved = self
+            .quotas
+            .per_ip
+            .reserve_file(peer.client, size, egress, Instant::now());
+        reserved.map_err(|err| refused(err.code(), "per-IP daily quota reached"))
     }
 
     /// A new owner may start only while fewer than `max_concurrent_senders`
@@ -77,8 +86,8 @@ impl RoomActor {
     }
 
     fn record(&mut self, from: u32, announce: &FileAnnounce, targets: Vec<u32>) {
-        self.announced.files += 1;
-        self.announced.bytes = self.announced.bytes.saturating_add(announce.size);
+        self.usage.files += 1;
+        self.usage.announced_bytes = self.usage.announced_bytes.saturating_add(announce.size);
         let entry = FileEntry {
             owner: from,
             chunk_size: announce.chunk_size,
@@ -93,7 +102,7 @@ impl RoomActor {
 
 fn check_limits(
     limits: &FileLimits,
-    announced: &Announced,
+    usage: &RoomUsage,
     announce: &FileAnnounce,
 ) -> Result<(), Denied> {
     if !(limits.chunk_size_min..=limits.chunk_size_max).contains(&announce.chunk_size) {
@@ -108,13 +117,13 @@ fn check_limits(
             "file larger than max_file_size",
         ));
     }
-    if announced.files >= limits.max_files {
+    if usage.files >= limits.max_files {
         return Err(refused(
             ErrorCode::TooManyFiles,
             "max_files_per_room reached",
         ));
     }
-    if announced.bytes.saturating_add(announce.size) > limits.max_room_upload {
+    if usage.announced_bytes.saturating_add(announce.size) > limits.max_room_upload {
         return Err(refused(
             ErrorCode::RoomQuotaExceeded,
             "max_room_upload reached",

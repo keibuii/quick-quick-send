@@ -14,6 +14,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 dashmap = "6.2.1"
 futures-util = "0.3.34"
 getrandom = "0.3"
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std", "tzdb-bundle-always"] }
 qqs-protocol = { version = "0.1.0", path = "../qqs-protocol" }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

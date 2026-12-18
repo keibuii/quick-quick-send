@@ -1,0 +1,147 @@
+//! Quotas on the data path: the room's upload allowance and egress, the
+//! owner's network, the relay's budget, and saver-mode limits.
+
+use std::sync::Arc;
+
+use super::*;
+use crate::quota::{BudgetLimits, BudgetManager, IpLimits, QuotaManager};
+use qqs_protocol::{BudgetMode, DataChunk};
+
+/// One chunk of the 10-byte test file: ciphertext plus tag.
+fn data_chunk() -> Frame {
+    let mut buf = BytesMut::new();
+    DataChunk {
+        file_id: FILE,
+        chunk_index: 0,
+        sealed: Bytes::from(vec![0; 10 + qqs_protocol::TAG_LEN]),
+    }
+    .encode(&mut buf);
+    Frame::new(MsgType::DataChunk, 0, buf.freeze())
+}
+
+/// Host announces the test file to an approved member who holds its key.
+async fn sending_room(config: RoomConfig, quotas: Quotas) -> (RoomActor, Client, Client) {
+    let mut actor = actor_with_quotas(config, RoomInit::open(), quotas);
+    let (mut host, mut member) = host_and_member(&mut actor).await;
+    actor.on_frame(HOST, announce(vec![member.peer_id])).await;
+    actor.on_frame(HOST, key_wrap(member.peer_id)).await;
+    host.received();
+    member.received();
+    (actor, host, member)
+}
+
+fn stopped_with(host: &mut Client, member: &mut Client) -> Option<ErrorCode> {
+    let cancelled = member.messages().into_iter().any(
+        |(from, m)| matches!(m, ControlMessage::Cancel(c) if from == 0 && c.file_id == Some(FILE)),
+    );
+    let error = host.messages().into_iter().find_map(|(_, m)| match m {
+        ControlMessage::Error(e) if e.file_id == Some(FILE) => Some(e.code),
+        _ => None,
+    });
+    cancelled.then_some(error).flatten()
+}
+
+#[tokio::test]
+async fn resends_beyond_the_allowance_stop_the_file() {
+    let config = RoomConfig {
+        retransmit_allowance: 0.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, mut host, mut member) = sending_room(config, Quotas::unlimited()).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(
+        member.data_frames(),
+        1,
+        "the first send is within the allowance"
+    );
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(
+        stopped_with(&mut host, &mut member),
+        Some(ErrorCode::RoomQuotaExceeded)
+    );
+    assert!(actor.files[&FILE].subscribers.is_empty());
+}
+
+#[tokio::test]
+async fn room_egress_is_capped() {
+    let config = RoomConfig {
+        max_room_egress: 1,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, mut host, mut member) = sending_room(config, Quotas::unlimited()).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(
+        stopped_with(&mut host, &mut member),
+        Some(ErrorCode::RoomQuotaExceeded)
+    );
+}
+
+#[tokio::test]
+async fn egress_counts_against_the_owner_network_and_the_budget() {
+    let quotas = Quotas {
+        per_ip: Arc::new(QuotaManager::new(IpLimits {
+            daily_egress: 100,
+            ..IpLimits::unlimited()
+        })),
+        budget: Arc::new(BudgetManager::new(BudgetLimits {
+            daily_egress: 1 << 20,
+            monthly_egress: 1 << 30,
+            soft_threshold: 0.8,
+            hard_threshold: 1.0,
+            billing_cycle_day: 1,
+            timezone: jiff::tz::TimeZone::UTC,
+        })),
+    };
+    let budget = quotas.budget.clone();
+    // Resends are allowed here, so only the network's egress can stop the file.
+    let config = RoomConfig {
+        retransmit_allowance: 10.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, mut host, mut member) = sending_room(config, quotas).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(member.data_frames(), 1);
+    assert!(budget.used().0 > 0);
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(
+        stopped_with(&mut host, &mut member),
+        Some(ErrorCode::IpQuotaExceeded)
+    );
+}
+
+#[tokio::test]
+async fn announce_is_held_to_the_network_daily_upload() {
+    let quotas = Quotas {
+        per_ip: Arc::new(QuotaManager::new(IpLimits {
+            daily_upload: 15,
+            ..IpLimits::unlimited()
+        })),
+        budget: Quotas::unlimited().budget,
+    };
+    let mut actor = actor_with_quotas(RoomConfig::for_tests(), RoomInit::open(), quotas);
+    let (mut host, member) = host_and_member(&mut actor).await;
+    actor
+        .on_frame(HOST, announce_file(FILE, 10, vec![member.peer_id]))
+        .await;
+    assert_eq!(host.announce_ack(), Some((true, None)));
+    let other = FileId([2; 16]);
+    actor
+        .on_frame(HOST, announce_file(other, 10, vec![member.peer_id]))
+        .await;
+    assert_eq!(
+        host.announce_ack(),
+        Some((false, Some(ErrorCode::IpQuotaExceeded)))
+    );
+}
+
+#[tokio::test]
+async fn saver_rooms_tell_clients_their_limits() {
+    let init = RoomInit {
+        mode: BudgetMode::Saver,
+        ..RoomInit::open()
+    };
+    let mut actor = actor_with(RoomConfig::for_tests(), init);
+    let (out, _rx) = outbound::channel(1 << 20);
+    let joined = actor.join(request(Role::Host), out).expect("host");
+    assert_eq!(joined.limits.mode, BudgetMode::Saver);
+}

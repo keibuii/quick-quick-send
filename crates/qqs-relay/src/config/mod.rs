@@ -85,7 +85,15 @@ pub enum WtMode {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quic {
+    #[expect(
+        dead_code,
+        reason = "applied when the WebTransport listener is tuned (Phase 3)"
+    )]
     pub receive_window: ByteSize,
+    #[expect(
+        dead_code,
+        reason = "applied when the WebTransport listener is tuned (Phase 3)"
+    )]
     pub send_window: ByteSize,
     pub max_idle_timeout: Dur,
     pub keep_alive: Dur,
@@ -165,6 +173,10 @@ pub struct Budget {
     /// IANA name; the daily budget resets at local midnight.
     pub timezone: String,
     pub persist_interval: Dur,
+    /// Limits for rooms created in saver mode.
+    pub saver_max_file_size: ByteSize,
+    pub saver_max_receivers: u32,
+    pub saver_max_room_upload: ByteSize,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
-use qqs_protocol::{Role, SendPolicy};
+use qqs_protocol::{BudgetMode, Limits, Role, SendPolicy};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::actor::RoomActor;
 use super::token::Token;
-use super::{ROOM_CHANNEL, RoomConfig, RoomHandle, RoomInit};
+use super::{ROOM_CHANNEL, RoomConfig, RoomHandle, RoomInit, SaverLimits};
+use crate::quota::{OpenRoom, Quotas};
 use crate::stats::Stats;
 
 /// Room codes are 4 decimal digits (docs/design/02-room-model.md §2).
@@ -31,7 +32,9 @@ pub enum Admission {
 
 #[derive(Debug, Clone, Copy)]
 pub struct RegistryConfig {
+    /// Limits of rooms created in normal mode.
     pub room: RoomConfig,
+    pub saver: SaverLimits,
     pub max_rooms: usize,
     /// A room nobody joined as a member within this time closes.
     pub idle_ttl: Duration,
@@ -65,16 +68,28 @@ pub struct Registry {
     rooms: Arc<DashMap<String, RoomHandle>>,
     config: RegistryConfig,
     stats: Arc<Stats>,
+    quotas: Quotas,
 }
 
 impl Registry {
     #[must_use]
-    pub fn new(config: RegistryConfig, stats: Arc<Stats>) -> Self {
+    pub fn new(config: RegistryConfig, stats: Arc<Stats>, quotas: Quotas) -> Self {
         Self {
             rooms: Arc::new(DashMap::new()),
             config,
             stats,
+            quotas,
         }
+    }
+
+    /// What a room created in `mode` allows.
+    #[must_use]
+    pub fn limits(&self, mode: BudgetMode) -> Limits {
+        self.room_config(mode).limits(mode)
+    }
+
+    fn room_config(&self, mode: BudgetMode) -> RoomConfig {
+        self.config.room.in_mode(mode, &self.config.saver)
     }
 
     /// Open rooms. The `max_rooms` check uses it, so concurrent creations may
@@ -84,20 +99,30 @@ impl Registry {
         self.rooms.len()
     }
 
-    /// Creates a room under a random free code, for `POST /api/v1/rooms`.
-    pub fn create(&self, settings: RoomSettings) -> Result<CreatedRoom, CreateError> {
+    /// Creates a room under a random free code, for `POST /api/v1/rooms`,
+    /// with the limits of `mode`; `open_room` is released when it closes.
+    pub fn create(
+        &self,
+        settings: RoomSettings,
+        mode: BudgetMode,
+        open_room: OpenRoom,
+    ) -> Result<CreatedRoom, CreateError> {
         if self.rooms.len() >= self.config.max_rooms {
             return Err(CreateError::Full);
         }
         let host_token = Token::generate()?;
+        let mut init = Some(RoomInit {
+            host_token: Some(host_token.clone()),
+            settings,
+            idle_deadline: Some(Instant::now() + self.config.idle_ttl),
+            mode,
+            open_room: Some(open_room),
+        });
         for _ in 0..CODE_ATTEMPTS {
             let code = random_room_code()?;
-            if let Entry::Vacant(slot) = self.rooms.entry(code.clone()) {
-                let init = RoomInit {
-                    host_token: Some(host_token.clone()),
-                    settings,
-                    idle_deadline: Some(Instant::now() + self.config.idle_ttl),
-                };
+            if let Entry::Vacant(slot) = self.rooms.entry(code.clone())
+                && let Some(init) = init.take()
+            {
                 slot.insert(self.spawn(code.clone(), init));
                 return Ok(CreatedRoom { code, host_token });
             }
@@ -123,6 +148,8 @@ impl Registry {
                 shared_code: true,
             },
             idle_deadline: None,
+            mode: BudgetMode::Normal,
+            open_room: None,
         };
         self.rooms
             .entry(code.to_owned())
@@ -133,7 +160,9 @@ impl Registry {
     /// Starts the actor; it removes its own entry when the room closes.
     fn spawn(&self, code: String, init: RoomInit) -> RoomHandle {
         let (tx, rx) = mpsc::channel(ROOM_CHANNEL);
-        let actor = RoomActor::new(code.clone(), self.config.room, self.stats.clone(), init);
+        let config = self.room_config(init.mode);
+        let (stats, quotas) = (self.stats.clone(), self.quotas.clone());
+        let actor = RoomActor::new(code.clone(), config, stats, quotas, init);
         let rooms = self.rooms.clone();
         tokio::spawn(async move {
             actor.run(rx).await;
@@ -159,18 +188,39 @@ fn random_room_code() -> Result<String, getrandom::Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
+
     use super::*;
+    use crate::quota::{IpLimits, IpPrefix, QuotaManager};
 
     fn registry(max_rooms: usize, admission: Admission) -> Registry {
         Registry::new(
             RegistryConfig {
                 room: RoomConfig::for_tests(),
+                saver: SaverLimits {
+                    max_file_size: 1,
+                    max_receivers: 1,
+                    max_room_upload: 1,
+                },
                 max_rooms,
                 idle_ttl: Duration::from_secs(60),
                 admission,
             },
             Arc::new(Stats::default()),
+            Quotas::unlimited(),
         )
+    }
+
+    fn open_room(quota: &Arc<QuotaManager>) -> OpenRoom {
+        let client = IpPrefix::from(IpAddr::from([203, 0, 113, 1]));
+        quota
+            .open_room(client, std::time::Instant::now())
+            .expect("open room")
+    }
+
+    fn create(reg: &Registry) -> Result<CreatedRoom, CreateError> {
+        let quota = Quotas::unlimited().per_ip;
+        reg.create(SETTINGS, BudgetMode::Normal, open_room(&quota))
     }
 
     const SETTINGS: RoomSettings = RoomSettings {
@@ -190,11 +240,11 @@ mod tests {
     #[tokio::test]
     async fn created_rooms_are_findable_and_capped() {
         let reg = registry(2, Admission::Created);
-        let a = reg.create(SETTINGS).expect("first room");
-        let b = reg.create(SETTINGS).expect("second room");
+        let a = create(&reg).expect("first room");
+        let b = create(&reg).expect("second room");
         assert_ne!(a.code, b.code);
         assert!(reg.find(&a.code, Role::Member).is_some());
-        assert!(matches!(reg.create(SETTINGS), Err(CreateError::Full)));
+        assert!(matches!(create(&reg), Err(CreateError::Full)));
     }
 
     #[tokio::test]
@@ -211,9 +261,23 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn unjoined_room_expires_after_idle_ttl() {
         let reg = registry(10, Admission::Created);
-        let room = reg.create(SETTINGS).expect("room");
+        let quota = Arc::new(QuotaManager::new(IpLimits {
+            max_open_rooms: 1,
+            ..IpLimits::unlimited()
+        }));
+        let room = reg
+            .create(SETTINGS, BudgetMode::Normal, open_room(&quota))
+            .expect("room");
         tokio::time::sleep(Duration::from_secs(61)).await;
         tokio::task::yield_now().await;
         assert!(reg.find(&room.code, Role::Member).is_none());
+        let _again = open_room(&quota);
+    }
+
+    #[test]
+    fn saver_rooms_get_saver_limits() {
+        let reg = registry(10, Admission::Created);
+        assert_eq!(reg.limits(BudgetMode::Saver).max_receivers, 1);
+        assert_eq!(reg.limits(BudgetMode::Normal).max_receivers, 5);
     }
 }

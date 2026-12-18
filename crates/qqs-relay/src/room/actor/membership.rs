@@ -10,6 +10,7 @@ use tokio::time::Instant;
 use super::peer::Peer;
 use super::{HOST, RoomActor};
 use crate::outbound::Outbound;
+use crate::quota::IpPrefix;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
 impl RoomActor {
@@ -32,7 +33,7 @@ impl RoomActor {
         if self.peers.contains_key(&HOST) {
             return Err(JoinError::HostTaken);
         }
-        self.seat(HOST, Role::Host, out)
+        self.seat(HOST, Role::Host, request.client, out)
     }
 
     fn join_member(&mut self, request: JoinRequest, out: Outbound) -> Result<Joined, JoinError> {
@@ -50,7 +51,7 @@ impl RoomActor {
         }
         let peer_id = self.next_peer;
         self.next_peer += 1;
-        let joined = self.seat(peer_id, Role::Member, out)?;
+        let joined = self.seat(peer_id, Role::Member, request.client, out)?;
         if let Some(peer) = self.peers.get_mut(&peer_id) {
             peer.invite_id = request.invite_id;
         }
@@ -94,14 +95,20 @@ impl RoomActor {
         }
     }
 
-    fn seat(&mut self, peer_id: u32, role: Role, out: Outbound) -> Result<Joined, JoinError> {
+    fn seat(
+        &mut self,
+        peer_id: u32,
+        role: Role,
+        client: IpPrefix,
+        out: Outbound,
+    ) -> Result<Joined, JoinError> {
         let token = Token::generate().map_err(|err| {
             tracing::error!(%err, "cannot issue a session_token");
             JoinError::Unavailable
         })?;
         let conn = self.new_conn();
         self.peers
-            .insert(peer_id, Peer::new(role, out, conn, token));
+            .insert(peer_id, Peer::new(role, client, out, conn, token));
         Ok(self.joined(peer_id, conn))
     }
 
@@ -121,6 +128,7 @@ impl RoomActor {
             conn,
             session_token,
             send_policy: self.settings.send_policy,
+            limits: self.config.limits(self.mode),
         }
     }
 

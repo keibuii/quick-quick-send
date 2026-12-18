@@ -11,21 +11,24 @@ mod membership;
 mod peer;
 #[cfg(test)]
 mod tests;
+mod usage;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use qqs_protocol::{
-    ControlMessage, ErrorCode, ErrorMsg, FileId, Frame, Message, MsgType, RoomClosedReason,
+    BudgetMode, ControlMessage, ErrorCode, ErrorMsg, FileId, Frame, Message, MsgType,
+    RoomClosedReason,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use self::announce::Announced;
 use self::files::FileEntry;
 use self::peer::Peer;
+use self::usage::RoomUsage;
 use super::policy::{self, Party};
 use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
+use crate::quota::{OpenRoom, Quotas};
 use crate::stats::Stats;
 
 /// The host's `peer_id`; members get 2, 3, ... (docs/design/02-room-model.md).
@@ -45,18 +48,28 @@ pub(super) struct RoomActor {
     /// Set when the room must close; the loop ends after the current command.
     closing: Option<RoomClosedReason>,
     stats: Arc<Stats>,
+    quotas: Quotas,
+    /// The budget mode the room was created in.
+    mode: BudgetMode,
+    /// Held while the room lives: counts it against its creator's network.
+    _open_room: Option<OpenRoom>,
     peers: HashMap<u32, Peer>,
     /// Registered `invite_id`s not used yet.
     invites: HashSet<String>,
     files: HashMap<FileId, FileEntry>,
-    /// Totals over the room's life, for the room's file limits.
-    announced: Announced,
+    usage: RoomUsage,
     next_peer: u32,
     next_conn: u64,
 }
 
 impl RoomActor {
-    pub(super) fn new(code: String, config: RoomConfig, stats: Arc<Stats>, init: RoomInit) -> Self {
+    pub(super) fn new(
+        code: String,
+        config: RoomConfig,
+        stats: Arc<Stats>,
+        quotas: Quotas,
+        init: RoomInit,
+    ) -> Self {
         Self {
             code,
             config,
@@ -68,10 +81,13 @@ impl RoomActor {
             pake_failures: 0,
             closing: None,
             stats,
+            quotas,
+            mode: init.mode,
+            _open_room: init.open_room,
             peers: HashMap::new(),
             invites: HashSet::new(),
             files: HashMap::new(),
-            announced: Announced::default(),
+            usage: RoomUsage::default(),
             next_peer: HOST + 1,
             next_conn: 0,
         }

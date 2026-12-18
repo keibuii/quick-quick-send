@@ -62,9 +62,9 @@ main
      ├─ ws | wt                    transport: đọc/ghi frame, không biết về phòng
      │   └─ session                HELLO → JOIN_ROOM → chuyển frame vào phòng
      │       └─ room               registry + actor + fan-out
-     │           └─ outbound, stats
+     │           └─ outbound, quota, stats
      └─ tls
-lá (ai cũng dùng được, không import module nào của crate): config, origin, outbound, stats
+lá (ai cũng dùng được, không import module nào của crate): config, origin, outbound, quota, stats
 ```
 
 * Transport (`ws`, `wt`) chỉ nói chuyện với `session`, không gọi thẳng `room`. Room actor không biết transport hay HTTP: nó chỉ đẩy byte vào `Outbound`.

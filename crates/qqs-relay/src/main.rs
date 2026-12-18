@@ -8,14 +8,11 @@
 #![forbid(unsafe_code)]
 
 mod bench;
-#[expect(
-    dead_code,
-    reason = "quota, budget, invites and QUIC windows read the rest of the config in later Phase 1 steps"
-)]
 mod config;
 mod http;
 mod origin;
 mod outbound;
+mod quota;
 mod room;
 mod server;
 mod session;

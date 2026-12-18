@@ -1,18 +1,20 @@
 //! `GET /api/v1/limits` and `POST /api/v1/rooms` (docs/design/09-api-and-data-flow.md §2).
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
+use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
-use qqs_protocol::{ErrorCode, Limits, PROTOCOL_VERSION, SendPolicy};
+use qqs_protocol::{BudgetMode, ErrorCode, Limits, PROTOCOL_VERSION, SendPolicy};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::error::ApiError;
 use crate::config::{Config, WtMode};
+use crate::quota::{IpPrefix, OpenRoom, Quotas};
 use crate::room::{CreateError, Registry, RoomSettings};
 
 /// Suggested wait when the relay has no room left.
@@ -22,7 +24,7 @@ const HTTPS_PORT: u16 = 443;
 #[derive(Debug, Clone)]
 pub struct ApiState {
     pub registry: Registry,
-    pub limits: Limits,
+    pub quotas: Quotas,
     pub default_send_policy: SendPolicy,
     pub idle_ttl: Duration,
     pub wt_mode: WtMode,
@@ -31,10 +33,10 @@ pub struct ApiState {
 
 impl ApiState {
     #[must_use]
-    pub fn new(config: &Config, registry: Registry, limits: Limits) -> Self {
+    pub fn new(config: &Config, registry: Registry, quotas: Quotas) -> Self {
         Self {
             registry,
-            limits,
+            quotas,
             default_send_policy: config.room.default_send_policy,
             idle_ttl: config.room.idle_ttl.0,
             wt_mode: config.transport.wt_mode,
@@ -78,7 +80,7 @@ pub struct LimitsResponse {
 
 pub async fn limits(State(state): State<ApiState>) -> Json<LimitsResponse> {
     Json(LimitsResponse {
-        limits: state.limits,
+        limits: state.registry.limits(state.quotas.budget.mode()),
         protocol_versions: [PROTOCOL_VERSION],
     })
 }
@@ -108,6 +110,7 @@ pub struct CreateRoomResponse {
 
 pub async fn create_room(
     State(state): State<ApiState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     body: Result<Json<CreateRoomRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CreateRoomResponse>), ApiError> {
     let Json(request) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
@@ -123,7 +126,11 @@ pub async fn create_room(
         send_policy,
         shared_code: request.shared_code,
     };
-    let room = state.registry.create(settings).map_err(create_error)?;
+    let (mode, open_room) = admit(&state, IpPrefix::from(peer.ip()))?;
+    let room = state
+        .registry
+        .create(settings, mode, open_room)
+        .map_err(create_error)?;
     let response = CreateRoomResponse {
         room_code: room.code,
         host_token: room.host_token.encode(),
@@ -131,9 +138,19 @@ pub async fn create_room(
         endpoints: state.endpoints,
         wt_mode: state.wt_mode,
         send_policy,
-        limits: state.limits,
+        limits: state.registry.limits(mode),
     };
     Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Rate limit, budget, then the creator's open-room slot, which is held
+/// until the room closes.
+fn admit(state: &ApiState, client: IpPrefix) -> Result<(BudgetMode, OpenRoom), ApiError> {
+    let now = std::time::Instant::now();
+    state.quotas.per_ip.check_create_rate(client, now)?;
+    let mode = state.quotas.budget.admit_room(jiff::Timestamp::now())?;
+    let open_room = state.quotas.per_ip.open_room(client, now)?;
+    Ok((mode, open_room))
 }
 
 fn create_error(e: CreateError) -> ApiError {

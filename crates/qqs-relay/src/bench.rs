@@ -13,8 +13,9 @@ use axum::routing::get;
 use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, FrameLimits};
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig};
-use crate::session::{self, SessionConfig};
+use crate::quota::Quotas;
+use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
+use crate::session::SessionConfig;
 use crate::stats::Stats;
 use crate::tls::Tls;
 use crate::ws::{self, WsState};
@@ -63,11 +64,12 @@ pub struct BenchArgs {
 pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
     let stats = Arc::new(Stats::default());
     let frame_limits = FrameLimits::new(args.chunk_size, DEFAULT_CONTROL_FRAME_MAX);
+    let quotas = Quotas::unlimited();
     let session = SessionConfig {
-        registry: registry(&args, stats.clone()),
+        registry: registry(&args, stats.clone(), quotas.clone()),
         stats: stats.clone(),
+        quotas,
         per_receiver_queue: args.per_receiver_queue,
-        limits: session::bench_limits(args.chunk_size, MAX_RECEIVERS),
     };
     let tls = Tls::self_signed(&args.cert_sans).await?;
     let wt_endpoint = Endpoint::server(
@@ -86,9 +88,14 @@ pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
         });
     let stats_app = stats_router(stats);
 
-    tracing::info!(ws = %args.ws_addr, wt_port = args.wt_port, stats = %args.stats_addr, "benchmark relay listening");
-    let ws_server =
-        axum_server::bind_rustls(args.ws_addr, tls.rustls).serve(ws_app.into_make_service());
+    tracing::info!(
+        ws = %args.ws_addr,
+        wt_port = args.wt_port,
+        stats = %args.stats_addr,
+        "benchmark relay listening"
+    );
+    let ws_server = axum_server::bind_rustls(args.ws_addr, tls.rustls)
+        .serve(ws_app.into_make_service_with_connect_info::<SocketAddr>());
     let stats_server = axum::serve(
         tokio::net::TcpListener::bind(args.stats_addr).await?,
         stats_app,
@@ -103,7 +110,7 @@ pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
 }
 
 /// Rooms open on the host's `JOIN_ROOM`, so the load generator needs no REST call.
-fn registry(args: &BenchArgs, stats: Arc<Stats>) -> Registry {
+fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
     let config = RegistryConfig {
         room: RoomConfig {
             lag_timeout: Duration::from_millis(args.lag_timeout_ms),
@@ -118,14 +125,21 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>) -> Registry {
                 max_files: u32::MAX,
                 max_room_upload: u64::MAX,
                 chunk_size_min: 1,
-                chunk_size_max: u32::MAX,
+                chunk_size_max: args.chunk_size,
             },
+            max_room_egress: u64::MAX,
+            retransmit_allowance: f64::MAX,
+        },
+        saver: SaverLimits {
+            max_file_size: u64::MAX,
+            max_receivers: MAX_RECEIVERS,
+            max_room_upload: u64::MAX,
         },
         max_rooms: MAX_ROOMS,
         idle_ttl: IDLE_TTL,
         admission: Admission::OpenOnHostJoin,
     };
-    Registry::new(config, stats)
+    Registry::new(config, stats, quotas)
 }
 
 /// `GET /bench/stats`: counters plus process CPU and memory, as JSON.

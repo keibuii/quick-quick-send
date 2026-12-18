@@ -5,6 +5,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use qqs_protocol::{ErrorCode, ErrorMsg};
 
+use crate::quota::QuotaError;
+
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
@@ -48,6 +50,22 @@ impl ApiError {
             ErrorCode::OriginNotAllowed,
             "Origin not allowed",
         )
+    }
+}
+
+impl From<QuotaError> for ApiError {
+    fn from(err: QuotaError) -> Self {
+        let status = match err {
+            QuotaError::BudgetExhausted { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            QuotaError::RateLimited { .. }
+            | QuotaError::IpQuotaExceeded { .. }
+            | QuotaError::TooManyRooms => StatusCode::TOO_MANY_REQUESTS,
+        };
+        let error = Self::new(status, err.code(), err.to_string());
+        match err.retry_after_secs() {
+            Some(seconds) => error.retry_after(seconds),
+            None => error,
+        }
     }
 }
 

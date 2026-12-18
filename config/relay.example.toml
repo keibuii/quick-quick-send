@@ -60,7 +60,10 @@ soft_threshold       = 0.8          # ≥ 80% → saver mode
 hard_threshold       = 1.0          # 100% → stop accepting new rooms
 billing_cycle_day    = 1            # monthly budget resets on this day, matching Oracle's billing cycle
 timezone             = "Asia/Ho_Chi_Minh"   # daily budget resets at 00:00 local time
-persist_interval     = "1m"         # counters are written to disk; a restart loses nothing
+persist_interval     = "1m"         # counters are written to disk; a restart loses at most this much
+saver_max_file_size   = "500MiB"    # limits for rooms created in saver mode
+saver_max_receivers   = 3
+saver_max_room_upload = "1GiB"
 
 [per_ip]
 max_open_rooms       = 2

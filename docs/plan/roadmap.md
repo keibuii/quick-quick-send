@@ -54,7 +54,8 @@
 - [x] Room registry + room actor: peers, duyệt / kick / khóa, `session_token` + kết nối lại, `idle_ttl`, `max_room_lifetime`, `disconnect_grace`, tự khóa sau `max_pake_failures`, `ROOM_CLOSED`, `PING`/`PONG`.
 - [x] Lời mời (`INVITE_UPDATE`, `shared_code`, `max_invites`), `send_policy` (`policy.rs`), bảng file (`owner_peer`, `targets`, định tuyến phản hồi về chủ file, `CANCEL`), giới hạn file / phòng (`max_file_size`, `max_files_per_room`, `max_room_upload`, `chunk_size`), `max_concurrent_senders`.
 - [x] Subscriptions + fan-out, hàng đợi theo người nhận, chính sách tụt lại.
-- [ ] `QuotaManager`, `BudgetManager` (ghi đĩa), token bucket, rate limit.
+- [x] `QuotaManager` (theo IP / IPv6 `/64`: `max_open_rooms`, `daily_upload`, `daily_egress`), rate limit tạo / vào phòng, `BudgetManager` (egress ngày / tháng theo `budget.timezone`, chế độ tiết kiệm / tạm dừng, ghi `budget.json`), hạn mức phòng (`max_room_egress`, `retransmit_allowance`).
+- [ ] Token bucket điều tiết egress (`bandwidth.global_egress`, `room_egress_max`), đo lại benchmark.
 - [ ] `qqs-loadtest`: client giả lập (host + N receiver, receiver chậm).
 - [ ] Integration test các kịch bản phòng nhiều người.
 

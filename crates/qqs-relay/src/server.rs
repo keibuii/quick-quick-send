@@ -4,13 +4,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
-use qqs_protocol::{BudgetMode, FrameLimits, Limits};
+use qqs_protocol::FrameLimits;
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::config::{Config, WtMode};
+use crate::config::{Config, Rate, WtMode};
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
-use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig};
+use crate::quota::{BudgetLimits, BudgetManager, IpLimits, QuotaManager, Quotas, RatePolicy};
+use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
 use crate::session::SessionConfig;
 use crate::stats::Stats;
 use crate::tls::Tls;
@@ -23,27 +24,29 @@ pub struct App {
     pub http: HttpState,
     pub session: SessionConfig,
     pub frame_limits: FrameLimits,
+    pub quotas: Quotas,
 }
 
 pub fn build(config: &Config) -> anyhow::Result<App> {
     let stats = Arc::new(Stats::default());
-    let registry = Registry::new(registry_config(config)?, stats.clone());
-    let limits = limits(config)?;
+    let quotas = quotas(config)?;
+    let registry = Registry::new(registry_config(config)?, stats.clone(), quotas.clone());
     let frame_limits = FrameLimits::new(
-        limits.chunk_size,
+        u32::try_from(config.frame.chunk_size_max.0)?,
         u32::try_from(config.frame.control_frame_max.0)?,
     );
     let session = SessionConfig {
         registry: registry.clone(),
         stats: stats.clone(),
+        quotas: quotas.clone(),
         per_receiver_queue: usize::try_from(config.capacity.per_receiver_queue.0)?,
-        limits: limits.clone(),
     };
     let http = HttpState {
-        api: ApiState::new(config, registry.clone(), limits),
+        api: ApiState::new(config, registry.clone(), quotas.clone()),
         ops: OpsState {
             registry,
             stats,
+            budget: quotas.budget.clone(),
             metrics_allow: config.server.metrics_allow.clone().into(),
         },
         ws: WsState {
@@ -56,6 +59,7 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
         http,
         session,
         frame_limits,
+        quotas,
     })
 }
 
@@ -64,7 +68,11 @@ pub async fn run(config: Config, tls: Tls) -> anyhow::Result<()> {
         http: http_state,
         session,
         frame_limits,
+        quotas,
     } = build(&config)?;
+    let budget_file = config.server.state_dir.join("budget.json");
+    let persist_every = config.budget.persist_interval.0;
+    tokio::spawn(quotas.maintain(Some(budget_file), persist_every));
     let origins = http_state.origins.clone();
     let app = http::router(http_state);
     let wt_endpoint = match config.transport.wt_mode {
@@ -110,6 +118,13 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
                 chunk_size_min: u32::try_from(config.frame.chunk_size_min.0)?,
                 chunk_size_max: u32::try_from(config.frame.chunk_size_max.0)?,
             },
+            max_room_egress: config.room.max_room_egress.0,
+            retransmit_allowance: config.file.retransmit_allowance,
+        },
+        saver: SaverLimits {
+            max_file_size: config.budget.saver_max_file_size.0,
+            max_receivers: config.budget.saver_max_receivers,
+            max_room_upload: config.budget.saver_max_room_upload.0,
         },
         max_rooms: usize::try_from(config.capacity.max_rooms)?,
         idle_ttl: config.room.idle_ttl.0,
@@ -117,16 +132,35 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
     })
 }
 
-/// Limits announced to clients. Budget modes arrive with `BudgetManager`.
-fn limits(config: &Config) -> anyhow::Result<Limits> {
-    Ok(Limits {
-        mode: BudgetMode::Normal,
-        max_file_size: config.file.max_file_size.0,
-        max_files_per_room: config.file.max_files_per_room,
-        max_room_upload: config.file.max_room_upload.0,
-        max_receivers: config.room.max_receivers,
-        chunk_size: u32::try_from(config.frame.chunk_size_max.0)?,
+fn quotas(config: &Config) -> anyhow::Result<Quotas> {
+    let ip = &config.per_ip;
+    let per_ip = IpLimits {
+        max_open_rooms: ip.max_open_rooms,
+        daily_upload: ip.daily_upload.0,
+        daily_egress: ip.daily_egress.0,
+        room_create_rate: rate_policy(ip.room_create_rate),
+        join_rate: rate_policy(ip.join_rate),
+    };
+    let b = &config.budget;
+    let budget = BudgetLimits {
+        daily_egress: b.daily_egress.0,
+        monthly_egress: b.monthly_egress.0,
+        soft_threshold: b.soft_threshold,
+        hard_threshold: b.hard_threshold,
+        billing_cycle_day: i8::try_from(b.billing_cycle_day)?,
+        timezone: jiff::tz::TimeZone::get(&b.timezone).context("budget.timezone")?,
+    };
+    Ok(Quotas {
+        per_ip: Arc::new(QuotaManager::new(per_ip)),
+        budget: Arc::new(BudgetManager::new(budget)),
     })
+}
+
+fn rate_policy(rate: Rate) -> RatePolicy {
+    RatePolicy {
+        count: rate.count,
+        per: rate.per,
+    }
 }
 
 fn wt_endpoint(

@@ -5,6 +5,7 @@ use tokio::time::Instant;
 
 use super::fanout::Flow;
 use crate::outbound::Outbound;
+use crate::quota::IpPrefix;
 use crate::room::ConnId;
 use crate::room::policy::Party;
 use crate::room::token::Token;
@@ -12,6 +13,8 @@ use crate::room::token::Token;
 #[derive(Debug)]
 pub(super) struct Peer {
     pub(super) role: Role,
+    /// The network it joined from; its files count against that network.
+    pub(super) client: IpPrefix,
     pub(super) out: Outbound,
     /// The connection currently attached; frames from older ones are ignored.
     pub(super) conn: ConnId,
@@ -26,9 +29,16 @@ pub(super) struct Peer {
 }
 
 impl Peer {
-    pub(super) fn new(role: Role, out: Outbound, conn: ConnId, session_token: Token) -> Self {
+    pub(super) fn new(
+        role: Role,
+        client: IpPrefix,
+        out: Outbound,
+        conn: ConnId,
+        session_token: Token,
+    ) -> Self {
         Self {
             role,
+            client,
             out,
             conn,
             session_token,

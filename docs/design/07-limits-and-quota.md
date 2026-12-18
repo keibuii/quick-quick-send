@@ -57,7 +57,10 @@ soft_threshold       = 0.8          # ≥ 80% → chế độ tiết kiệm
 hard_threshold       = 1.0          # 100% → tạm dừng nhận phòng mới
 billing_cycle_day    = 1            # ngày reset ngân sách tháng, khớp chu kỳ tính tiền Oracle
 timezone             = "Asia/Ho_Chi_Minh"   # ngân sách ngày reset lúc 00:00
-persist_interval     = "1m"         # ghi bộ đếm xuống đĩa; restart không làm mất số liệu
+persist_interval     = "1m"         # ghi bộ đếm xuống đĩa; restart mất tối đa chừng này số liệu
+saver_max_file_size   = "500MiB"    # giới hạn cho phòng tạo ở chế độ tiết kiệm
+saver_max_receivers   = 3
+saver_max_room_upload = "1GiB"
 
 [per_ip]
 max_open_rooms       = 2
@@ -84,19 +87,29 @@ keep_alive           = "10s"
 | Chế độ | Điều kiện | Giới hạn cho **phòng mới** |
 | :--- | :--- | :--- |
 | **Bình thường** | < 80% ngân sách ngày và tháng | như `relay.toml` |
-| **Tiết kiệm** | ≥ 80% ngân sách ngày *hoặc* tháng | `max_file_size = 500MiB`, `max_receivers = 3`, `max_room_upload = 1GiB` |
+| **Tiết kiệm** | ≥ `soft_threshold` ngân sách ngày *hoặc* tháng | `budget.saver_max_file_size`, `saver_max_receivers`, `saver_max_room_upload` (mặc định 500 MiB, 3 người, 1 GiB) |
 | **Tạm dừng** | ≥ 100% ngân sách ngày *hoặc* tháng | phòng mới nhận `BUDGET_EXHAUSTED` kèm `retry_after`; **phòng đang truyền vẫn được chạy xong** (trong giới hạn `max_room_egress`) |
 
 * Giới hạn đang áp dụng được gửi xuống client trong `limits` của `ROOM_JOINED`, nên UI hiển thị đúng mức hiện hành.
-* Bộ đếm ngày/tháng được ghi xuống đĩa mỗi `persist_interval` (file JSON nhỏ hoặc SQLite) và nạp lại khi khởi động.
+* Chế độ được chốt **lúc tạo phòng**: phòng giữ giới hạn của chế độ đó suốt đời, kể cả khi ngân sách đổi chế độ sau đó.
+* Ngày tính theo giờ địa phương của `budget.timezone` (tên IANA, tzdb đóng gói trong binary); chu kỳ tháng bắt đầu lúc 00:00 ngày `billing_cycle_day`. `retry_after` của `BUDGET_EXHAUSTED` là thời gian tới lúc mọi ngân sách đã hết được reset.
+* Bộ đếm ngày/tháng được ghi vào `<state_dir>/budget.json` mỗi `persist_interval` (ghi file tạm rồi đổi tên) và nạp lại khi khởi động; số liệu của kỳ đã qua bị bỏ.
 
 ## Kiểm tra ở nhiều lớp
 1. **Client (trải nghiệm):** app của host chặn file vượt giới hạn **ngay khi chọn file** và báo rõ lý do ("File tối đa 2 GB"), không đợi upload rồi mới lỗi.
 2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `FILE_ANNOUNCE_ACK(ok = false, code)` kèm mã lỗi bên dưới, file không được phép gửi. Số file và tổng dung lượng cộng dồn trên cả đời phòng.
 3. **Relay trong lúc truyền (không tin client):**
    * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
-   * Đếm byte upload thực tế của host và byte gửi ra (egress) theo phòng, theo IP, theo ngày/tháng. Vượt hạn mức → `CANCEL` file / đóng phòng kèm `ERROR`.
-   * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu.
+   * Đếm byte upload thực tế (phần mã hóa của `DATA_CHUNK`, không tính tag) và byte gửi ra (egress, cả frame) theo phòng, theo IP của chủ file và theo ngày/tháng của server.
+   * Vượt `(1 + retransmit_allowance) ×` tổng đã announce, vượt `max_room_egress`, hoặc IP của chủ file vượt `per_ip.daily_egress` → relay dừng **file đó**: `CANCEL(file_id, reason = "quota")` từ relay (`peer_id = 0`) tới mọi đích, `ERROR` (`ROOM_QUOTA_EXCEEDED` / `IP_QUOTA_EXCEEDED`, kèm `file_id`, `retry_after` nếu có) tới chủ file. Phòng vẫn mở.
+   * Ngân sách server chỉ chặn **phòng mới** (chế độ tạm dừng); phòng đang truyền chạy tiếp trong giới hạn `max_room_egress`.
+   * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu. *(Bước sau của Giai đoạn 1.)*
+
+**Theo IP** (IPv4 theo địa chỉ, IPv6 theo `/64`; không bao giờ ghi log IP):
+* Cửa sổ 24 giờ cố định, bắt đầu từ lần dùng đầu tiên của mạng đó; hết cửa sổ thì `daily_upload` / `daily_egress` về 0.
+* `daily_upload` tính **lúc `FILE_ANNOUNCE`** (theo `size`); cùng lúc relay ước tính egress `size × số đích` và từ chối nếu vượt `daily_egress` → `FILE_ANNOUNCE_ACK(ok = false, IP_QUOTA_EXCEEDED)`.
+* `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng.
+* `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu). `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.
 4. **Người nhận:** kiểm tra dung lượng trống (`navigator.storage.estimate()`) trước khi `FILE_ACCEPT`; không đủ → `FILE_REJECT` với lý do `insufficient_storage`.
 
 ## Mã lỗi
@@ -119,6 +132,7 @@ keep_alive           = "10s"
 
 ## Triển khai trong code
 * **Bộ đếm theo phòng** nằm trong room actor (không cần lock).
-* **`QuotaManager`** giữ bộ đếm theo IP (cửa sổ 24 giờ, `DashMap<IpPrefix, Usage>`, dọn định kỳ) và **`BudgetManager`** giữ bộ đếm egress ngày/tháng + chế độ hiện hành (atomic counters, ghi đĩa định kỳ).
-* **Token bucket** (`governor`) cho `global_egress` và từng phòng, áp ở hàng đợi gửi của relay.
+* **`QuotaManager`** (`quota/ip.rs`) giữ bộ đếm theo IP (cửa sổ 24 giờ, `Mutex<HashMap<IpPrefix, Usage>>`, chỉ khóa trong vài phép tính, dọn mỗi `persist_interval`) và rate limit (`quota/rate.rs`, token bucket tự viết); **`BudgetManager`** (`quota/budget.rs`) giữ bộ đếm egress ngày/tháng bằng atomic, chế độ tính khi đọc, ghi đĩa định kỳ (`quota/store.rs`).
+* Module `quota` là module lá: thời gian được truyền vào, nên mọi luật test được không cần socket hay đồng hồ thật.
+* **Token bucket** cho `global_egress` và từng phòng, áp ở hàng đợi gửi của relay *(bước sau)*.
 * Về sau có thể chuyển bộ đếm sang Redis khi chạy nhiều relay, có tài khoản hoặc gói trả phí.

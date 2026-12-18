@@ -12,6 +12,7 @@ use wtransport::{Connection, Endpoint, RecvStream, SendStream};
 
 use crate::origin::OriginPolicy;
 use crate::outbound::{OutboundRx, Outgoing};
+use crate::quota::IpPrefix;
 use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
 
 const READ_BUF: usize = 256 * 1024;
@@ -45,6 +46,7 @@ async fn handle(
     let Some(request) = admit(incoming.await?, origins.as_ref()).await else {
         return Ok(());
     };
+    let client = IpPrefix::from(request.remote_address().ip());
     let conn = request.accept().await?;
     let (ctl_send, ctl_recv) = conn.accept_bi().await?;
     let (out, out_rx) = session::outbound(&cfg);
@@ -54,7 +56,7 @@ async fn handle(
     let uni_acceptor = tokio::spawn(accept_data_streams(conn.clone(), in_tx, limits));
     let writer = tokio::spawn(write_frames(conn, ctl_send, out_rx));
 
-    session::run(cfg, in_rx, out).await;
+    session::run(cfg, client, in_rx, out).await;
     control_reader.abort();
     uni_acceptor.abort();
     session::flush(writer).await;

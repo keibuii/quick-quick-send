@@ -43,14 +43,23 @@ impl Flow {
 }
 
 impl RoomActor {
+    /// Checks the chunk and the room's quotas around fanning it out.
     pub(super) async fn on_data_chunk(&mut self, from: u32, frame: Frame) {
-        match self.chunk_receivers(from, &frame) {
-            // Rewrite destination → source once; every subscriber shares these bytes.
-            Ok(targets) => {
-                self.fan_out(targets, frame.with_peer_id(from).to_bytes())
-                    .await
-            }
-            Err(refusal) => self.refuse(from, refusal),
+        let route = match self.chunk_route(from, &frame) {
+            Ok(route) => route,
+            Err(refusal) => return self.refuse(from, refusal),
+        };
+        if route.receivers.is_empty() {
+            return;
+        }
+        if let Err(overrun) = self.charge_upload(route.data_len) {
+            return self.stop_file(route.file_id, overrun);
+        }
+        // Rewrite destination → source once; every subscriber shares these bytes.
+        let wire = frame.with_peer_id(from).to_bytes();
+        let sent_bytes = self.fan_out(route.receivers, wire).await;
+        if let Err(overrun) = self.charge_egress(from, sent_bytes) {
+            self.stop_file(route.file_id, overrun);
         }
     }
 
@@ -61,21 +70,26 @@ impl RoomActor {
     ///    backpressure on the owner), never mark anyone lagging.
     /// 3. Otherwise wait for each full subscriber only while its hold debt is
     ///    below `lag_timeout`; past that, mark it lagging and skip it.
-    async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) {
-        let (delivered, blocked) = self.queue_where_room(&targets, &wire);
+    ///
+    /// Returns the bytes queued in total.
+    async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) -> u64 {
+        let (mut delivered, blocked) = self.queue_where_room(&targets, &wire);
+        let anyone_took_it = delivered > 0;
         for to in blocked {
-            if delivered {
-                self.wait_or_mark_lagging(to, &wire).await;
+            let taken = if anyone_took_it {
+                self.wait_or_mark_lagging(to, &wire).await
             } else {
-                self.wait_until_taken(to, &wire).await;
-            }
+                self.wait_until_taken(to, &wire).await
+            };
+            delivered += u64::from(taken);
         }
+        delivered * wire.len() as u64
     }
 
-    /// Step 1. Returns whether anyone took the chunk, and who was full.
-    fn queue_where_room(&mut self, targets: &[u32], wire: &Bytes) -> (bool, Vec<u32>) {
+    /// Step 1. Returns how many took the chunk, and who was full.
+    fn queue_where_room(&mut self, targets: &[u32], wire: &Bytes) -> (u64, Vec<u32>) {
         let len = wire.len();
-        let mut delivered = false;
+        let mut delivered = 0;
         let mut blocked = Vec::new();
         for &to in targets {
             let Some(peer) = self.peers.get_mut(&to) else {
@@ -90,7 +104,7 @@ impl RoomActor {
             }
             match peer.out.try_push_data(wire.clone()) {
                 Ok(()) => {
-                    delivered = true;
+                    delivered += 1;
                     self.stats.add_out(len);
                 }
                 Err(PushError::Full) => blocked.push(to),
@@ -101,25 +115,26 @@ impl RoomActor {
     }
 
     /// Step 2. Everyone is slow: wait as long as the peer stays connected.
-    async fn wait_until_taken(&self, to: u32, wire: &Bytes) {
+    async fn wait_until_taken(&self, to: u32, wire: &Bytes) -> bool {
         let Some(out) = self.peers.get(&to).map(|p| p.out.clone()) else {
-            return;
+            return false;
         };
         while !out.is_closed() {
             if out.wait_for_room(wire.len(), self.config.lag_timeout).await
                 && out.try_push_data(wire.clone()).is_ok()
             {
                 self.stats.add_out(wire.len());
-                return;
+                return true;
             }
         }
+        false
     }
 
     /// Step 3. Others keep up: wait only within this peer's hold budget.
-    async fn wait_or_mark_lagging(&mut self, to: u32, wire: &Bytes) {
+    async fn wait_or_mark_lagging(&mut self, to: u32, wire: &Bytes) -> bool {
         let start = Instant::now();
         let Some(peer) = self.peers.get_mut(&to) else {
-            return;
+            return false;
         };
         let out = peer.out.clone();
         let budget = self
@@ -130,7 +145,7 @@ impl RoomActor {
             && out.wait_for_room(wire.len(), budget).await
             && out.try_push_data(wire.clone()).is_ok();
         let Some(peer) = self.peers.get_mut(&to) else {
-            return;
+            return pushed;
         };
         let now = Instant::now();
         peer.flow.debt(now);
@@ -142,6 +157,7 @@ impl RoomActor {
             self.stats.add_skipped(wire.len());
             tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
         }
+        pushed
     }
 }
 
@@ -158,6 +174,7 @@ mod tests {
     use super::super::tests::{approve, request};
     use super::*;
     use crate::outbound::{self, OutboundRx, Outgoing};
+    use crate::quota::Quotas;
     use crate::room::{RoomConfig, RoomInit};
     use crate::stats::Stats;
 
@@ -170,7 +187,9 @@ mod tests {
     async fn room(drain_ms: &[u64]) -> (RoomActor, Arc<Stats>, Vec<tokio::task::JoinHandle<u32>>) {
         let stats = Arc::new(Stats::default());
         let config = RoomConfig::for_tests();
-        let mut actor = RoomActor::new("t".into(), config, stats.clone(), RoomInit::open());
+        let quotas = Quotas::unlimited();
+        let init = RoomInit::open();
+        let mut actor = RoomActor::new("t".into(), config, stats.clone(), quotas, init);
         let limit = 4 * (CHUNK as usize + 64);
         let (host_out, _host_rx) = outbound::channel(limit);
         std::mem::forget(_host_rx);

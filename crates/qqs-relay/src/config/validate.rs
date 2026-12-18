@@ -167,7 +167,29 @@ impl Config {
             (1..=28).contains(&b.billing_cycle_day),
             "budget.billing_cycle_day must be in [1, 28] so every month has it",
         );
-        p.check(!b.timezone.is_empty(), "budget.timezone must not be empty");
+        p.check(
+            jiff::tz::TimeZone::get(&b.timezone).is_ok(),
+            "budget.timezone must be an IANA time zone name",
+        );
+        self.check_saver(p);
+    }
+
+    fn check_saver(&self, p: &mut Problems) {
+        let b = &self.budget;
+        p.check(
+            b.saver_max_file_size.0 > 0 && b.saver_max_file_size <= self.file.max_file_size,
+            "budget.saver_max_file_size must be in (0, file.max_file_size]",
+        );
+        p.check(
+            (1..=self.room.max_receivers).contains(&b.saver_max_receivers),
+            "budget.saver_max_receivers must be in [1, room.max_receivers]",
+        );
+        p.check(
+            b.saver_max_room_upload >= b.saver_max_file_size
+                && b.saver_max_room_upload <= self.file.max_room_upload,
+            "budget.saver_max_room_upload must be in \
+             [budget.saver_max_file_size, file.max_room_upload]",
+        );
     }
 
     fn check_per_ip(&self, p: &mut Problems) {

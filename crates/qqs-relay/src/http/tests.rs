@@ -29,13 +29,17 @@ fn config(overrides: &[(&str, &str)]) -> Config {
     Config::from_toml(EXAMPLE, env).expect("config")
 }
 
+/// The network requests come from unless a test says otherwise.
+const CLIENT: [u8; 4] = [203, 0, 113, 9];
+
 fn app(config: &Config) -> Router {
-    router(server::build(config).expect("app").http)
+    app_from(config, CLIENT)
 }
 
 /// The router as served, with every request coming from `peer`.
 fn app_from(config: &Config, peer: [u8; 4]) -> Router {
-    app(config).layer(MockConnectInfo(SocketAddr::from((peer, 40_000))))
+    let router = router(server::build(config).expect("app").http);
+    router.layer(MockConnectInfo(SocketAddr::from((peer, 40_000))))
 }
 
 async fn send(app: &Router, request: Request<Body>) -> Response {
@@ -193,6 +197,33 @@ async fn full_relay_answers_server_busy_with_retry_after() {
 }
 
 #[tokio::test]
+async fn room_creation_is_rate_limited_per_network() {
+    let app = app(&config(&[("QQS_PER_IP__ROOM_CREATE_RATE", "1/hour")]));
+    let first = send(&app, post_room(Some(ORIGIN), "{}")).await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let second = send(&app, post_room(Some(ORIGIN), "{}")).await;
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(second.headers().contains_key(header::RETRY_AFTER));
+    assert_eq!(json_body(second).await["code"], "RATE_LIMITED");
+}
+
+#[tokio::test]
+async fn open_rooms_are_capped_per_network() {
+    let config = config(&[("QQS_PER_IP__MAX_OPEN_ROOMS", "1")]);
+    let server = server::build(&config).expect("app");
+    let from = |peer: [u8; 4]| {
+        router(server.http.clone()).layer(MockConnectInfo(SocketAddr::from((peer, 40_000))))
+    };
+    let first = send(&from(CLIENT), post_room(Some(ORIGIN), "{}")).await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let second = send(&from(CLIENT), post_room(Some(ORIGIN), "{}")).await;
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(json_body(second).await["code"], "IP_QUOTA_EXCEEDED");
+    let elsewhere = send(&from([198, 51, 100, 7]), post_room(Some(ORIGIN), "{}")).await;
+    assert_eq!(elsewhere.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
 async fn metrics_are_only_served_to_allowed_networks() {
     let config = config(&[]);
     let inside = send(&app_from(&config, [10, 0, 3, 4]), get("/metrics", None)).await;
@@ -237,7 +268,8 @@ async fn host_joins_created_room_only_with_its_token() {
     );
     let right = join_as_host(addr, &code, &token).await;
     assert!(
-        matches!(right, ControlMessage::RoomJoined(ref j) if j.peer_id == 1 && j.session_token.len() == 43),
+        matches!(right, ControlMessage::RoomJoined(ref j)
+            if j.peer_id == 1 && j.session_token.len() == 43),
         "{right:?}"
     );
 }

@@ -5,6 +5,7 @@ mod files;
 mod invites;
 mod lifecycle;
 mod membership;
+mod quota;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +22,7 @@ use tokio::time::Instant;
 
 use super::{HOST, RoomActor};
 use crate::outbound::{self, Outbound, OutboundRx, Outgoing};
+use crate::quota::{IpPrefix, Quotas};
 use crate::room::{
     ConnId, JoinError, JoinRequest, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token,
 };
@@ -46,6 +48,18 @@ impl Client {
             frames.push(decode_frame(&bytes, &limits).expect("relay frames decode"));
         }
         frames
+    }
+
+    /// Data frames queued so far; control frames queued with them are dropped.
+    fn data_frames(&mut self) -> usize {
+        let mut count = 0;
+        while let Some(Some(item)) = self.rx.next().now_or_never() {
+            if let Outgoing::Data(bytes) = item {
+                self.rx.written(bytes.len());
+                count += 1;
+            }
+        }
+        count
     }
 
     /// Control messages queued so far, with the header `peer_id` (the source).
@@ -79,8 +93,15 @@ impl Client {
     }
 }
 
+/// Every client in these tests comes from the same network.
+const CLIENT: IpPrefix = IpPrefix::V4(0xC000_0201);
+
 fn actor_with(config: RoomConfig, init: RoomInit) -> RoomActor {
-    RoomActor::new("t".into(), config, Arc::new(Stats::default()), init)
+    actor_with_quotas(config, init, Quotas::unlimited())
+}
+
+fn actor_with_quotas(config: RoomConfig, init: RoomInit, quotas: Quotas) -> RoomActor {
+    RoomActor::new("t".into(), config, Arc::new(Stats::default()), quotas, init)
 }
 
 fn actor() -> RoomActor {
@@ -89,6 +110,7 @@ fn actor() -> RoomActor {
 
 pub(super) fn request(role: Role) -> JoinRequest {
     JoinRequest {
+        client: CLIENT,
         role,
         device_name: "device".into(),
         host_token: None,

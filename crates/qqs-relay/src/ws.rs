@@ -1,13 +1,16 @@
 //! WebSocket transport: HTTP/1.1 Upgrade (RFC 6455), one frame per binary message.
 
-use axum::extract::State;
+use std::net::SocketAddr;
+
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
 use futures_util::{SinkExt, StreamExt};
 use qqs_protocol::{FrameLimits, decode_frame};
 use tokio::sync::mpsc;
 
 use crate::outbound::Outgoing;
+use crate::quota::IpPrefix;
 use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
 
 #[derive(Debug, Clone)]
@@ -16,15 +19,20 @@ pub struct WsState {
     pub frame_limits: FrameLimits,
 }
 
-pub async fn upgrade(ws: WebSocketUpgrade, State(state): State<WsState>) -> impl IntoResponse {
+pub async fn upgrade(
+    ws: WebSocketUpgrade,
+    State(state): State<WsState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+) -> impl IntoResponse {
+    let client = IpPrefix::from(peer.ip());
     let max = state.frame_limits.chunk_size as usize + 1024;
     ws.protocols(["qqs.v1"])
         .max_message_size(max)
         .max_frame_size(max)
-        .on_upgrade(move |socket| handle(socket, state))
+        .on_upgrade(move |socket| handle(socket, state, client))
 }
 
-async fn handle(socket: WebSocket, state: WsState) {
+async fn handle(socket: WebSocket, state: WsState, client: IpPrefix) {
     let (mut sink, mut stream) = socket.split();
     let (out, mut out_rx) = session::outbound(&state.session);
     let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);
@@ -62,7 +70,7 @@ async fn handle(socket: WebSocket, state: WsState) {
         }
     });
 
-    session::run(state.session, in_rx, out).await;
+    session::run(state.session, client, in_rx, out).await;
     reader.abort();
     session::flush(writer).await;
 }

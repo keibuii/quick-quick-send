@@ -5,22 +5,25 @@
 //! the channel fills and the sender's transport stops being read, which
 //! pushes back on the file owner.
 //!
-//! Not yet enforced: per-IP quotas, the egress budget and its economy mode.
+//! Not yet enforced: egress pacing (`[bandwidth]` token buckets).
 
 mod actor;
+mod limits;
 mod policy;
 mod registry;
 mod token;
 
+pub use limits::{FileLimits, SaverLimits};
 pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings};
 pub use token::Token;
 
 use std::time::Duration;
 
-use qqs_protocol::{ErrorCode, Frame, Role, SendPolicy};
+use qqs_protocol::{BudgetMode, ErrorCode, Frame, Limits, Role, SendPolicy};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::outbound::Outbound;
+use crate::quota::{IpPrefix, OpenRoom};
 
 /// Commands queued to a room actor. Bounded so a paused actor pushes back.
 const ROOM_CHANNEL: usize = 64;
@@ -42,18 +45,10 @@ pub struct RoomConfig {
     /// Registered per-person invites not used yet.
     pub max_invites: u32,
     pub files: FileLimits,
-}
-
-/// What a `FILE_ANNOUNCE` may ask for (docs/design/07-limits-and-quota.md).
-#[derive(Debug, Clone, Copy)]
-pub struct FileLimits {
-    pub max_file_size: u64,
-    /// Files announced over the room's life.
-    pub max_files: u32,
-    /// Bytes announced over the room's life.
-    pub max_room_upload: u64,
-    pub chunk_size_min: u32,
-    pub chunk_size_max: u32,
+    /// Bytes the relay may send out for the room over its life.
+    pub max_room_egress: u64,
+    /// Owners may upload `1 + retransmit_allowance` times what they announced.
+    pub retransmit_allowance: f64,
 }
 
 /// Per-room state fixed at creation.
@@ -64,6 +59,10 @@ struct RoomInit {
     settings: RoomSettings,
     /// The room closes at this instant unless a member has joined.
     idle_deadline: Option<tokio::time::Instant>,
+    /// The budget mode the room was created in; its limits follow from it.
+    mode: BudgetMode,
+    /// Counts the room against its creator's network while it is open.
+    open_room: Option<OpenRoom>,
 }
 
 /// Identifies one connection of a peer, so frames from a connection that a
@@ -74,6 +73,8 @@ pub struct ConnId(u64);
 /// The fields of `JOIN_ROOM` the room needs.
 #[derive(Debug)]
 pub struct JoinRequest {
+    /// The network the connection comes from, for per-IP quotas.
+    pub client: IpPrefix,
     pub role: Role,
     pub device_name: String,
     pub host_token: Option<String>,
@@ -107,6 +108,7 @@ pub struct Joined {
     /// Unpadded base64url; presented again in `JOIN_ROOM` to reconnect.
     pub session_token: String,
     pub send_policy: SendPolicy,
+    pub limits: Limits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -161,6 +163,8 @@ impl RoomInit {
                 shared_code: true,
             },
             idle_deadline: None,
+            mode: BudgetMode::Normal,
+            open_room: None,
         }
     }
 }
@@ -183,6 +187,8 @@ impl RoomConfig {
                 chunk_size_min: 1024,
                 chunk_size_max: 1 << 20,
             },
+            max_room_egress: 4 << 30,
+            retransmit_allowance: 0.5,
         }
     }
 }
