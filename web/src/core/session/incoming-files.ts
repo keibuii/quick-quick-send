@@ -38,6 +38,10 @@ export class IncomingFiles {
       this.deps.emit({ type: 'file_offered', from: record.owner_peer_id, file: fileInfo(record) });
       if (record.state === 'receiving') {
         this.answers.set(fileId, accepted(fileId));
+        // Before opening, so the UI does not take it for a new offer.
+        const received = new ChunkBitmap(record.total_chunks, record.bitmap).count;
+        const state = 'waiting_key' as const;
+        this.deps.emit({ type: 'receive_progress', fileId, received, state });
         await this.open(record);
       } else if (record.state === 'verified') {
         this.answers.set(fileId, checked(fileId, true));

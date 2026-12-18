@@ -1,0 +1,43 @@
+.start {
+  display: grid;
+  flex: 1;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+}
+
+.start button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  min-height: 150px;
+  border-radius: 24px;
+  background: var(--tint);
+  color: var(--main-dark);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.start .start-main {
+  background: var(--main);
+  color: #fff;
+}
+
+.start .icon {
+  width: 52px;
+  height: 52px;
+}
+
+.room-badge {
+  display: grid;
+  place-items: center;
+  width: 126px;
+  height: 126px;
+  margin: 0 auto 22px;
+  border: 5px solid var(--main);
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--main-dark);
+  font-size: 30px;
+  font-weight: 600;
+}

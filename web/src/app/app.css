@@ -1,32 +1,144 @@
+@import '@fontsource/be-vietnam-pro/vietnamese-400.css';
+@import '@fontsource/be-vietnam-pro/vietnamese-600.css';
+@import '@fontsource/be-vietnam-pro/latin-ext-400.css';
+@import '@fontsource/be-vietnam-pro/latin-ext-600.css';
+@import '@fontsource/be-vietnam-pro/latin-400.css';
+@import '@fontsource/be-vietnam-pro/latin-600.css';
+
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
-  background: #0f172a;
-  color: #e2e8f0;
+  color-scheme: light;
+
+  --main: #00796b;
+  --main-dark: #00695d;
+  --tint: #e3f2ee;
+  --soft: #5f6664;
+  --line: #dfe5e3;
+  --warning: #5c3c00;
+  --warning-tint: #fff3d6;
+  --column: 460px;
+
+  background: #fff;
+  color: #000;
+  font:
+    16px/1.4 'Be Vietnam Pro',
+    system-ui,
+    sans-serif;
 }
 
-body {
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ul {
   margin: 0;
+  padding: 0;
 }
 
-.home {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 3rem 1.5rem;
+ul {
+  list-style: none;
 }
 
-.muted {
-  color: #94a3b8;
+button,
+input {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid #1b6cff;
+  outline-offset: 2px;
+}
+
+h1,
+h2 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+b,
+strong {
+  font-weight: 600;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, var(--column));
+  min-height: 100dvh;
+  margin: auto;
+  padding: calc(18px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));
+}
+
+/* The next step stays in reach below a long list. */
+.screen > .actions:last-child {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  background: #fff;
+}
+
+/* On a computer the actions stay near the content instead of the far edge. */
+@media (min-width: 600px) and (min-height: 800px) {
+  .screen {
+    min-height: 720px;
+    padding-top: 48px;
+  }
+}
+
+.toasts {
+  position: fixed;
+  z-index: 1;
+  inset: auto 0 calc(84px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 8px;
+  width: min(100% - 32px, var(--column));
+  margin: auto;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: #20302d;
+  color: #fff;
+  overflow-wrap: anywhere;
 }
 
 .update-prompt {
-  position: fixed;
-  inset: auto 1rem 1rem;
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  background: #1e293b;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

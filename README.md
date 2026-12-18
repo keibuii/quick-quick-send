@@ -52,6 +52,8 @@ Web client (`web/`, Node ≥ 24, pnpm from `packageManager`):
 cd web
 pnpm install --frozen-lockfile
 pnpm wasm                                 # builds the SPAKE2 WASM (needs Rust + wasm-bindgen-cli)
-pnpm dev                                   # http://localhost:5173
+pnpm dev                                   # http://localhost:5173, relay at QQS_DEV_RELAY (default https://localhost:8443)
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
+
+To try the app locally, copy `config/relay.example.toml` into the git-ignored `local/` folder, set `ws_listen` and `wt_listen` to `127.0.0.1:8443`, `state_dir` to a writable folder and `allowed_origins` to `["http://localhost:5173"]`, then start the relay with `--config <that file> --dev-self-signed` next to `pnpm dev`. Browsers allow the crypto and storage the app needs only on `localhost` or HTTPS, so a phone needs the app served over HTTPS.

@@ -4,7 +4,17 @@ import { defineConfig } from 'vitest/config';
 
 import { vi } from './src/locales/vi';
 
+// The dev relay (`--dev-self-signed`) behind this server's own origin, as in
+// production, so the browser never meets its self-signed certificate.
+const devRelay = process.env.QQS_DEV_RELAY ?? 'https://localhost:8443';
+const proxy = {
+  '/api': { target: devRelay, secure: false },
+  '/v1/ws': { target: devRelay, secure: false, ws: true },
+};
+
 export default defineConfig({
+  server: { proxy },
+  preview: { proxy },
   plugins: [
     react(),
     VitePWA({
@@ -12,7 +22,7 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       // Pairing must work offline after the first visit: precache the SPAKE2 WASM too.
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm,woff2}'] },
       manifest: {
         name: vi['app.title'],
         short_name: vi['app.title'],
@@ -20,8 +30,8 @@ export default defineConfig({
         lang: 'vi',
         start_url: '/',
         display: 'standalone',
-        background_color: '#0f172a',
-        theme_color: '#0f172a',
+        background_color: '#ffffff',
+        theme_color: '#ffffff',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

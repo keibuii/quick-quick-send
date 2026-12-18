@@ -1,7 +1,12 @@
+import { currentLocale, type Locale } from './i18n';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 const STEP = 1024;
 
-const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+const FORMATS: Record<Locale, Intl.NumberFormat> = {
+  vi: new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }),
+  en: new Intl.NumberFormat('en', { maximumFractionDigits: 1 }),
+};
 
 /**
  * A byte count for people: powers of 1024 (relay limits are set in KiB / MiB /
@@ -17,5 +22,5 @@ export function formatBytes(bytes: number): string {
     value /= STEP;
     unit += 1;
   }
-  return `${number.format(value)} ${UNITS[unit] ?? 'B'}`;
+  return `${FORMATS[currentLocale()].format(value)} ${UNITS[unit] ?? 'B'}`;
 }

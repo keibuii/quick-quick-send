@@ -91,8 +91,8 @@ lá (ai cũng dùng được, không import module nào của crate): config, or
 * WASM SPAKE2 sinh bằng `pnpm wasm` vào `src/core/crypto/wasm/` (không commit); chỉ `core/crypto/pake.ts` được import nó.
 * Kiểu bản tin trong `core/protocol` giữ **tên trường như trên dây** (`file_id`, `chunk_index`, snake_case) để khớp spec và test vectors; ra khỏi `core/protocol` thì đặt tên theo quy ước TS.
 * Ưu tiên `type` + discriminated union cho bản tin, trạng thái; `switch` phải exhaustive (`assertNever`).
-* **Ranh giới phụ thuộc:** `features → core → lib`; `core/` không import React. `eslint.config.js` cưỡng chế bằng `no-restricted-imports` theo từng lớp (`layer(...)`): `core` không dùng React / `features` / `ui` / `app` / `workers`; `lib` không dùng lớp nào khác; `ui` không biết `core`; `workers` không dùng React / `features` / `ui`.
-* **Chuỗi giao diện:** không viết chuỗi hiển thị trong code; khóa tiếng Anh theo màn hình (`'update.reload'`), chuỗi tiếng Việt trong `src/locales/vi.ts`, lấy bằng `t(key)` (`lib/i18n.ts`). Thêm ngôn ngữ = thêm một object cùng kiểu `Messages`.
+* **Ranh giới phụ thuộc:** `features → core → lib`; giữa các feature: `host`, `member` → `send`, `receive` → `room`; `core/` không import React. `eslint.config.js` cưỡng chế bằng `no-restricted-imports` theo từng lớp (`layer(...)`): `core` không dùng React / `features` / `ui` / `app` / `workers`; `lib` không dùng lớp nào khác; `ui` không biết `core`; `workers` không dùng React / `features` / `ui`.
+* **Chuỗi giao diện:** không viết chuỗi hiển thị trong code; khóa tiếng Anh theo màn hình (`'update.reload'`), chuỗi tiếng Việt trong `src/locales/vi.ts`, tiếng Anh trong `en.ts`, lấy bằng `t(key)` (`lib/i18n.ts`). Thêm ngôn ngữ = thêm một object cùng kiểu `Messages`.
 * **Nhị phân:** dùng `Uint8Array` / `DataView`; giữa main ↔ worker chỉ chuyển `File` (tham chiếu) hoặc transferable; không chuyển `ArrayBuffer` qua JSON / base64.
 * **Async:** mọi Promise được `await` hoặc xử lý lỗi rõ ràng (`no-floating-promises`); hủy tác vụ bằng `AbortSignal`.
 * **React:** component hàm + hooks; state phiên ở store của `features/room`; component trình bày trong `ui/` không biết về protocol.

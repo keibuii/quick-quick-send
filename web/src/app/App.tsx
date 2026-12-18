@@ -1,13 +1,40 @@
-import { t } from '../lib/i18n';
+import { useState } from 'react';
+
+import type { SavedRoom } from '../core/client';
+import { useRoom } from '../features/room/context';
+import type { RoomTarget } from '../features/room/invite-url';
+import { useSettings } from '../features/settings/context';
+import { Lobby } from './Lobby';
+import { RoomScreen } from './RoomScreen';
 import { UpdatePrompt } from './UpdatePrompt';
 
-export function App() {
+/** What the app found when it opened; dealt with once. */
+export interface Entry {
+  /** The room link it was opened with. */
+  target: RoomTarget | null;
+  /** A room this device was in before a reload. */
+  saved: SavedRoom | null;
+}
+
+const NOTHING: Entry = { target: null, saved: null };
+
+export function App({ found }: { found: Entry }) {
+  // Any change of language re-renders everything below.
+  useSettings();
+  const [entry, setEntry] = useState(found);
+  const room = useRoom();
+  if (room !== null) {
+    return <RoomScreen room={room} />;
+  }
   return (
-    <main className="home">
-      <h1>{t('app.title')}</h1>
-      <p>{t('app.tagline')}</p>
-      <p className="muted">{t('app.underConstruction')}</p>
+    <>
+      <Lobby
+        entry={entry}
+        onEntered={() => {
+          setEntry(NOTHING);
+        }}
+      />
       <UpdatePrompt />
-    </main>
+    </>
   );
 }

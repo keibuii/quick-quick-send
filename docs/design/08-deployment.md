@@ -50,6 +50,8 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 * **TLS** Let's Encrypt; có cơ chế **nạp lại chứng chỉ** khi gia hạn (hoặc restart có kiểm soát). Môi trường dev: `serverCertificateHashes` (cert ECDSA, hạn ≤ 14 ngày).
 * **Tài khoản Oracle:** nâng lên **Pay As You Go** (vẫn miễn phí trong hạn mức) để tránh instance Always Free bị thu hồi khi tải thấp; `[budget]` ngăn phát sinh phí vượt 10 TB.
 * Frontend PWA là file tĩnh: phục vụ từ relay hoặc từ hosting tĩnh miễn phí.
+  * Mặc định app gọi relay ở **cùng origin**. Khác origin thì build với `VITE_RELAY_URL=https://relay.<domain>`, thêm origin của app vào danh sách cho phép của relay và `connect-src` của CSP.
+  * Link mời có dạng `/r/<mã phòng>#...`: hosting phải trả `index.html` cho `/r/*`.
 
 ## Giám sát
 * **Metrics:** số phòng / phòng đang truyền, người nhận mỗi phòng, kết nối theo transport (WT/WS), throughput vào/ra, CPU, bộ nhớ hàng đợi, số người "tụt lại", số lần bù chunk, PAKE thất bại, vượt quota theo loại, **egress đã dùng trong ngày/tháng và chế độ ngân sách hiện hành**.

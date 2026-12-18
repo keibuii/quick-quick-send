@@ -6,11 +6,16 @@
 
 ```text
 web/src/
-├── app/                 # entry, router, providers, layout, service worker register
+├── app/                 # entry, chọn màn hình (Lobby ↔ RoomScreen), cấu hình relay
 ├── features/
-│   ├── send/            # chọn file, kiểm tra giới hạn, màn hình host (mã, QR, danh sách thiết bị, tiến độ)
-│   ├── receive/         # nhập mã / quét QR, chờ duyệt, chọn file, lưu file
-│   └── room/            # state phòng dùng chung (peers, files, trạng thái kết nối)
+│   ├── home/            # trang đầu: Tạo phòng / Quét QR / Nhập mã; quay lại phòng đã lưu
+│   ├── join/            # quét QR, nhập mã, xác nhận khi mở link, cảnh báo trình duyệt trong app chat
+│   ├── settings/        # tên máy, ngôn ngữ, file đã nhận, giữ màn hình sáng, trợ giúp
+│   ├── host/            # phòng của host: bàn tròn 5 chỗ, QR, duyệt, mời riêng, cài đặt phòng
+│   ├── member/          # phòng của thành viên: SAS, chờ duyệt, nhận, gửi cho host
+│   ├── send/            # chọn file, kiểm tra giới hạn, chọn lại file sau khi tải lại trang
+│   ├── receive/         # chọn file muốn nhận, lưu file
+│   └── room/            # state phòng dùng chung (`RoomStore`, reducer thuần), tiến độ, cảnh báo, link
 ├── core/                # KHÔNG phụ thuộc React — test được độc lập
 │   ├── protocol/        # codec frame (khớp crates/qqs-protocol + test vectors)
 │   ├── transport/       # TransportAdapter: WebSocketConn (mặc định), WebTransportConn (có điều kiện)
@@ -20,9 +25,9 @@ web/src/
 │   ├── client/          # lệnh / sự kiện main ↔ worker: SessionClient (UI), SessionService (worker)
 │   └── storage/         # OPFS (sync access handle), IndexedDB (session, bitmap, khóa)
 ├── workers/             # transfer.worker.ts: crypto + hash + OPFS chạy ngoài main thread; start.ts khởi động nó
-├── ui/                  # component dùng chung (Button, ProgressBar, QrView, ...)
+├── ui/                  # component dùng chung, không biết về protocol (nút, icon, vòng tiến độ, bảng trượt)
 ├── lib/                 # tiện ích (format byte, i18n `t()`, retry, logger)
-└── locales/             # chuỗi giao diện theo ngôn ngữ (`vi.ts`; khóa tiếng Anh)
+└── locales/             # chuỗi giao diện theo ngôn ngữ (`vi.ts`, `en.ts`; khóa tiếng Anh)
 ```
 
 **Quy tắc phụ thuộc:** `features → core → lib`; `core` không import `features` / `ui`; `workers` chỉ import `core` + `lib`.
@@ -67,11 +72,30 @@ interface Transport {
 
 ## 4. Luồng màn hình
 
-**Host:** Chọn file → (chặn file vượt `limits`) → Màn hình phòng: mã chung `4821-913507` + QR + nút sao chép link; nút **"Thêm người nhận"** (nhập tên → link / QR riêng, bật / tắt tự duyệt; tùy chọn tắt mã chung) → Danh sách thiết bị (tên lời mời hoặc tên tự khai ⚠️, SAS, Duyệt / Kick / Khóa phòng) → Tiến độ theo từng thành viên × từng file → **File gửi tới bạn** (Nhận / Từ chối, tiến độ) → Hoàn tất.
+Ứng dụng có ba lối vào: **Tạo phòng**, **Quét QR**, **Nhập mã**; mở link mời thì vào thẳng bước xác nhận. Mockup đã duyệt ngày 2026-12-18 (bàn tròn, màu chính `#00796b`, nền trắng, chưa có chế độ tối).
 
-**Thành viên:** Nhập mã / mở link → Kết nối & ghép đôi (hiển thị SAS thật to) → Chờ host duyệt → Danh sách file (tick chọn, hiện dung lượng trống) → Tiến độ → Lưu (save picker / share / tải về). Nút **"Gửi file cho [tên host]"** (chỉ hiện khi `send_policy = host_and_members`) dùng cùng luồng chọn file và tiến độ như host.
+**Host:** Tạo phòng → bàn tròn 5 chỗ, mã chung `4821-913507` ở giữa, nút **Hiện QR** / **Chép link** → thành viên vào hiện ở một chỗ, thẻ duyệt hiện SAS → **Chọn file** (bỏ file vượt `limits` và nói rõ lý do) → **Gửi** → vòng giữa là phần đã gửi (% và số file), vòng mỗi người là phần người đó đã nhận; **Gửi luôn** để không chờ người chưa trả lời. Cài đặt phòng: khóa phòng, bật / tắt mã chung, **Mời riêng** (tên → link, tự duyệt mặc định tắt), đóng phòng. Bấm vào một người để xem chi tiết hoặc mời ra. File thành viên gửi tới mở bảng Nhận / Từ chối.
 
-> `features/send` và `features/receive` không gắn cứng với vai trò: host và thành viên đều dùng cả hai (SenderEngine / ReceiverEngine trong `core/transfer`). Vai trò chỉ quyết định UI quản lý phòng.
+**Thành viên:** Nhập mã / quét QR / mở link → xác nhận tên máy → SAS thật to, chờ host duyệt → danh sách file (tick chọn, hiện dung lượng trống) → tiến độ → Lưu. Nút **Gửi file cho chủ phòng** chỉ hiện khi `send_policy = host_and_members`.
+
+* Tiến độ đếm **file**, không đếm ảnh: `24/48`.
+* Link được đọc xong thì phần `#secret` bị xóa khỏi thanh địa chỉ.
+* Mở link phòng khác khi đang ở một phòng → hỏi ở lại hay rời để vào phòng mới (§2: một phòng tại một thời điểm).
+* Trình duyệt trong Zalo / Messenger / Instagram / Line thường không lưu được file → nhắc mở bằng Safari / Chrome, vẫn cho tiếp tục.
+* Tải lại trang: trang đầu hiện **Quay lại phòng**. Thành viên nhận tiếp ngay; host phải chọn lại file đang gửi dở (trình duyệt không cho mở lại file), file khác nội dung bị từ chối.
+* Thành viên thấy "Chủ phòng", chưa thấy tên host: relay chưa gửi tên host.
+* Lưu file: iOS dùng bảng chia sẻ (lưu được vào thư viện ảnh), nơi khác tải xuống lần lượt.
+
+**Giữ app mở khi truyền.** Điện thoại dừng trang web khi chuyển app hoặc tắt màn hình, host dừng thì cả phòng dừng. Vì vậy:
+
+1. Lần gửi đầu tiên trong phòng: một bảng giải thích, phải bấm **Đã hiểu**.
+2. Suốt lúc gửi / nhận: dòng "Đang gửi, đừng chuyển app hay tắt màn hình" luôn hiện. Trên máy tính đổi thành "đừng đóng tab này".
+3. Quay lại app: báo vừa tạm dừng và đang chạy tiếp.
+4. Wake Lock giữ màn hình sáng khi đang truyền (tắt được trong cài đặt); xin lại mỗi khi trang hiện trở lại vì trình duyệt tự nhả khi trang bị ẩn.
+
+**Tên máy:** mặc định là loại máy ("iPhone", "Mac") hoặc tên model trên Android, vì trình duyệt không cho đọc tên người dùng đặt. Máy trùng tên trong phòng được đánh số ở phía host ("iPhone 2").
+
+> `features/send` và `features/receive` không gắn cứng với vai trò: `host` và `member` đều dùng cả hai. Thứ tự phụ thuộc: `host`, `member` → `send`, `receive` → `room`.
 
 **Trạng thái lỗi cần thiết kế:** mất mạng (đang kết nối lại), host vắng mặt, phòng bị khóa / đầy / đóng, vượt quota (kèm `retry_after`), thiếu dung lượng, hash không khớp, app bị đưa xuống nền (iOS).
 
@@ -83,12 +107,14 @@ interface Transport {
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
 | `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |
+| Cài đặt (tên máy, ngôn ngữ, giữ màn hình sáng) | localStorage | Không tự xóa |
 
 ## 6. PWA & cập nhật
 
 * `vite-plugin-pwa`, chiến lược `prompt` khi có bản mới: **không tự cập nhật giữa lúc đang truyền**.
 * CSP nghiêm ngặt, không script bên thứ ba ([security-guidelines](../security/security-guidelines.md)).
-* Ngôn ngữ mặc định: tiếng Việt; chuỗi UI đặt trong file i18n để thêm tiếng Anh sau.
+* Ngôn ngữ mặc định: tiếng Việt; có tiếng Anh, đổi trong cài đặt.
+* Font và thư viện QR (`qr`, phần đọc chỉ tải khi mở camera) đóng gói cùng app, không tải từ bên thứ ba.
 
 ## Lưu ý nền tảng (rủi ro với mục tiêu "nguyên bản")
 

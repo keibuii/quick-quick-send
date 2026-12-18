@@ -79,8 +79,8 @@
 - [x] Giao thức: `CLOSE_ROOM` (0x0B) để host đóng phòng ngay (`ROOM_CLOSED(closed_by_host)`), thay vì phòng treo hết `disconnect_grace`.
 - [x] Host giới hạn số lần đoán PIN (10 lần chưa được xác nhận mỗi phòng), vì người đoán sai không bao giờ báo lại.
 - [x] Giao thức: `LEAVE_ROOM` (0x0C) để thành viên trả chỗ ngay; thành viên biết khi host vắng mặt / quay lại.
-- [ ] UI host: chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
-- [ ] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
+- [x] UI host: tạo phòng, chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
+- [x] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
 
 **Tiêu chí hoàn thành:** truyền thật giữa 2–5 trình duyệt (desktop + Android + iOS) qua WS, E2EE bật, hash khớp, EXIF giữ nguyên.
 
@@ -99,7 +99,8 @@
 ## Giai đoạn 4 — Hardening & UX Mobile (1–2 tuần)
 
 **Việc**
-- [ ] Wake Lock, cảnh báo chuyển app (iOS), thông báo lỗi cho từng mã lỗi.
+- [x] Wake Lock, cảnh báo chuyển app, thông báo lỗi bằng lời cho người dùng.
+- [ ] Thử giao diện trên máy thật: iPhone (Safari, PWA), Android (Chrome), trình duyệt trong Zalo / Messenger.
 - [ ] Load test 20 phòng × 5 người nhận; tinh chỉnh hàng đợi, giới hạn, quota.
 - [ ] Rà soát bảo mật theo [security-guidelines §7](../security/security-guidelines.md#7-checklist-bảo-mật-trước-release).
 - [ ] Tài liệu người dùng ngắn (cách gửi / nhận, giới hạn).

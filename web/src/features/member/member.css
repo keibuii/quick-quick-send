@@ -1,0 +1,23 @@
+.own-progress {
+  --width: 8px;
+
+  width: 200px;
+  height: 200px;
+  margin: 12px auto;
+  color: var(--main-dark);
+}
+
+.own-progress strong {
+  font-size: 54px;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.sas-large {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 16px;
+  font-size: 76px;
+  line-height: 1.4;
+  text-align: center;
+}

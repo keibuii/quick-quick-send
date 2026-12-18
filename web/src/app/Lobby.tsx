@@ -1,0 +1,211 @@
+import { useState } from 'react';
+
+import type { CommandFailure, SavedRoom } from '../core/client';
+import { HomeScreen, SavedRoomScreen } from '../features/home/HomeScreen';
+import { CodeScreen } from '../features/join/CodeScreen';
+import { ConfirmScreen, SwitchRoomScreen } from '../features/join/ConfirmScreen';
+import { ScanScreen } from '../features/join/ScanScreen';
+import { ReceivedFilesScreen } from '../features/receive/ReceivedFilesScreen';
+import { useRoomStore } from '../features/room/context';
+import { joinErrorText } from '../features/room/errors';
+import type { RoomTarget } from '../features/room/invite-url';
+import {
+  DeviceNameScreen,
+  HelpScreen,
+  LanguageScreen,
+  SettingsScreen,
+  type SettingsPage,
+} from '../features/settings/SettingsScreens';
+import { t } from '../lib/i18n';
+import { Button } from '../ui/controls';
+import { Message } from '../ui/layout';
+import type { Entry } from './App';
+import { useScreens } from './use-screens';
+
+type Screen =
+  | { name: 'home' | 'scan' | 'settings' | SettingsPage }
+  | { name: 'code'; cameraBlocked: boolean }
+  | { name: 'confirm'; target: RoomTarget }
+  | { name: 'failed'; code: CommandFailure['code'] };
+
+const HOME: Screen = { name: 'home' };
+
+interface LobbyProps {
+  entry: Entry;
+  onEntered: () => void;
+}
+
+/** Everything before a room. */
+export function Lobby({ entry, onEntered }: LobbyProps) {
+  const { target } = entry;
+  const store = useRoomStore();
+  const screens = useScreens<Screen>(target === null ? HOME : { name: 'confirm', target });
+  const [saved, setSaved] = useState(entry.saved);
+  const [busy, setBusy] = useState(false);
+  const enter = async (opening: Promise<CommandFailure | null>) => {
+    setBusy(true);
+    const failure = await opening;
+    setBusy(false);
+    if (failure === null) {
+      onEntered();
+    } else {
+      screens.open({ name: 'failed', code: failure.code });
+    }
+  };
+  const forget = () => {
+    setSaved(null);
+  };
+  if (busy) {
+    return <ConnectingScreen />;
+  }
+  return (
+    <LobbyScreen
+      screens={screens}
+      saved={saved}
+      onCreate={() => void enter(store.create())}
+      onJoin={(chosen) => void enter(store.join(chosen))}
+      onForgotten={forget}
+      onReturn={(room) => {
+        forget();
+        screens.reset(HOME);
+        void enter(store.resume(room.roomCode));
+      }}
+    />
+  );
+}
+
+interface LobbyScreenProps {
+  screens: ReturnType<typeof useScreens<Screen>>;
+  saved: SavedRoom | null;
+  onCreate: () => void;
+  onJoin: (target: RoomTarget) => void;
+  onReturn: (room: SavedRoom) => void;
+  /** The saved room has been left. */
+  onForgotten: () => void;
+}
+
+function LobbyScreen(props: LobbyScreenProps) {
+  const { screen, open, back } = props.screens;
+  const confirm = (target: RoomTarget) => {
+    open({ name: 'confirm', target });
+  };
+  const enterCode = (cameraBlocked: boolean) => () => {
+    open({ name: 'code', cameraBlocked });
+  };
+  switch (screen.name) {
+    case 'home':
+      return <Home {...props} onEnterCode={enterCode(false)} />;
+    case 'scan':
+      return (
+        <ScanScreen
+          onBack={back}
+          onFound={confirm}
+          onEnterCode={enterCode(false)}
+          onBlocked={enterCode(true)}
+        />
+      );
+    case 'code':
+      return <CodeScreen cameraBlocked={screen.cameraBlocked} onBack={back} onEntered={confirm} />;
+    case 'confirm':
+      return <Confirm {...props} target={screen.target} />;
+    case 'failed':
+      return <FailedScreen code={screen.code} onRetry={back} />;
+    case 'settings':
+      return (
+        <SettingsScreen
+          onBack={back}
+          onOpen={(name) => {
+            open({ name });
+          }}
+        />
+      );
+    case 'deviceName':
+      return <DeviceNameScreen onBack={back} />;
+    case 'language':
+      return <LanguageScreen onBack={back} />;
+    case 'receivedFiles':
+      return <ReceivedFilesScreen onBack={back} />;
+    case 'help':
+      return <HelpScreen onBack={back} />;
+  }
+}
+
+function Home(props: LobbyScreenProps & { onEnterCode: () => void }) {
+  const { screens, saved, onCreate, onReturn, onForgotten, onEnterCode } = props;
+  const openSettings = () => {
+    screens.open({ name: 'settings' });
+  };
+  if (saved !== null) {
+    return (
+      <SavedRoomScreen
+        room={saved}
+        onReturn={() => {
+          onReturn(saved);
+        }}
+        onLeft={onForgotten}
+        onSettings={openSettings}
+      />
+    );
+  }
+  return (
+    <HomeScreen
+      onCreate={onCreate}
+      onScan={() => {
+        screens.open({ name: 'scan' });
+      }}
+      onEnterCode={onEnterCode}
+      onSettings={openSettings}
+    />
+  );
+}
+
+function Confirm(props: LobbyScreenProps & { target: RoomTarget }) {
+  const { screens, saved, target, onJoin, onReturn, onForgotten } = props;
+  if (saved !== null) {
+    return (
+      <SwitchRoomScreen
+        current={saved}
+        next={target}
+        onStay={() => {
+          onReturn(saved);
+        }}
+        onSwitched={onForgotten}
+      />
+    );
+  }
+  return (
+    <ConfirmScreen
+      target={target}
+      onJoin={() => {
+        onJoin(target);
+      }}
+      onCancel={() => {
+        screens.reset(HOME);
+      }}
+    />
+  );
+}
+
+function ConnectingScreen() {
+  return (
+    <main className="screen">
+      <Message icon="clock" title={t('join.connecting')} />
+    </main>
+  );
+}
+
+function FailedScreen({ code, onRetry }: { code: CommandFailure['code']; onRetry: () => void }) {
+  const { title, text } = joinErrorText(code);
+  return (
+    <main className="screen">
+      <Message warning icon="alert" title={t(title)}>
+        {t(text)}
+      </Message>
+      <div className="actions">
+        <Button icon="retry" onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    </main>
+  );
+}

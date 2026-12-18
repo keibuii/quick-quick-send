@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Args, CommandName, SessionClient } from '../../core/client';
+import type { RoomEvent } from '../../core/session';
+import { err, ok } from '../../lib/result';
+import { file, LIMITS, peerJoined, id } from './room.fixture';
+import { RoomStore } from './store';
+
+const CODE = { enabled: true, pin: '913507', secret: 'c2VjcmV0' };
+const CREATED = ok({ roomCode: '4821', code: CODE, limits: LIMITS });
+
+/** A worker that answers with `replies` and records what it was asked. */
+function fakeWorker(replies: Partial<Record<CommandName, unknown>> = {}) {
+  const calls: [CommandName, unknown][] = [];
+  let listener: (event: RoomEvent) => void = () => undefined;
+  let duringCall: RoomEvent[] = [];
+  const client = {
+    call: (name: CommandName, args: Args<CommandName>) => {
+      calls.push([name, args]);
+      duringCall.splice(0).forEach((event) => {
+        listener(event);
+      });
+      return Promise.resolve(replies[name] ?? ok(null));
+    },
+    subscribe: (onEvent: typeof listener) => {
+      listener = onEvent;
+      return () => undefined;
+    },
+  } as unknown as SessionClient;
+  const store = new RoomStore(client, { relay: 'https://relay', deviceName: () => 'Mac' });
+  return {
+    store,
+    calls,
+    emit: (event: RoomEvent) => {
+      listener(event);
+    },
+    emitDuringNextCall: (...events: RoomEvent[]) => {
+      duringCall = events;
+    },
+  };
+}
+
+describe('RoomStore', () => {
+  it('keeps events that arrive before the room is open', async () => {
+    const worker = fakeWorker({ resume_room: ok({ role: 'host', code: CODE }) });
+    worker.emitDuringNextCall(peerJoined(2, 'Lan'), { type: 'peer_approved', peerId: 2 });
+    expect(await worker.store.resume('4821')).toBeNull();
+    expect(worker.store.get()?.peers).toMatchObject([{ name: 'Lan', status: 'approved' }]);
+  });
+
+  it('reports why a room could not be opened', async () => {
+    const failure = { code: 'ROOM_IN_USE', message: '' };
+    const { store } = fakeWorker({ create_room: err(failure) });
+    expect(await store.create()).toEqual(failure);
+    expect(store.get()).toBeNull();
+  });
+
+  it('gives up the seat after a wrong PIN, but still shows why', async () => {
+    const { store, calls, emit } = fakeWorker();
+    await store.join({ roomCode: '4821', credential: { kind: 'pin', pin: '000000' } });
+    emit({ type: 'pairing_failed', reason: 'confirm_failed' });
+    expect(store.get()?.end).toEqual({ kind: 'wrong_code' });
+    expect(calls.at(-1)?.[0]).toBe('leave_room');
+  });
+
+  it('leaves the saved room before it opens another', async () => {
+    const { store, calls } = fakeWorker({ create_room: CREATED });
+    const forgotten = store.forget('1111');
+    await store.create();
+    await forgotten;
+    expect(calls.map(([name]) => name)).toEqual(['resume_room', 'leave_room', 'create_room']);
+  });
+
+  it('takes the chosen offers and turns the others down', async () => {
+    const { store, calls, emit } = fakeWorker();
+    await store.join({ roomCode: '4821', credential: { kind: 'link', secret: 'x' } });
+    emit({ type: 'file_offered', from: 1, file: file('a') });
+    emit({ type: 'file_offered', from: 1, file: file('b') });
+    await store.answerOffers([id('a'), id('b')], new Set([id('b')]));
+    expect(calls.slice(-2)).toEqual([
+      ['reject_file', { fileId: id('a') }],
+      ['accept_file', { fileId: id('b') }],
+    ]);
+    expect([...(store.get()?.incoming.values() ?? [])].map((f) => f.state)).toEqual(['receiving']);
+  });
+
+  it('goes back to the newest saved room', async () => {
+    const room = (roomCode: string, createdAt: number) => ({ roomCode, role: 'host', createdAt });
+    const { store } = fakeWorker({ saved_rooms: ok([room('1111', 1), room('2222', 2)]) });
+    expect(await store.savedRoom()).toMatchObject({ roomCode: '2222' });
+  });
+});

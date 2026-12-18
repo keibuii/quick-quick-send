@@ -262,6 +262,9 @@ describe('resume', () => {
     await r.member.next('file_received');
     expect(await received(r.member, r.fileId)).toEqual(r.data);
     expect(r.member.all('paired')).toEqual([]);
+    // Told at once that the file is under way, not offered anew.
+    const offered = r.member.events.findIndex((e) => e.type === 'file_offered');
+    expect(r.member.events[offered + 1]?.type).toBe('receive_progress');
   });
 
   it('finishes after the owner reloads and picks the same file again', async () => {
