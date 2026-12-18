@@ -71,6 +71,11 @@ SPAKE2(password, idA, idB) → K_pake (32 B)
 
 * `file_key = random(32)`, sinh riêng cho mỗi file. Phía chủ file, `file_key` là `CryptoKey` **extractable** (cần để `wrapKey` cho đích accept muộn) nhưng **chỉ nằm trong bộ nhớ transfer worker**.
 * Để chủ file resume sau reload, `file_key` được lưu vào IndexedDB **ở dạng đã bọc** bằng `storage_key` — một khóa AES-256-GCM non-extractable sinh lần đầu dùng app và lưu trong IndexedDB. Không bao giờ ghi bản rõ.
+  ```text
+  sealed_file_key = nonce (12, ngẫu nhiên) || AES-GCM(storage_key, file_key, AAD) [32 + 16]
+  AAD = "qqs/v1/stored-file-key" || file_id
+  ```
+  Chỉ dùng trên chính thiết bị đó (không đi qua mạng) nên không có test vector; AAD gắn `file_id` để bản bọc của file này không mở được thành khóa của file khác.
 * **Khóa cặp O–T** (`pair_key_OT`): trong `host_only` / `host_and_members`, luôn là `pair_key` giữa host và thành viên. Trong `mesh` (tương lai), giữa 2 thành viên là `member_key` (§8).
 * `KEY_WRAP` payload:
   ```text

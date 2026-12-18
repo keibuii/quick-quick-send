@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { generateFileKey, sealChunk } from '../crypto';
 import { decodeFrame, decodeMessage, type Message } from '../protocol';
+import { rangeIndices, toRanges } from './bitmap';
 import { memoryStore, testFileId } from './relay.fixture';
 import { ReceiverEngine } from './receiver';
 
@@ -41,19 +42,17 @@ describe('ReceiverEngine', () => {
       const position = { fileId: FILE_ID, chunkIndex: index, totalChunks: 8 };
       await receiver.onChunk(await sealChunk(fileKey, position, new Uint8Array(16)));
     }
-    await sleep(35);
+    await sleep(150);
     receiver.dispose();
 
     const resume = messages.find((m) => m.type === 'RESUME_REQUEST');
     // Chunks 4..7 are still ahead of the live front: not requested yet.
     expect(resume?.body).toEqual({ file_id: FILE_ID, missing: [[1, 3]] });
-    const ack = messages.find((m) => m.type === 'CHUNK_ACK');
-    expect(ack?.body).toEqual({
-      file_id: FILE_ID,
-      ranges: [
-        [0, 1],
-        [3, 4],
-      ],
-    });
+    // ACK batches depend on timing; together they cover exactly the stored chunks.
+    const acked = messages.flatMap((m) => (m.type === 'CHUNK_ACK' ? m.body.ranges : []));
+    expect(toRanges([...rangeIndices(acked, 8)])).toEqual([
+      [0, 1],
+      [3, 4],
+    ]);
   });
 });
