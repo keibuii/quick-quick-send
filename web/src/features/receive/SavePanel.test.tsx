@@ -156,6 +156,29 @@ describe('on an iPhone', () => {
     expect(button('Lưu lại ảnh và video')).toBeTruthy();
   });
 
+  it('can save again when the share sheet never answers', async () => {
+    share.mockReturnValueOnce(new Promise(() => undefined));
+    await show(PHOTOS);
+    click('Lưu 2 file');
+    await waitFor(() => {
+      expect(share).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu 2 file' }));
+    await screen.findByText('Đã chuyển 2 file');
+    expect(share).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers other ways while the browser still holds on to an unanswered sheet', async () => {
+    share.mockRejectedValue(new DOMException('', 'InvalidStateError'));
+    await show(PHOTOS);
+    click('Lưu 2 file');
+    await screen.findByRole('alert');
+    click('Lưu từng file');
+    click('Lưu a.jpg');
+    await screen.findByRole('button', { name: 'Lưu lại a.jpg' });
+    expect(downloads).toEqual(['a.jpg']);
+  });
+
   it('keeps files unsaved when the share sheet is closed', async () => {
     share.mockRejectedValue(new DOMException('', 'AbortError'));
     await show(PHOTOS);
