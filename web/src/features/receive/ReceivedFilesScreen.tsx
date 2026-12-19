@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import type { FileId } from '../../core/protocol';
 import type { FileInfo } from '../../core/session';
 import { formatBytes } from '../../lib/format-bytes';
 import { t } from '../../lib/i18n';
@@ -7,7 +8,8 @@ import { Button, IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Message, Sheet, Spacer } from '../../ui/layout';
 import { useRoomStore } from '../room/context';
-import { useSave } from './use-save';
+import type { SaveStatus } from '../room/state';
+import { SavePanel } from './SavePanel';
 
 interface RoomFiles {
   roomCode: string;
@@ -45,7 +47,7 @@ function useReceivedRooms() {
 export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
   const { rooms, remove } = useReceivedRooms();
   const [doomed, setDoomed] = useState<RoomFiles[] | null>(null);
-  const { state, save } = useSave();
+  const [saving, setSaving] = useState<RoomFiles | null>(null);
   return (
     <main className="screen">
       <Header
@@ -62,19 +64,15 @@ export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
           <RoomRow
             key={room.roomCode}
             room={room}
-            onSave={() =>
-              void save(
-                room.roomCode,
-                room.files.map((f) => f.fileId),
-              )
-            }
+            onSave={() => {
+              setSaving(room);
+            }}
             onDelete={() => {
               setDoomed([room]);
             }}
           />
         ))}
       </ul>
-      {state === 'failed' && <p role="alert">{t('receive.saveFailed')}</p>}
       <Spacer />
       {rooms !== null && rooms.length > 0 && (
         <div className="stack">
@@ -90,6 +88,14 @@ export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
           </Button>
         </div>
       )}
+      {saving !== null && (
+        <SaveSheet
+          room={saving}
+          onClose={() => {
+            setSaving(null);
+          }}
+        />
+      )}
       {doomed !== null && (
         <ConfirmDelete
           count={doomed.flatMap((r) => r.files).length}
@@ -100,6 +106,25 @@ export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
         />
       )}
     </main>
+  );
+}
+
+function SaveSheet({ room, onClose }: { room: RoomFiles; onClose: () => void }) {
+  const [saved, setSaved] = useState<ReadonlyMap<FileId, SaveStatus>>(new Map());
+  const title = t('room.title', { code: room.roomCode });
+  return (
+    <Sheet label={title} onClose={onClose}>
+      <Header title={title}>
+        <IconButton icon="close" label={t('common.close')} onClick={onClose} />
+      </Header>
+      <SavePanel
+        roomCode={room.roomCode}
+        files={room.files.map((info) => ({ info, saved: saved.get(info.fileId) ?? 'unsaved' }))}
+        onStatus={(ids, status) => {
+          setSaved((before) => new Map([...before, ...ids.map((id) => [id, status] as const)]));
+        }}
+      />
+    </Sheet>
   );
 }
 

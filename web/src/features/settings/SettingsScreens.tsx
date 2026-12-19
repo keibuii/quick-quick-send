@@ -5,6 +5,7 @@ import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/settings';
 import { Button, LinkRow, SwitchRow, TextField } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Spacer } from '../../ui/layout';
+import { useSaveFolder } from '../receive/folder-context';
 import { useSettings } from './context';
 
 export type SettingsPage = 'deviceName' | 'language' | 'receivedFiles' | 'help';
@@ -42,6 +43,7 @@ export function SettingsScreen({
           value={LOCALES[settings.locale]}
           onClick={open('language')}
         />
+        <SaveFolderRow />
         <LinkRow icon="disk" label={t('settings.receivedFiles')} onClick={open('receivedFiles')} />
         <SwitchRow
           icon="sun"
@@ -55,6 +57,19 @@ export function SettingsScreen({
       </div>
     </main>
   );
+}
+
+/** Only where the browser can write to a folder. */
+function SaveFolderRow() {
+  const { store, folder } = useSaveFolder();
+  return store.supported ? (
+    <LinkRow
+      icon="folder"
+      label={t('settings.saveFolder')}
+      value={folder?.name ?? t('settings.noSaveFolder')}
+      onClick={() => void store.pick()}
+    />
+  ) : null;
 }
 
 export function DeviceNameScreen({ onBack }: PageProps) {

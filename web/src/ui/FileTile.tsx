@@ -33,6 +33,7 @@ export function FileTile({ file }: { file: File }) {
       ref={image}
       alt={file.name}
       decoding="async"
+      loading="lazy"
       onError={() => {
         setBroken(true);
       }}

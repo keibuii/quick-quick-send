@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { SaveFolderContext } from '../features/receive/folder-context';
+import { browserFolderPicker, SaveFolder } from '../features/receive/save-folder';
 import { RoomStoreContext } from '../features/room/context';
 import { parseRoomUrl, type RoomTarget } from '../features/room/invite-url';
 import { RoomStore } from '../features/room/store';
@@ -26,7 +28,9 @@ async function start(root: HTMLElement): Promise<void> {
   const target = takeRoomLink();
   const settings = new SettingsStore(browserStorage());
   const defaultName = await detectDeviceName(navigator);
-  const rooms = new RoomStore(startTransferWorker(), {
+  const worker = startTransferWorker();
+  const saveFolder = new SaveFolder(worker, browserFolderPicker());
+  const rooms = new RoomStore(worker, {
     relay: RELAY_ORIGIN,
     deviceName: () => settings.get().deviceName || defaultName,
   });
@@ -35,12 +39,14 @@ async function start(root: HTMLElement): Promise<void> {
   };
   syncLanguage();
   settings.subscribe(syncLanguage);
-  const saved = await rooms.savedRoom();
+  const [saved] = await Promise.all([rooms.savedRoom(), saveFolder.load()]);
   createRoot(root).render(
     <StrictMode>
       <SettingsContext value={{ store: settings, defaultName }}>
         <RoomStoreContext value={rooms}>
-          <App found={{ target, saved }} />
+          <SaveFolderContext value={saveFolder}>
+            <App found={{ target, saved }} />
+          </SaveFolderContext>
         </RoomStoreContext>
       </SettingsContext>
     </StrictMode>,

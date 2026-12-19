@@ -30,13 +30,17 @@ interface IconButtonProps {
   icon: IconName;
   label: string;
   onClick: () => void;
+  /** The thing to do next, rather than one of several options. */
+  primary?: boolean;
+  disabled?: boolean;
 }
 
-export function IconButton({ icon, label, onClick }: IconButtonProps) {
+export function IconButton({ icon, label, onClick, primary, disabled }: IconButtonProps) {
   return (
     <button
       type="button"
-      className="icon-button"
+      className={primary === true ? 'icon-button primary' : 'icon-button'}
+      disabled={disabled}
       aria-label={label}
       title={label}
       onClick={onClick}

@@ -1,7 +1,7 @@
 import { t } from '../../lib/i18n';
 import { Header, Sheet } from '../../ui/layout';
 import { OfferPicker } from '../receive/OfferPicker';
-import { SaveButton } from '../receive/SaveButton';
+import { RoomSavePanel } from '../receive/SavePanel';
 import { useRoomStore } from '../room/context';
 import { offeredFiles, receiveProgress } from '../room/progress';
 import type { RoomState } from '../room/state';
@@ -32,7 +32,7 @@ export function IncomingFiles({ room }: { room: RoomState }) {
           />
         );
       })}
-      <SaveButton room={room} />
+      <RoomSavePanel room={room} />
       {from !== undefined && (
         <Sheet key={from} label={title} onClose={decline}>
           <Header title={title} />

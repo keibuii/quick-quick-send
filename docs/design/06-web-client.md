@@ -84,7 +84,20 @@ interface Transport {
 * Trình duyệt trong Zalo / Messenger / Instagram / Line thường không lưu được file → nhắc mở bằng Safari / Chrome, vẫn cho tiếp tục.
 * Tải lại trang: trang đầu hiện **Quay lại phòng**. Thành viên nhận tiếp ngay; host phải chọn lại file đang gửi dở (trình duyệt không cho mở lại file), file khác nội dung bị từ chối.
 * Thành viên thấy "Chủ phòng", chưa thấy tên host: relay chưa gửi tên host.
-* Lưu file: iOS dùng bảng chia sẻ (lưu được vào thư viện ảnh), nơi khác tải xuống lần lượt.
+* Lưu file: xem bên dưới.
+
+**Lưu file.** "Đã nhận" là file nằm trong OPFS; đưa ra máy cần thêm một bước vì trình duyệt không cho trang web tự ghi vào thư mục tải về hay thư viện ảnh. Một lần bấm mà tải nhiều file thì Brave và Firefox Android chỉ lưu file đầu tiên, nên app **không bao giờ tải nhiều file bằng một lần bấm**. Cách lưu theo trình duyệt (`features/receive/use-save.ts`), dùng chung cho host và thành viên:
+
+| Trình duyệt | Cách lưu |
+| :--- | :--- |
+| Có `showDirectoryPicker` (Chrome, Edge) | Chọn thư mục một lần, app ghi thẳng vào đó. Handle lưu trong IndexedDB `settings`. Còn quyền ghi thì file trong phòng tự lưu khi nhận xong; trình duyệt cần hỏi lại quyền thì chờ người dùng bấm. Không ghi đè file có sẵn (`a (1).jpg`). Đổi thư mục trong Cài đặt |
+| iOS | Bảng chia sẻ. Ảnh / video và file khác có **nút riêng**: với danh sách lẫn lộn, mục "Save N Items" của iOS chỉ nhận ảnh và video |
+| Còn lại (Brave, Firefox, Safari trên Mac, ...) | **Lưu từng file** (mỗi lần bấm một file) hoặc **Tải 1 file .zip** |
+
+* Một file duy nhất và chưa chọn thư mục: tải xuống ngay.
+* Chạm vào dãy ảnh đã nhận để mở danh sách lưu từng file, ở mọi trình duyệt.
+* Chỉ ghi "Đã lưu" khi app tự ghi được vào thư mục; tải xuống và bảng chia sẻ không báo kết quả nên ghi "Đã chuyển sang trình duyệt" / "Đã chuyển N file", luôn lưu lại được.
+* File .zip không nén, là một `Blob` trỏ tới các file trong OPFS nên không chép dữ liệu; worker chỉ đọc qua một lượt để tính CRC-32 (`core/storage/zip.ts`, có zip64).
 
 **Giữ app mở khi truyền.** Điện thoại dừng trang web khi chuyển app hoặc tắt màn hình, host dừng thì cả phòng dừng. Vì vậy:
 
@@ -107,6 +120,7 @@ interface Transport {
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
 | `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |
+| Thư mục lưu file (handle) | IndexedDB `settings` | Thư mục không còn |
 | Cài đặt (tên máy, ngôn ngữ, giữ màn hình sáng) | localStorage | Không tự xóa |
 
 ## 6. PWA & cập nhật

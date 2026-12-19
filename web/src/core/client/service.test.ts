@@ -173,9 +173,13 @@ it('sends a file between two browsers, from room creation to saving it', async (
   const opened = await memberTab.do('open_received', stored);
   expect(opened?.name).toBe('a.png');
   expect(new Uint8Array((await opened?.arrayBuffer()) ?? [])).toEqual(data);
+  const archive = await memberTab.do('zip_received', { roomCode: ROOM, fileIds: [file.fileId] });
+  expect(archive?.name).toBe(`QuicQuicSend-${ROOM}.zip`);
+  expect(archive?.size).toBeGreaterThan(data.length);
   await memberTab.do('release_received', stored);
   expect(await memberTab.do('received_files', null)).toEqual([]);
   expect(await memberTab.do('open_received', stored)).toBeNull();
+  expect(await memberTab.do('zip_received', { roomCode: ROOM, fileIds: [file.fileId] })).toBeNull();
 });
 
 it('lets someone in by the shared link', async () => {

@@ -80,11 +80,13 @@ export function Ring({ percent, color, className, children }: RingProps) {
 interface SheetProps {
   label: string;
   onClose: () => void;
+  /** Covers the screen of a phone. */
+  full?: boolean;
   children: ReactNode;
 }
 
 /** A panel over the current screen; Escape or a tap outside closes it. */
-export function Sheet({ label, onClose, children }: SheetProps) {
+export function Sheet({ label, onClose, full, children }: SheetProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -96,7 +98,7 @@ export function Sheet({ label, onClose, children }: SheetProps) {
   return (
     <dialog
       ref={dialog}
-      className="sheet"
+      className={full === true ? 'sheet full' : 'sheet'}
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();

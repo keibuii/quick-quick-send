@@ -5,6 +5,7 @@ import type { FileId } from '../protocol';
 import { chunkFileBlob, type OpfsDirectory } from './opfs';
 import { forgetTransfer } from './retention';
 import { listTransfers, loadTransfer, type IncomingTransfer } from './transfers';
+import { zipFiles } from './zip';
 
 export async function listReceived(db: IDBDatabase): Promise<IncomingTransfer[]> {
   const records = await listTransfers(db);
@@ -24,6 +25,20 @@ export async function openReceived(
   }
   const blob = await chunkFileBlob(root, roomCode, fileId);
   return new File([blob], record.name, { type: record.mime, lastModified: record.last_modified });
+}
+
+/** Received files as one archive; `null` if one of them is missing. */
+export async function zipReceived(
+  db: IDBDatabase,
+  root: OpfsDirectory,
+  roomCode: string,
+  fileIds: readonly FileId[],
+): Promise<File | null> {
+  const opened = await Promise.all(fileIds.map((id) => openReceived(db, root, roomCode, id)));
+  const files = opened.filter((f) => f !== null);
+  return files.length === fileIds.length
+    ? new File([await zipFiles(files)], `QuicQuicSend-${roomCode}.zip`, { type: 'application/zip' })
+    : null;
 }
 
 /** Deletes a received file; leaves files that are still arriving alone. */

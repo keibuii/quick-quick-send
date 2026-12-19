@@ -96,8 +96,8 @@ export function offeredFiles(state: RoomState): IncomingFile[] {
   return [...state.incoming.values()].filter((f) => f.state === 'offered');
 }
 
-export function unsavedFiles(state: RoomState): IncomingFile[] {
-  return [...state.incoming.values()].filter((f) => f.state === 'received' && !f.saved);
+export function receivedFiles(state: RoomState): IncomingFile[] {
+  return [...state.incoming.values()].filter((f) => f.state === 'received');
 }
 
 export function filesWithoutSource(state: RoomState): OutgoingFile[] {

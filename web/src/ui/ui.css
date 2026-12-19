@@ -49,6 +49,11 @@
   color: var(--main-dark);
 }
 
+.icon-button.primary {
+  background: var(--main);
+  color: #fff;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -260,6 +265,18 @@
   padding: 22px 20px calc(20px + env(safe-area-inset-bottom));
 }
 
+@media (max-width: 599px) {
+  .sheet.full {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .sheet.full .sheet-body {
+    min-height: 100%;
+  }
+}
+
 @media (min-width: 600px) {
   .sheet {
     margin: auto;
@@ -277,7 +294,8 @@
   grid-template-columns: repeat(6, 1fr);
 }
 
-.tiles li {
+.tiles li,
+.thumbnail {
   position: relative;
   display: grid;
   place-items: center;
@@ -290,7 +308,8 @@
   font-weight: 600;
 }
 
-.tiles img {
+.tiles img,
+.thumbnail img {
   position: absolute;
   width: 100%;
   height: 100%;

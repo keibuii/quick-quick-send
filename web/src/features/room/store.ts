@@ -9,7 +9,7 @@ import type { RoomTarget } from './invite-url';
 import { reduce } from './reduce';
 import { changeIncoming, changeOutgoing, withoutIncoming } from './reduce-files';
 import { withoutPeer } from './reduce-peers';
-import { openRoom, type Invite, type RoomState } from './state';
+import { openRoom, type Invite, type RoomState, type SaveStatus } from './state';
 
 export interface StoreOptions {
   /** Origin of the relay. */
@@ -202,8 +202,13 @@ export class RoomStore {
     }
   }
 
-  markSaved(fileIds: readonly FileId[]): void {
-    this.change((s) => fileIds.reduce((next, id) => changeIncoming(next, id, { saved: true }), s));
+  async zipReceived(roomCode: string, fileIds: readonly FileId[]): Promise<File | null> {
+    const reply = await this.client.call('zip_received', { roomCode, fileIds: [...fileIds] });
+    return reply.ok ? reply.value : null;
+  }
+
+  markSaved(fileIds: readonly FileId[], saved: SaveStatus): void {
+    this.change((s) => fileIds.reduce((next, id) => changeIncoming(next, id, { saved }), s));
   }
 
   dismissNotice(id: number): void {

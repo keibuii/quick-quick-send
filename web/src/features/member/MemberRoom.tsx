@@ -8,7 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { Fact, Header, Message, Note, Ring, Spacer } from '../../ui/layout';
 import { OfferPicker } from '../receive/OfferPicker';
 import { ReceivedTiles } from '../receive/ReceivedTiles';
-import { SaveButton } from '../receive/SaveButton';
+import { RoomSavePanel } from '../receive/SavePanel';
 import { KeepOpenNote } from '../room/KeepOpenNote';
 import { LeaveSheet } from '../room/LeaveSheet';
 import {
@@ -128,7 +128,7 @@ function MemberBody({ room, onSend }: { room: RoomState; onSend: () => void }) {
       )}
       <SentBack room={room} />
       <div className="stack">
-        <SaveButton room={room} />
+        <RoomSavePanel room={room} />
         <Button quiet icon="up" onClick={onSend}>
           {t('send.toHost')}
         </Button>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { HostRoom } from '../features/host/HostRoom';
 import { MemberRoom } from '../features/member/MemberRoom';
-import { SaveButton } from '../features/receive/SaveButton';
+import { RoomSavePanel } from '../features/receive/SavePanel';
 import { useRoomStore } from '../features/room/context';
 import { LeaveSheet } from '../features/room/LeaveSheet';
 import { Notices } from '../features/room/Notices';
@@ -45,7 +45,7 @@ function EndedScreen({ room }: { room: RoomState }) {
     <main className="screen">
       {room.end !== null && <RoomEnded end={room.end} summary={summary} />}
       <div className="stack">
-        <SaveButton room={room} />
+        <RoomSavePanel room={room} />
         <Button quiet={filesDone > 0} onClick={() => void store.leave()}>
           {t('common.goHome')}
         </Button>

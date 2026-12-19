@@ -81,6 +81,7 @@
 - [x] Giao thức: `LEAVE_ROOM` (0x0C) để thành viên trả chỗ ngay; thành viên biết khi host vắng mặt / quay lại.
 - [x] UI host: tạo phòng, chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [x] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
+- [x] Lưu nhiều file theo khả năng trình duyệt ([06 §4](../design/06-web-client.md#4-luồng-màn-hình)), sau khi thử trên máy thật thấy Brave và Firefox Android chỉ lưu file đầu tiên: chọn thư mục một lần (Chrome, Edge), tách ảnh / file khác (iPhone), lưu từng file hoặc .zip (còn lại). Mới thử bằng Chromium, cần thử lại trên máy thật.
 
 **Tiêu chí hoàn thành:** truyền thật giữa 2–5 trình duyệt (desktop + Android + iOS) qua WS, E2EE bật, hash khớp, EXIF giữ nguyên.
 
