@@ -87,9 +87,6 @@ export interface Commands {
   /** All in one archive; `null` if one of them is missing. */
   zip_received: { args: { roomCode: string; fileIds: FileId[] }; result: File | null };
   release_received: { args: StoredFileRef; result: null };
-  /** The folder on this computer that received files are saved to. */
-  save_folder: { args: null; result: FileSystemDirectoryHandle | null };
-  set_save_folder: { args: { folder: FileSystemDirectoryHandle | null }; result: null };
 }
 
 export type CommandName = keyof Commands;

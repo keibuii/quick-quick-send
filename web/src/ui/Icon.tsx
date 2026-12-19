@@ -17,7 +17,6 @@ const PATHS = {
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 20h1',
   clock: 'M12 7.5V12l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z',
   file: 'M6 3h8l5 5v13H6zM14 3v5h5',
-  folder: 'M3 6h6l2 3h10v10H3z',
   zip: 'M6 3h8l5 5v13H6zM14 3v5h5M10 6v2M10 10v2M10 14v3',
   send: 'M4 11l16-7-7 16-2.5-6.5z',
   disk: 'M4 6.5c0-4 16-4 16 0v11c0 4-16 4-16 0zM4 6.5c0 4 16 4 16 0',

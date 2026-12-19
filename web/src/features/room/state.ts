@@ -33,19 +33,14 @@ export interface OutgoingFile {
   stopped: boolean;
 }
 
-/**
- * `folder`: written to the chosen folder, so certain. `handed_over`: given to
- * the browser or the share sheet, which do not say what became of it.
- */
-export type SaveStatus = 'unsaved' | 'saving' | 'folder' | 'handed_over';
-
 /** A file offered to this device. */
 export interface IncomingFile {
   info: FileInfo;
   from: number;
   received: number;
   state: 'offered' | 'receiving' | 'received';
-  saved: SaveStatus;
+  /** Handed to the browser or the share sheet, which do not say what became of it. */
+  saved: boolean;
 }
 
 export interface Invite extends InviteLink {

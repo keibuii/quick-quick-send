@@ -86,18 +86,16 @@ interface Transport {
 * Thành viên thấy "Chủ phòng", chưa thấy tên host: relay chưa gửi tên host.
 * Lưu file: xem bên dưới.
 
-**Lưu file.** "Đã nhận" là file nằm trong OPFS; đưa ra máy cần thêm một bước vì trình duyệt không cho trang web tự ghi vào thư mục tải về hay thư viện ảnh. Một lần bấm mà tải nhiều file thì Brave và Firefox Android chỉ lưu file đầu tiên, nên app **không bao giờ tải nhiều file bằng một lần bấm**. Cách lưu theo trình duyệt (`features/receive/use-save.ts`), dùng chung cho host và thành viên:
+**Lưu file.** "Đã nhận" là file nằm trong OPFS; đưa ra máy cần thêm một bước vì trình duyệt không cho trang web tự ghi vào thư mục tải về hay thư viện ảnh. Một lần bấm mà tải nhiều file thì Brave và Firefox Android chỉ lưu file đầu tiên, nên app **không bao giờ tải nhiều file bằng một lần bấm**. Mọi máy có cùng hai cách, dùng chung cho host và thành viên:
 
-| Trình duyệt | Cách lưu |
-| :--- | :--- |
-| Có `showDirectoryPicker` (Chrome, Edge) | Chọn thư mục một lần, app ghi thẳng vào đó. Handle lưu trong IndexedDB `settings`. Còn quyền ghi thì file trong phòng tự lưu khi nhận xong; trình duyệt cần hỏi lại quyền thì chờ người dùng bấm. Không ghi đè file có sẵn (`a (1).jpg`). Đổi thư mục trong Cài đặt |
-| iOS | Bảng chia sẻ. Ảnh / video và file khác có **nút riêng**: với danh sách lẫn lộn, mục "Save N Items" của iOS chỉ nhận ảnh và video |
-| Còn lại (Brave, Firefox, Safari trên Mac, ...) | **Lưu từng file** (mỗi lần bấm một file) hoặc **Tải 1 file .zip** |
+* **Lưu từng file:** mỗi lần bấm một file; chạm vào dãy ảnh đã nhận cũng mở danh sách này.
+* **Tải 1 file .zip:** không nén, là một `Blob` trỏ tới các file trong OPFS nên không chép dữ liệu; worker chỉ đọc qua một lượt để tính CRC-32 (`core/storage/zip.ts`, có zip64).
 
-* Một file duy nhất và chưa chọn thư mục: tải xuống ngay.
-* Chạm vào dãy ảnh đã nhận để mở danh sách lưu từng file, ở mọi trình duyệt.
-* Chỉ ghi "Đã lưu" khi app tự ghi được vào thư mục; tải xuống và bảng chia sẻ không báo kết quả nên ghi "Đã chuyển sang trình duyệt" / "Đã chuyển N file", luôn lưu lại được.
-* File .zip không nén, là một `Blob` trỏ tới các file trong OPFS nên không chép dữ liệu; worker chỉ đọc qua một lượt để tính CRC-32 (`core/storage/zip.ts`, có zip64).
+Chỉ có một file thì còn một nút **Lưu 1 file**. Riêng iOS lưu qua bảng chia sẻ, và khi có từ 2 ảnh / video thì có thêm nút **Lưu N ảnh và video** để đưa tất cả vào thư viện trong một lần. Nút này không kèm file khác: với danh sách lẫn lộn, mục "Save N Items" của iOS bỏ lại file không phải ảnh / video mà không báo.
+
+* App không biết file đã vào máy hay chưa, nên không ghi "Đã lưu" mà ghi "Đã chuyển sang trình duyệt" / "Đã chuyển N file", và luôn lưu lại được.
+* Không khóa nút trong lúc chờ: bảng chia sẻ bị hủy có thể không bao giờ trả lời.
+* Đã thử rồi bỏ: ghi thẳng vào thư mục người dùng chọn (`showDirectoryPicker`). Chỉ Chrome và Edge có, nên mỗi trình duyệt thành một kiểu.
 
 **Giữ app mở khi truyền.** Điện thoại dừng trang web khi chuyển app hoặc tắt màn hình, host dừng thì cả phòng dừng. Vì vậy:
 
@@ -120,7 +118,6 @@ interface Transport {
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
 | `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |
-| Thư mục lưu file (handle) | IndexedDB `settings` | Thư mục không còn |
 | Cài đặt (tên máy, ngôn ngữ, giữ màn hình sáng) | localStorage | Không tự xóa |
 
 ## 6. PWA & cập nhật

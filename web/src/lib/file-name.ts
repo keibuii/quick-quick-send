@@ -8,7 +8,7 @@ export function portableName(name: string): string {
 }
 
 /** `a.jpg` → `a (1).jpg`. */
-export function numberedName(name: string, n: number): string {
+function numberedName(name: string, n: number): string {
   const dot = name.lastIndexOf('.');
   return dot > 0
     ? `${name.slice(0, dot)} (${String(n)})${name.slice(dot)}`

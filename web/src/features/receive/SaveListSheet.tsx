@@ -1,16 +1,17 @@
 import { formatBytes } from '../../lib/format-bytes';
 import { t } from '../../lib/i18n';
-import { Button, IconButton } from '../../ui/controls';
+import { IconButton } from '../../ui/controls';
 import { FileTile } from '../../ui/FileTile';
 import { Header, Sheet, Spacer } from '../../ui/layout';
 import { useReceivedFile } from './use-received-file';
 import { useSave, type SavableFile, type SaveTarget } from './use-save';
+import { ZipButton } from './ZipButton';
 
 /** One file per tap: works in every browser, however many files there are. */
 export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: () => void }) {
   const { roomCode, files } = target;
   const actions = useSave(target);
-  const done = files.filter((f) => f.saved === 'folder' || f.saved === 'handed_over').length;
+  const done = files.filter((f) => f.saved).length;
   return (
     <Sheet full label={t('receive.each')} onClose={onClose}>
       <Header title={t('receive.each')} back={{ label: t('common.back'), onClick: onClose }} />
@@ -20,7 +21,7 @@ export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: ()
             key={file.info.fileId}
             roomCode={roomCode}
             file={file}
-            onSave={() => void actions.handOver([file.info.fileId])}
+            onSave={() => void actions.save([file.info.fileId])}
           />
         ))}
       </ul>
@@ -29,9 +30,7 @@ export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: ()
       <p className="soft small center">{t('receive.tappedCount', { done, total: files.length })}</p>
       {files.length > 1 && (
         <div className="stack">
-          <Button icon="zip" quiet onClick={() => void actions.zip()}>
-            {t('receive.zip')}
-          </Button>
+          <ZipButton again={done === files.length} actions={actions} />
         </div>
       )}
     </Sheet>
@@ -46,8 +45,7 @@ interface SaveRowProps {
 
 function SaveRow({ roomCode, file: { info, saved }, onSave }: SaveRowProps) {
   const opened = useReceivedFile(roomCode, info.fileId);
-  const tapped = saved === 'folder' || saved === 'handed_over';
-  const label = t(tapped ? 'receive.saveOneAgain' : 'receive.saveOne', { name: info.name });
+  const label = t(saved ? 'receive.saveOneAgain' : 'receive.saveOne', { name: info.name });
   return (
     <li className="row">
       <span className="thumbnail">{opened !== null && <FileTile file={opened} />}</span>
@@ -56,15 +54,10 @@ function SaveRow({ roomCode, file: { info, saved }, onSave }: SaveRowProps) {
         <br />
         <span className="soft small">
           {formatBytes(info.size)}
-          {tapped && `, ${t('receive.tapped')}`}
+          {saved && `, ${t('receive.tapped')}`}
         </span>
       </span>
-      <IconButton
-        icon={tapped ? 'retry' : 'save'}
-        label={label}
-        primary={!tapped}
-        onClick={onSave}
-      />
+      <IconButton icon={saved ? 'retry' : 'save'} label={label} primary={!saved} onClick={onSave} />
     </li>
   );
 }

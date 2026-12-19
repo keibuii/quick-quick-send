@@ -8,7 +8,6 @@ import { Button, IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Message, Sheet, Spacer } from '../../ui/layout';
 import { useRoomStore } from '../room/context';
-import type { SaveStatus } from '../room/state';
 import { SavePanel } from './SavePanel';
 
 interface RoomFiles {
@@ -110,7 +109,7 @@ export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
 }
 
 function SaveSheet({ room, onClose }: { room: RoomFiles; onClose: () => void }) {
-  const [saved, setSaved] = useState<ReadonlyMap<FileId, SaveStatus>>(new Map());
+  const [saved, setSaved] = useState<ReadonlySet<FileId>>(new Set());
   const title = t('room.title', { code: room.roomCode });
   return (
     <Sheet label={title} onClose={onClose}>
@@ -119,9 +118,9 @@ function SaveSheet({ room, onClose }: { room: RoomFiles; onClose: () => void }) 
       </Header>
       <SavePanel
         roomCode={room.roomCode}
-        files={room.files.map((info) => ({ info, saved: saved.get(info.fileId) ?? 'unsaved' }))}
-        onStatus={(ids, status) => {
-          setSaved((before) => new Map([...before, ...ids.map((id) => [id, status] as const)]));
+        files={room.files.map((info) => ({ info, saved: saved.has(info.fileId) }))}
+        onSaved={(ids) => {
+          setSaved((before) => new Set([...before, ...ids]));
         }}
       />
     </Sheet>

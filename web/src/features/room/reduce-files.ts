@@ -7,13 +7,7 @@ export function reduceFiles(state: RoomState, event: FileEvent, now: number): Ro
   switch (event.type) {
     case 'file_offered': {
       const { file: info, from } = event;
-      const offered: IncomingFile = {
-        info,
-        from,
-        received: 0,
-        state: 'offered',
-        saved: 'unsaved',
-      };
+      const offered: IncomingFile = { info, from, received: 0, state: 'offered', saved: false };
       return { ...state, incoming: new Map(state.incoming).set(info.fileId, offered) };
     }
     case 'receive_progress':

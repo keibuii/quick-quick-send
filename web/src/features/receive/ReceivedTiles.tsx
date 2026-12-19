@@ -39,8 +39,8 @@ export function ReceivedTiles({ room }: { room: RoomState }) {
         <SaveListSheet
           roomCode={room.roomCode}
           files={received}
-          onStatus={(ids, status) => {
-            store.markSaved(ids, status);
+          onSaved={(ids) => {
+            store.markSaved(ids);
           }}
           onClose={() => {
             setListed(false);

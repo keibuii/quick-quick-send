@@ -1,142 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { FileId } from '../../core/protocol';
 import type { FileInfo } from '../../core/session';
-import { isIos } from '../../lib/device';
 import { useRoomStore } from '../room/context';
-import type { SaveStatus } from '../room/state';
-import { useSaveFolder } from './folder-context';
-import { download, share } from './hand-over';
+import { handOver } from './hand-over';
 
 export interface SavableFile {
   info: FileInfo;
-  saved: SaveStatus;
+  saved: boolean;
 }
 
 export interface SaveTarget {
   roomCode: string;
   files: readonly SavableFile[];
-  onStatus: (fileIds: readonly FileId[], status: SaveStatus) => void;
+  onSaved: (fileIds: readonly FileId[]) => void;
 }
 
-/** `share`: iPhone and iPad. `folder`: Chrome and Edge. `browser`: one download per tap. */
-export type SaveWay = 'share' | 'folder' | 'browser';
+export function idsOf(files: readonly SavableFile[]): FileId[] {
+  return files.map((f) => f.info.fileId);
+}
 
-export function useSave({ roomCode, files, onStatus }: SaveTarget) {
+/**
+ * Nothing here blocks saving again: a share sheet or download that the user
+ * cancels may never answer.
+ */
+export function useSave({ roomCode, files, onSaved }: SaveTarget) {
   const rooms = useRoomStore();
-  const { store: folderStore } = useSaveFolder();
   const [failed, setFailed] = useState(false);
-  const canWriteFolder: SaveWay = folderStore.supported ? 'folder' : 'browser';
-  const way: SaveWay = isIos(navigator) ? 'share' : canWriteFolder;
+  const [zipping, setZipping] = useState(false);
 
-  const restore = (ids: readonly FileId[]) => {
-    for (const { info, saved } of files.filter((f) => ids.includes(f.info.fileId))) {
-      onStatus([info.fileId], saved);
+  const pass = async (opened: readonly (File | null)[], ids: readonly FileId[]) => {
+    const found = opened.filter((f) => f !== null);
+    const outcome = found.length === opened.length ? await handOver(found) : 'failed';
+    if (outcome === 'done') {
+      onSaved(ids);
     }
-  };
-  const writeAll = async (ids: readonly FileId[]) => {
-    setFailed(false);
-    onStatus(ids, 'saving');
-    let complete = true;
-    for (const id of ids) {
-      const file = await rooms.openReceived(roomCode, id);
-      if (file !== null && (await folderStore.write(file))) {
-        onStatus([id], 'folder');
-      } else {
-        complete = false;
-        restore([id]);
-      }
-    }
-    if (!complete) {
-      setFailed(true);
-      await folderStore.forgetIfGone();
-    }
+    setFailed(outcome === 'failed');
   };
   return {
-    way,
     failed,
-    writeAll,
-    /** After a tap: the browser may want to ask for access again. */
-    toFolder: async (ids: readonly FileId[]) => {
-      if (await folderStore.open()) {
-        await writeAll(ids);
-      } else {
-        setFailed(true);
-      }
-    },
-    /**
-     * To the share sheet, or as a download where there is none. Never shown as
-     * "saving": a sheet cancelled in "Save to Files" may never answer.
-     */
-    handOver: async (ids: readonly FileId[]) => {
+    zipping,
+    save: async (ids: readonly FileId[]) => {
       setFailed(false);
-      const opened = await Promise.all(ids.map((id) => rooms.openReceived(roomCode, id)));
-      const outcome = await handOverFiles(opened, way);
-      if (outcome === 'done') {
-        onStatus(ids, 'handed_over');
-      }
-      setFailed(outcome === 'failed');
+      await pass(await Promise.all(ids.map((id) => rooms.openReceived(roomCode, id))), ids);
     },
     zip: async () => {
-      const ids = files.map((f) => f.info.fileId);
+      const ids = idsOf(files);
       setFailed(false);
-      onStatus(ids, 'saving');
+      setZipping(true);
       const archive = await rooms.zipReceived(roomCode, ids);
-      if (archive === null) {
-        restore(ids);
-        setFailed(true);
-        return;
-      }
-      download(archive);
-      onStatus(ids, 'handed_over');
+      setZipping(false);
+      await pass([archive], ids);
     },
   };
 }
 
 export type SaveActions = ReturnType<typeof useSave>;
-
-async function handOverFiles(
-  opened: readonly (File | null)[],
-  way: SaveWay,
-): Promise<'done' | 'closed' | 'failed'> {
-  const files = opened.filter((f) => f !== null);
-  if (files.length < opened.length) {
-    return 'failed';
-  }
-  const shared = way === 'share' ? await share(files) : 'unavailable';
-  if (shared !== 'unavailable') {
-    return shared === 'shared' ? 'done' : 'closed';
-  }
-  const [only] = files;
-  if (only === undefined || files.length > 1) {
-    return 'failed';
-  }
-  download(only);
-  return 'done';
-}
-
-/** Writes files to the folder as they arrive, while that needs no question. */
-export function useAutoSave(
-  enabled: boolean,
-  files: readonly SavableFile[],
-  { failed, writeAll }: SaveActions,
-): void {
-  const { store, folder } = useSaveFolder();
-  const unsaved = files.filter((f) => f.saved === 'unsaved').map((f) => f.info.fileId);
-  const saving = files.some((f) => f.saved === 'saving');
-  const due = enabled && folder !== null && !failed && !saving && unsaved.length > 0;
-  useEffect(() => {
-    if (!due) {
-      return undefined;
-    }
-    let current = true;
-    void store.isOpen().then((open) => {
-      if (current && open) {
-        void writeAll(unsaved);
-      }
-    });
-    return () => {
-      current = false;
-    };
-  });
-}

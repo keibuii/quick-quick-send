@@ -16,7 +16,6 @@ import {
 } from '../session';
 import type { OpfsDirectory } from '../storage/opfs';
 import { listReceived, openReceived, releaseReceived, zipReceived } from '../storage/received';
-import { loadSaveFolder, storeSaveFolder } from '../storage/save-folder';
 import { listSessions, loadSession, type SessionRecord } from '../storage/sessions';
 import { TransportClosedError, type Transport } from '../transport';
 import type {
@@ -125,11 +124,6 @@ export class SessionService {
       ok(await zipReceived(this.deps.db, this.deps.root, roomCode, fileIds)),
     release_received: async ({ roomCode, fileId }) => {
       await releaseReceived(this.deps.db, this.deps.root, roomCode, fileId);
-      return DONE;
-    },
-    save_folder: async () => ok(await loadSaveFolder(this.deps.db)),
-    set_save_folder: async ({ folder }) => {
-      await storeSaveFolder(this.deps.db, folder);
       return DONE;
     },
   };
