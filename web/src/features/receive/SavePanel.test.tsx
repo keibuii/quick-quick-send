@@ -127,6 +127,17 @@ describe('where a folder can be chosen', () => {
     await screen.findByText('Đã lưu 2 file');
   });
 
+  it('still saves one by one while writing to the folder hangs', async () => {
+    const disk = new MemoryFolder();
+    disk.getFileHandle = () => new Promise<never>(() => undefined);
+    await show(PHOTOS, disk, true, true);
+    await screen.findByRole('button', { name: 'Đang lưu' });
+    click('Lưu từng file');
+    click('Lưu a.jpg');
+    await screen.findByRole('button', { name: 'Lưu lại a.jpg' });
+    expect(downloads).toEqual(['a.jpg']);
+  });
+
   it('says which files are left when one cannot be written', async () => {
     const disk = new MemoryFolder();
     disk.broken.add('b.jpg');

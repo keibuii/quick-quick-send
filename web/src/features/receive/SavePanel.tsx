@@ -58,9 +58,13 @@ export function SavePanel({ auto, ...target }: SaveTarget & { auto?: boolean }) 
       {!saving && <SaveSummary files={files} actions={actions} />}
       {actions.failed && <p role="alert">{t('receive.saveFailed')}</p>}
       {saving ? (
-        <Button icon="save" disabled>
-          {t('receive.saving')}
-        </Button>
+        <>
+          <Button icon="save" disabled>
+            {t('receive.saving')}
+          </Button>
+          {/* A way out if the browser never finishes writing. */}
+          <ListButton onList={openList} />
+        </>
       ) : (
         <SaveButtons
           files={files}

@@ -11,7 +11,6 @@ export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: ()
   const { roomCode, files } = target;
   const actions = useSave(target);
   const done = files.filter((f) => f.saved === 'folder' || f.saved === 'handed_over').length;
-  const busy = files.some((f) => f.saved === 'saving');
   return (
     <Sheet full label={t('receive.each')} onClose={onClose}>
       <Header title={t('receive.each')} back={{ label: t('common.back'), onClick: onClose }} />
@@ -30,7 +29,7 @@ export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: ()
       <p className="soft small center">{t('receive.tappedCount', { done, total: files.length })}</p>
       {files.length > 1 && (
         <div className="stack">
-          <Button icon="zip" quiet disabled={busy} onClick={() => void actions.zip()}>
+          <Button icon="zip" quiet onClick={() => void actions.zip()}>
             {t('receive.zip')}
           </Button>
         </div>
@@ -64,7 +63,6 @@ function SaveRow({ roomCode, file: { info, saved }, onSave }: SaveRowProps) {
         icon={tapped ? 'retry' : 'save'}
         label={label}
         primary={!tapped}
-        disabled={saved === 'saving'}
         onClick={onSave}
       />
     </li>

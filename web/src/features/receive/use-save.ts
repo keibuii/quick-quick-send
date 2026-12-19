@@ -64,14 +64,13 @@ export function useSave({ roomCode, files, onStatus }: SaveTarget) {
         setFailed(true);
       }
     },
-    /** To the share sheet, or as a download where there is none. */
+    /**
+     * To the share sheet, or as a download where there is none. Never shown as
+     * "saving": a sheet cancelled in "Save to Files" may never answer.
+     */
     handOver: async (ids: readonly FileId[]) => {
       setFailed(false);
-      onStatus(ids, 'saving');
       const opened = await Promise.all(ids.map((id) => rooms.openReceived(roomCode, id)));
-      // The share sheet may never answer, e.g. after cancelling in "Save to
-      // Files": the buttons must not wait for it.
-      restore(ids);
       const outcome = await handOverFiles(opened, way);
       if (outcome === 'done') {
         onStatus(ids, 'handed_over');
