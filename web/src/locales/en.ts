@@ -31,12 +31,12 @@ export const en: Messages = {
   'settings.deviceNameHint':
     'People in the room see this name. Leave it empty to use the default, {name}.',
   'settings.language': 'Language',
-  'settings.receivedFiles': 'Received files',
+  'settings.receivedFiles': 'Temporary files',
   'settings.keepAwake': 'Keep the screen on while sending and receiving',
   'settings.help': 'Help',
 
   'received.empty': 'No files yet',
-  'received.emptyHint': 'Files you receive stay here until you delete them.',
+  'received.emptyHint': 'Files you receive are kept here for a while.',
   'received.summary': '{count} file, {size} | {count} files, {size}',
   'received.save': 'Save files from room {code}',
   'received.delete': 'Delete files from room {code}',

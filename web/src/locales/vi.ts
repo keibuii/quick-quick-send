@@ -32,12 +32,12 @@ export const vi = {
   'settings.deviceNameHint':
     'Người trong phòng thấy tên này. Để trống thì dùng tên mặc định là {name}.',
   'settings.language': 'Ngôn ngữ',
-  'settings.receivedFiles': 'File đã nhận',
+  'settings.receivedFiles': 'File tạm trong app',
   'settings.keepAwake': 'Giữ màn hình sáng khi gửi, nhận',
   'settings.help': 'Trợ giúp',
 
   'received.empty': 'Chưa có file nào',
-  'received.emptyHint': 'File nhận được mà chưa xóa sẽ nằm ở đây.',
+  'received.emptyHint': 'File bạn nhận được sẽ nằm tạm ở đây.',
   'received.summary': '{count} file, {size}',
   'received.save': 'Lưu file của phòng {code}',
   'received.delete': 'Xóa file của phòng {code}',

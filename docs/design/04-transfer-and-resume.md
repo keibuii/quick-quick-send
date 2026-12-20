@@ -78,7 +78,7 @@ Người **vào muộn**, người **tụt lại**, người **rớt mạng rồ
 **Bản tin mất theo kết nối cũ** được gửi lại khi vào lại phòng; bên nhận bỏ qua nếu đã có:
 * Chủ file: `MANIFEST` cho đích chưa trả lời, `KEY_WRAP` (kèm `FILE_DONE` nếu đã phát xong) cho đích đang nhận; `FILE_ANNOUNCE` chưa có trả lời được gửi lại với `file_id` **mới** (relay có thể đã ghi nhận `file_id` cũ).
 * Người nhận: câu trả lời gần nhất của từng file (`FILE_ACCEPT` khi chưa có `KEY_WRAP`, `FILE_REJECT`, `FILE_VERIFIED`).
-* Chỉ khôi phục file của **lần vào phòng hiện tại** (`updated_at` ≥ `created_at` của phiên). File nhận ở lần vào trước chỉ còn trong màn hình "File đã nhận": relay không coi ghế mới là đích của chúng nên sẽ trả `ERROR`.
+* Chỉ khôi phục file của **lần vào phòng hiện tại** (`updated_at` ≥ `created_at` của phiên). File nhận ở lần vào trước chỉ còn trong màn hình "File tạm trong app": relay không coi ghế mới là đích của chúng nên sẽ trả `ERROR`.
 * Host gửi lại `PEER_APPROVE` cho thành viên đã duyệt vừa vào lại. Thành viên **chưa duyệt** vào lại thì ghép đôi lại từ đầu, không bao giờ được coi là đã duyệt.
 
 **Chủ file reload / tab bị hệ điều hành kill:** đối tượng `File` bị mất. App hiển thị "Chọn lại file để tiếp tục" và đối chiếu `name`, `size`, `last_modified`; hash cuối cùng sẽ xác nhận đúng file. Các chunk đã phát live chỉ được đọc lại để tính hash, không gửi lại.
