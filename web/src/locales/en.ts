@@ -1,7 +1,7 @@
 import type { Messages } from './vi';
 
 export const en: Messages = {
-  'app.title': 'QuicQuicSend',
+  'app.title': 'QuickQuickSend',
   'app.tagline': 'Send original photos and files to several people, end-to-end encrypted.',
 
   'common.back': 'Back',

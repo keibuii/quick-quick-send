@@ -1,4 +1,4 @@
-//! Pairing crypto for QuicQuicSend (docs/security/crypto-spec.md §3).
+//! Pairing crypto for QuickQuickSend (docs/security/crypto-spec.md §3).
 //!
 //! * [`pake`]: SPAKE2 over Ed25519 (`spake2` crate), exported to the browser
 //!   through WebAssembly. This is the only primitive Web Crypto lacks.

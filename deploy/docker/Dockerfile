@@ -40,20 +40,20 @@ COPY deploy/docker/qqs.sh deploy/docker/settings.sh deploy/docker/compose*.yaml 
 RUN sed -i "s|^QQS_IMAGE=.*|QQS_IMAGE=${QQS_IMAGE:?}|" .env.example
 
 FROM debian:bookworm-slim AS relay
-LABEL app=quicquicsend
+LABEL app=quickquicksend
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 qqs \
- && install -d -o qqs /var/lib/quicquicsend
+ && install -d -o qqs /var/lib/quickquicksend
 COPY --from=relay-build /src/target/release/qqs-relay /usr/local/bin/
-COPY config/relay.example.toml /etc/quicquicsend/relay.toml
+COPY config/relay.example.toml /etc/quickquicksend/relay.toml
 USER qqs
-ENTRYPOINT ["qqs-relay", "--config", "/etc/quicquicsend/relay.toml"]
+ENTRYPOINT ["qqs-relay", "--config", "/etc/quickquicksend/relay.toml"]
 
 # No RUN here: it would need emulation for the other CPU.
 FROM caddy:2-alpine AS web
-LABEL app=quicquicsend
+LABEL app=quickquicksend
 COPY deploy/docker/web.Caddyfile /etc/caddy/Caddyfile
 COPY --from=web-build /src/web/dist /srv
 COPY --from=kit /kit /kit

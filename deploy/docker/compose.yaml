@@ -1,6 +1,6 @@
 # Run through ./qqs.sh, which adds compose.ports.yaml or compose.network.yaml
 # depending on where the Caddy in front runs.
-name: quicquicsend
+name: quickquicksend
 
 x-service: &service
   restart: unless-stopped
@@ -16,8 +16,8 @@ services:
   # The names are prefixed because they are also host names on Caddy's network.
   qqs-relay:
     <<: *service
-    image: quicquicsend-relay:latest
-    command: [--config, /etc/quicquicsend/server.toml] # on top of the defaults in the image
+    image: quickquicksend-relay:latest
+    command: [--config, /etc/quickquicksend/server.toml] # on top of the defaults in the image
     environment:
       NO_COLOR: "1"
       QQS_SERVER__PUBLIC_HOST: ${QQS_DOMAIN:?run ./qqs.sh setup first}
@@ -29,8 +29,8 @@ services:
       QQS_SERVER__METRICS_ALLOW: '["127.0.0.1/32"]'
       QQS_TRANSPORT__WT_MODE: "off"
     volumes:
-      - state:/var/lib/quicquicsend
-      - ./relay.toml:/etc/quicquicsend/server.toml:ro
+      - state:/var/lib/quickquicksend
+      - ./relay.toml:/etc/quickquicksend/server.toml:ro
     ulimits: { nofile: 65536 }
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
@@ -41,7 +41,7 @@ services:
 
   qqs-web:
     <<: *service
-    image: quicquicsend-web:latest
+    image: quickquicksend-web:latest
     cap_add: [NET_BIND_SERVICE] # the caddy binary is marked as needing it and does not start without
     environment:
       QQS_DOMAIN: ${QQS_DOMAIN}

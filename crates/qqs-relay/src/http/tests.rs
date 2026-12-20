@@ -22,7 +22,7 @@ use crate::config::Config;
 use crate::server;
 
 const EXAMPLE: &str = include_str!("../../../../config/relay.example.toml");
-const ORIGIN: &str = "https://quicquicsend.example.com";
+const ORIGIN: &str = "https://quickquicksend.example.com";
 
 fn config(overrides: &[(&str, &str)]) -> Config {
     let env = overrides.iter().map(|&(k, v)| (k.to_owned(), v.to_owned()));

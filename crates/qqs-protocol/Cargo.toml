@@ -1,6 +1,6 @@
 [package]
 name = "qqs-protocol"
-description = "QuicQuicSend wire protocol: frame header, message types and codec"
+description = "QuickQuickSend wire protocol: frame header, message types and codec"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

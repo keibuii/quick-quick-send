@@ -17,7 +17,7 @@ const FILES_HINT = 'Ở bảng sắp hiện, chọn Lưu vào Tệp.';
 
 const rooms = {
   openReceived: (_room: string, id: FileId) => Promise.resolve(new File([id], `${id}.jpg`)),
-  zipReceived: () => Promise.resolve(new File(['zip'], 'QuicQuicSend-4821.zip')),
+  zipReceived: () => Promise.resolve(new File(['zip'], 'QuickQuickSend-4821.zip')),
 } as unknown as RoomStore;
 
 function Panel({ files }: { files: typeof PHOTOS }) {
@@ -79,7 +79,7 @@ describe('on computers and Android', () => {
     show(PHOTOS);
     click('Tải 1 file .zip');
     await screen.findByText('Đã chuyển sang trình duyệt');
-    expect(downloads).toEqual(['QuicQuicSend-4821.zip']);
+    expect(downloads).toEqual(['QuickQuickSend-4821.zip']);
     expect(buttons()).toEqual(['Lưu từng file', 'Tải lại file .zip']);
   });
 

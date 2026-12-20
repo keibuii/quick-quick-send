@@ -45,10 +45,10 @@ release() {
   local container folder
   folder="$(mktemp -d)"
   container="$(docker create "$base-web:$version")"
-  docker cp "$container:/kit" "$folder/quicquicsend"
+  docker cp "$container:/kit" "$folder/quickquicksend"
   docker rm "$container" >/dev/null
-  tar -czf "$folder/quicquicsend.tar.gz" -C "$folder" quicquicsend
-  gh release create "$version" "$folder/quicquicsend.tar.gz" --verify-tag --generate-notes
+  tar -czf "$folder/quickquicksend.tar.gz" -C "$folder" quickquicksend
+  gh release create "$version" "$folder/quickquicksend.tar.gz" --verify-tag --generate-notes
 }
 
 docker login ghcr.io --username "$REGISTRY_USER" --password-stdin <<<"$REGISTRY_TOKEN"

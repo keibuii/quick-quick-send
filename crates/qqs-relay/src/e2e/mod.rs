@@ -20,7 +20,7 @@ use crate::config::Config;
 use crate::{http, server};
 
 const EXAMPLE: &str = include_str!("../../../../config/relay.example.toml");
-const ORIGIN: &str = "https://quicquicsend.example.com";
+const ORIGIN: &str = "https://quickquicksend.example.com";
 /// Small chunks and queues, so a few MiB exercise lagging and resume.
 const CHUNK: u32 = 64 * 1024;
 const SMALL_FRAMES: [(&str, &str); 3] = [

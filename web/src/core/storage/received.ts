@@ -37,7 +37,9 @@ export async function zipReceived(
   const opened = await Promise.all(fileIds.map((id) => openReceived(db, root, roomCode, id)));
   const files = opened.filter((f) => f !== null);
   return files.length === fileIds.length
-    ? new File([await zipFiles(files)], `QuicQuicSend-${roomCode}.zip`, { type: 'application/zip' })
+    ? new File([await zipFiles(files)], `QuickQuickSend-${roomCode}.zip`, {
+        type: 'application/zip',
+      })
     : null;
 }
 

@@ -1,4 +1,4 @@
-//! Simulated QuicQuicSend clients over the real relay path: one owner sends a
+//! Simulated QuickQuickSend clients over the real relay path: one owner sends a
 //! file to N receivers (HELLO → JOIN_ROOM → FILE_ANNOUNCE → KEY_WRAP →
 //! DATA_CHUNK… → FILE_DONE → RESUME_REQUEST… → FILE_VERIFIED). Payloads are
 //! filler shaped like sealed chunks; no real crypto runs.

@@ -1,4 +1,4 @@
-# Running QuicQuicSend with Docker behind Caddy
+# Running QuickQuickSend with Docker behind Caddy
 
 Two containers: `qqs-relay` passes the encrypted files on, `qqs-web` serves the app. Your own Caddy does HTTPS in front of them. Transfers use WebSocket; WebTransport is off in this setup.
 
@@ -8,11 +8,11 @@ GitHub does the building (see [Releasing](#releasing)): the images go to `ghcr.i
 
 Needs Docker with the Compose plugin, and a domain that points to the server. Ports 80 and 443 must reach Caddy; nothing else needs to be open.
 
-1. Download `quicquicsend.tar.gz` from the latest release and unpack it:
+1. Download `quickquicksend.tar.gz` from the latest release and unpack it:
 
    ```bash
-   curl -fL https://github.com/<owner>/<repository>/releases/latest/download/quicquicsend.tar.gz | tar -xz
-   cd quicquicsend
+   curl -fL https://github.com/<owner>/<repository>/releases/latest/download/quickquicksend.tar.gz | tar -xz
+   cd quickquicksend
    ./qqs.sh setup
    ```
 

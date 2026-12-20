@@ -1,9 +1,9 @@
-# QuicQuicSend — Kế hoạch & Kiến trúc Hệ thống
+# QuickQuickSend — Kế hoạch & Kiến trúc Hệ thống
 
 > **Lưu ý:** Đây là bản kế hoạch tổng hợp gốc. Từ nay, **nguồn chân lý** là các tài liệu chuyên đề trong [`docs/`](../README.md); khi có khác biệt, tài liệu chuyên đề được ưu tiên.
 
 > **Tagline:** *Gửi ảnh & file nguyên bản tốc độ QUIC.*
-> **Mục tiêu:** Xây dựng Progressive Web App (PWA) **QuicQuicSend** cho phép **1 người gửi truyền ảnh, video và file cho nhiều người nhận cùng lúc** (khác mạng LAN / khác nền tảng) mà **giữ nguyên từng byte của file gốc** (dung lượng, định dạng, metadata EXIF), thông qua **Rust Relay Server** dùng **WebTransport (HTTP/3 + QUIC)** làm luồng chính và **WebSocket (TCP)** làm fallback. Dữ liệu được **mã hóa đầu-cuối**: relay không đọc được nội dung và tên file.
+> **Mục tiêu:** Xây dựng Progressive Web App (PWA) **QuickQuickSend** cho phép **1 người gửi truyền ảnh, video và file cho nhiều người nhận cùng lúc** (khác mạng LAN / khác nền tảng) mà **giữ nguyên từng byte của file gốc** (dung lượng, định dạng, metadata EXIF), thông qua **Rust Relay Server** dùng **WebTransport (HTTP/3 + QUIC)** làm luồng chính và **WebSocket (TCP)** làm fallback. Dữ liệu được **mã hóa đầu-cuối**: relay không đọc được nội dung và tên file.
 
 ---
 
@@ -42,7 +42,7 @@
 +-----------------------------+                 | |    |  -> không nhận byte nào   |
                                                 v |    +---------------------------+
 +-----------------------------------------------------------------------------------+
-|                     QUICQUICSEND RELAY SERVER (Rust / tokio)                      |
+|                     QUICKQUICKSEND RELAY SERVER (Rust / tokio)                    |
 |  +---------------------------+  +----------------------+  +--------------------+  |
 |  | WebTransport Endpoint     |  | WebSocket Endpoint   |  | REST / Healthcheck |  |
 |  | (wtransport, 443/UDP)     |  | (axum, 443/TCP)      |  | tạo room / metrics |  |
@@ -72,7 +72,7 @@
 
 ## 2. Tech Stack đề xuất
 
-### Frontend (PWA — `quicquicsend-web`)
+### Frontend (PWA — `quickquicksend-web`)
 * **Build & UI:** Vite + React / TypeScript.
 * **PWA:** `vite-plugin-pwa` (cache app shell, cài lên màn hình chính).
 * **Đọc file lớn:** `File.slice()` theo chunk `256 KB – 1 MB`, không nạp toàn bộ file vào RAM.
@@ -84,7 +84,7 @@
 * **Bảo mật:** PAKE (`spake2` crate biên dịch sang WASM — dùng chung code Rust, hoặc CPace) + Web Crypto API (`HKDF`, `AES-GCM`). `CryptoKey` non-extractable lưu trong IndexedDB để resume sau reload.
 * **Trải nghiệm thiết bị:** Screen Wake Lock API khi đang truyền.
 
-### Backend (Rust Relay Server — `quicquicsend-relay`)
+### Backend (Rust Relay Server — `quickquicksend-relay`)
 * **Async Runtime:** `tokio` (multi-threaded).
 * **WebTransport:** `wtransport`.
 * **WebSocket & HTTP:** `axum` (WS upgrade, REST tạo room, healthcheck, metrics).
@@ -472,7 +472,7 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
   * Từ kết quả: chọn transport ưu tiên, chỉnh `global_egress`, `max_receivers`, `max_active_transfer_rooms` trong `relay.toml`.
 
 ### Giai đoạn 1: Core Relay (WebSocket) (2–3 tuần)
-* Project Rust `quicquicsend-relay`: `tokio` + `axum` WebSocket + REST tạo phòng.
+* Project Rust `quickquicksend-relay`: `tokio` + `axum` WebSocket + REST tạo phòng.
 * Framing 12 byte, kiểm tra `length`, định tuyến theo `peer_id`.
 * Room actor: peers, duyệt / kick / khóa phòng, `session_token`, TTL & thời gian ân hạn.
 * Subscriptions + fan-out `DATA_CHUNK`, hàng đợi theo người nhận, chính sách "tụt lại".

@@ -1,4 +1,4 @@
-# QuicQuicSend
+# QuickQuickSend
 
 > *Send original photos and files at QUIC speed.*
 

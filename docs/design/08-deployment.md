@@ -46,7 +46,7 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 ## Triển khai
 * **Build** cho `aarch64-unknown-linux-gnu` (`rustls`, `quinn`/`wtransport` chạy tốt trên Arm, có tăng tốc AES phần cứng). Đóng gói bằng Docker / script để chuyển máy nhanh khi cần.
 * **Docker sau Caddy có sẵn (cách triển khai hiện tại):** [`deploy/docker/`](../../deploy/docker/README.md), lệnh `./qqs.sh setup | config | start | stop | restart | update | rollback | status | logs`.
-  * Push tag `v*` → CI qua hết → GitHub Actions build image (amd64 + arm64) lên `ghcr.io` và tạo release kèm `quicquicsend.tar.gz` gồm script và file Compose (`.github/workflows/release.yml`). Bộ này cũng nằm trong image web (`/kit`) để `update` thay script khớp phiên bản.
+  * Push tag `v*` → CI qua hết → GitHub Actions build image (amd64 + arm64) lên `ghcr.io` và tạo release kèm `quickquicksend.tar.gz` gồm script và file Compose (`.github/workflows/release.yml`). Bộ này cũng nằm trong image web (`/kit`) để `update` thay script khớp phiên bản.
   * `setup` tạo `.env` (domain, Caddy) và `relay.toml` (chỉ ghi các giới hạn muốn đổi, chồng lên mặc định trong image qua `--config` lặp lại). `restart` kiểm tra `relay.toml` trước khi dừng bản đang chạy.
   * Hai container: `qqs-relay` (HTTP thường, `server.tls = false`) và `qqs-web` (file tĩnh + CSP). Web app tách khỏi relay theo TH-13; cùng máy chủ nên chỉ chống được việc relay bị chiếm, không chống được việc cả máy bị chiếm.
   * Caddy chuyển `/api/*`, `/v1/*` tới relay, phần còn lại tới web; chung một origin.
@@ -71,7 +71,7 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 1. Tạo instance `VM.Standard.A1.Flex` 1 OCPU / 6 GB, Ubuntu aarch64, region Singapore; nâng tài khoản lên Pay As You Go.
 2. Gán IP public tĩnh (reserved), trỏ DNS `relay.<domain>` (A record).
 3. Security List / NSG: mở `443/TCP`, `443/UDP`; `22/TCP` chỉ cho IP quản trị.
-4. Trong VM: mở `iptables` tương ứng (xem `deploy/oracle/`), áp `deploy/sysctl/99-quicquicsend.conf`.
+4. Trong VM: mở `iptables` tương ứng (xem `deploy/oracle/`), áp `deploy/sysctl/99-quickquicksend.conf`.
 5. Cài chứng chỉ Let's Encrypt (certbot standalone / DNS-01), cấu hình hook nạp lại cert.
 6. Copy binary `aarch64` + `relay.toml` (từ `config/relay.example.toml`), cài service `deploy/systemd/`.
 7. Kiểm tra: `curl https://relay.<domain>/healthz`, kết nối WT và WS từ trình duyệt, `/metrics`.

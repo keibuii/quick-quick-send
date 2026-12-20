@@ -1,4 +1,4 @@
-//! QuicQuicSend wire protocol.
+//! QuickQuickSend wire protocol.
 //!
 //! Every message is a frame: a 12-byte big-endian header followed by `length`
 //! bytes of payload. Control messages carry JSON payloads; pairing and file

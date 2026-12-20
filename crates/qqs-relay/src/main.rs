@@ -1,4 +1,4 @@
-//! QuicQuicSend relay.
+//! QuickQuickSend relay.
 //!
 //! `qqs-relay --config relay.toml` runs the relay from its config file (plus
 //! `QQS_<SECTION>__<KEY>` overrides). `--config` can be repeated: later files
@@ -28,7 +28,7 @@ use anyhow::Context;
 use clap::Parser;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "QuicQuicSend relay")]
+#[command(version, about = "QuickQuickSend relay")]
 struct Args {
     /// `relay.toml`; repeat it to override keys of one file with another.
     /// Without it the relay runs as a benchmark build.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs QuicQuicSend with Docker behind an existing Caddy.
+# Runs QuickQuickSend with Docker behind an existing Caddy.
 # Guide: deploy/docker/README.md in the repository.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
-readonly IMAGES=(quicquicsend-relay quicquicsend-web)
+readonly IMAGES=(quickquicksend-relay quickquicksend-web)
 assume_yes=false
 # shellcheck source=deploy/docker/settings.sh
 source ./settings.sh
@@ -151,7 +151,7 @@ status() {
 
 version() {
   docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' \
-    quicquicsend-relay:latest
+    quickquicksend-relay:latest
 }
 
 gigabytes() {
@@ -177,10 +177,10 @@ fetch() {
   for image in relay web; do
     docker pull "$source-$image:latest" ||
       die "cannot download; if the images are private, run: docker login ghcr.io"
-    docker tag "$source-$image:latest" "quicquicsend-$image:next"
+    docker tag "$source-$image:latest" "quickquicksend-$image:next"
     docker rmi "$source-$image:latest" >/dev/null
   done
-  docker run --rm quicquicsend-web:next tar -cC /kit . | tar -x
+  docker run --rm quickquicksend-web:next tar -cC /kit . | tar -x
 }
 
 switch_to_next() {
@@ -197,7 +197,7 @@ switch_to_next() {
     docker rmi "${IMAGES[@]/%/:previous}" >/dev/null # broken, so never roll back to it
     die "update failed, the old version is running again"
   fi
-  docker image prune -f --filter label=app=quicquicsend >/dev/null
+  docker image prune -f --filter label=app=quickquicksend >/dev/null
   echo "Running version $(version)."
 }
 

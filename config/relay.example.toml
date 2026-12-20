@@ -1,4 +1,4 @@
-# QuicQuicSend relay — sample config for Oracle Cloud A1 (1 OCPU / 6 GB RAM).
+# QuickQuickSend relay — sample config for Oracle Cloud A1 (1 OCPU / 6 GB RAM).
 # Copy to relay.toml (never commit it). Rationale: docs/design/07-limits-and-quota.md
 # Environment overrides: QQS_<SECTION>__<KEY>, e.g. QQS_BUDGET__MONTHLY_EGRESS=6TB
 
@@ -8,10 +8,10 @@ ws_listen         = "0.0.0.0:443"      # TCP: HTTPS + WebSocket
 wt_listen         = "0.0.0.0:443"      # UDP: HTTP/3 + WebTransport
 tls               = true               # false: plain HTTP behind a reverse proxy that does HTTPS; needs wt_mode = "off"
 trusted_proxies   = []                 # networks whose X-Forwarded-For is believed, e.g. ["172.16.0.0/12"]; quotas are per client IP
-tls_cert          = "/etc/quicquicsend/tls/fullchain.pem"
-tls_key           = "/etc/quicquicsend/tls/privkey.pem"
-state_dir         = "/var/lib/quicquicsend"   # where budget.json is kept
-allowed_origins   = ["https://quicquicsend.example.com"]   # Origin check for REST, WS and WT
+tls_cert          = "/etc/quickquicksend/tls/fullchain.pem"
+tls_key           = "/etc/quickquicksend/tls/privkey.pem"
+state_dir         = "/var/lib/quickquicksend"   # where budget.json is kept
+allowed_origins   = ["https://quickquicksend.example.com"]   # Origin check for REST, WS and WT
 metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # only these networks may read /metrics
 
 [transport]

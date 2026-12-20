@@ -185,7 +185,7 @@ it('sends a file between two browsers, from room creation to saving it', async (
   expect(opened?.name).toBe('a.png');
   expect(new Uint8Array((await opened?.arrayBuffer()) ?? [])).toEqual(data);
   const archive = await memberTab.do('zip_received', { roomCode: ROOM, fileIds: [file.fileId] });
-  expect(archive?.name).toBe(`QuicQuicSend-${ROOM}.zip`);
+  expect(archive?.name).toBe(`QuickQuickSend-${ROOM}.zip`);
   expect(archive?.size).toBeGreaterThan(data.length);
   await memberTab.do('release_received', stored);
   expect(await memberTab.do('received_files', null)).toEqual([]);

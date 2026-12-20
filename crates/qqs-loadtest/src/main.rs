@@ -24,7 +24,7 @@ use tokio::sync::{Barrier, oneshot};
 use tokio::task::JoinHandle;
 
 #[derive(Debug, Parser)]
-#[command(about = "QuicQuicSend relay load generator")]
+#[command(about = "QuickQuickSend relay load generator")]
 struct Args {
     #[arg(long, value_enum, default_value = "ws")]
     transport: Transport,

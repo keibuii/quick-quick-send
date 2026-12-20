@@ -176,7 +176,7 @@ network_exists() {
 find_caddy_network() {
   local id
   id="$(docker ps --format '{{.ID}} {{.Image}} {{.Names}}' |
-    grep -v quicquicsend | grep -i caddy | head -n 1 | cut -d' ' -f1 || true)"
+    grep -v quickquicksend | grep -i caddy | head -n 1 | cut -d' ' -f1 || true)"
   [[ -n "$id" ]] || return 0
   # Containers on the networks Docker creates itself cannot find each other by name.
   docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$id" |

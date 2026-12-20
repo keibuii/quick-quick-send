@@ -2,7 +2,7 @@
 // other locale must provide the same keys and `{parameters}` (see `Messages`).
 // `one | many` is chosen by `{count}`.
 export const vi = {
-  'app.title': 'QuicQuicSend',
+  'app.title': 'QuickQuickSend',
   'app.tagline': 'Gửi ảnh và file gốc tới nhiều người, mã hóa đầu-cuối.',
 
   'common.back': 'Quay lại',

@@ -4,7 +4,7 @@
 
 ## 1. Mục tiêu
 
-**QuicQuicSend** là PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua một **Rust Relay Server** dùng **WebSocket** làm đường mặc định và **WebTransport (HTTP/3 + QUIC)** khi mạng xấu ([ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md)).
+**QuickQuickSend** là PWA cho phép **1 người gửi truyền ảnh, video, file cho nhiều người nhận** ở bất kỳ mạng / nền tảng nào, **giữ nguyên từng byte** của file gốc, **mã hóa đầu-cuối**, qua một **Rust Relay Server** dùng **WebSocket** làm đường mặc định và **WebTransport (HTTP/3 + QUIC)** khi mạng xấu ([ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md)).
 
 ### Phạm vi MVP
 * 1 host → tối đa 5 thành viên / phòng; accept / reject từng file; vào phòng bằng mã chung hoặc **lời mời riêng** (dùng 1 lần).
@@ -23,7 +23,7 @@ flowchart LR
     subgraph HOST["Người gửi / Host (PWA)"]
         H["File.slice() theo chunk<br/>SHA-256 streaming (WASM)<br/>PAKE với từng người nhận<br/>file_key + KEY_WRAP"]
     end
-    subgraph RELAY["QuicQuicSend Relay (Rust / tokio)"]
+    subgraph RELAY["QuickQuickSend Relay (Rust / tokio)"]
         direction TB
         EP["WebTransport 443/UDP · WebSocket 443/TCP<br/>REST · healthz · metrics"]
         MGR["Room Registry · QuotaManager · BudgetManager"]
