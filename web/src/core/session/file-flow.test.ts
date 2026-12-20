@@ -11,7 +11,7 @@ import { openDatabase } from '../storage/idb';
 import { MemoryDirectory } from '../storage/opfs.fixture';
 import { openReceived, releaseReceived } from '../storage/received';
 import { loadSession } from '../storage/sessions';
-import { listTransfers } from '../storage/transfers';
+import { listTransfers, markSaved } from '../storage/transfers';
 import type { RoomEvent } from './events';
 import { HostCode } from './host-code';
 import { HostSession } from './host-session';
@@ -265,6 +265,25 @@ describe('resume', () => {
     // Told at once that the file is under way, not offered anew.
     const offered = r.member.events.findIndex((e) => e.type === 'file_offered');
     expect(r.member.events[offered + 1]?.type).toBe('receive_progress');
+  });
+
+  it('still knows after a reload which files the user has saved', async () => {
+    const { host, member } = await room();
+    await host.session.sendFiles([fileOf('a', 10).file, fileOf('b', 10).file]);
+    await member.next('file_offered', 2);
+    const ids = member.all('file_offered').map((o) => o.file.fileId);
+    for (const fileId of ids) {
+      await member.session.acceptFile(fileId);
+    }
+    await member.next('file_received', 2);
+    expect(member.all('file_received').map((e) => e.saved)).toEqual([false, false]);
+
+    await markSaved(member.db, ROOM, ids.slice(0, 1));
+    await member.shut();
+    await member.open();
+    await member.next('file_received', 2);
+    const saved = member.all('file_received').filter((e) => e.saved);
+    expect(saved.map((e) => e.fileId)).toEqual(ids.slice(0, 1));
   });
 
   it('finishes after the owner reloads and picks the same file again', async () => {

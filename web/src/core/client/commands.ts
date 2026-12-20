@@ -32,6 +32,12 @@ export interface SavedRoom {
   createdAt: number;
 }
 
+export interface ReceivedFile {
+  roomCode: string;
+  file: FileInfo;
+  saved: boolean;
+}
+
 interface RoomTarget {
   /** Origin of the relay, such as `https://relay.example.com`. */
   relay: string;
@@ -82,7 +88,9 @@ export interface Commands {
   reattach_file: { args: FileRef & { file: File }; result: boolean };
 
   // Received files, also from rooms that are over.
-  received_files: { args: null; result: { roomCode: string; file: FileInfo }[] };
+  received_files: { args: null; result: ReceivedFile[] };
+  /** They were handed to the device, which does not say what became of them. */
+  mark_saved: { args: { roomCode: string; fileIds: FileId[] }; result: null };
   open_received: { args: StoredFileRef; result: File | null };
   /** All in one archive; `null` if one of them is missing. */
   zip_received: { args: { roomCode: string; fileIds: FileId[] }; result: File | null };

@@ -95,6 +95,7 @@ interface Transport {
 Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua bảng chia sẻ).
 
 * App không biết file đã vào máy hay chưa, nên không ghi "Đã lưu" mà ghi "Đã chuyển sang trình duyệt" / "Đã chuyển N file", và luôn lưu lại được.
+* File nào đã chuyển ra máy thì ghi vào IndexedDB (`saved_at` trong `transfers`), nên tắt app rồi mở lại vẫn biết, cả trong phòng lẫn ở màn hình **File đã nhận**.
 * Không khóa nút trong lúc chờ: bảng chia sẻ bị hủy có thể không bao giờ trả lời.
 * Đã thử rồi bỏ: ghi thẳng vào thư mục người dùng chọn (`showDirectoryPicker`). Chỉ Chrome và Edge có, nên mỗi trình duyệt thành một kiểu.
 

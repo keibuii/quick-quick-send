@@ -19,7 +19,7 @@ export function RoomSavePanel({ room }: { room: RoomState }) {
       roomCode={room.roomCode}
       files={receivedFiles(room)}
       onSaved={(ids) => {
-        store.markSaved(ids);
+        void store.markSaved(room.roomCode, ids);
       }}
     />
   );

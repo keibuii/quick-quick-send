@@ -29,7 +29,7 @@ export type FileEvent =
   | { type: 'file_offered'; from: number; file: FileInfo }
   | { type: 'receive_progress'; fileId: FileId; received: number; state: ReceiverState }
   /** Checked and complete: can be saved or shared. */
-  | { type: 'file_received'; fileId: FileId }
+  | { type: 'file_received'; fileId: FileId; saved: boolean }
   // Files this device sends.
   | { type: 'file_announced'; file: FileInfo; targets: number[] }
   /** The relay refused the announcement; nothing was sent. */

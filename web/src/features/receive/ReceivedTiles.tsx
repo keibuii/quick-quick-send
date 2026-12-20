@@ -40,7 +40,7 @@ export function ReceivedTiles({ room }: { room: RoomState }) {
           roomCode={room.roomCode}
           files={received}
           onSaved={(ids) => {
-            store.markSaved(ids);
+            void store.markSaved(room.roomCode, ids);
           }}
           onClose={() => {
             setListed(false);

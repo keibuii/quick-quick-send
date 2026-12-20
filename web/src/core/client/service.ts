@@ -17,6 +17,7 @@ import {
 import type { OpfsDirectory } from '../storage/opfs';
 import { listReceived, openReceived, releaseReceived, zipReceived } from '../storage/received';
 import { listSessions, loadSession, type SessionRecord } from '../storage/sessions';
+import { markSaved } from '../storage/transfers';
 import { TransportClosedError, type Transport } from '../transport';
 import type {
   Args,
@@ -116,7 +117,17 @@ export class SessionService {
 
     received_files: async () => {
       const records = await listReceived(this.deps.db);
-      return ok(records.map((r) => ({ roomCode: r.room_code, file: fileInfo(r) })));
+      return ok(
+        records.map((r) => ({
+          roomCode: r.room_code,
+          file: fileInfo(r),
+          saved: r.saved_at !== undefined,
+        })),
+      );
+    },
+    mark_saved: async ({ roomCode, fileIds }) => {
+      await markSaved(this.deps.db, roomCode, fileIds);
+      return DONE;
     },
     open_received: async ({ roomCode, fileId }) =>
       ok(await openReceived(this.deps.db, this.deps.root, roomCode, fileId)),

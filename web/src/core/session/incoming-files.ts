@@ -45,7 +45,8 @@ export class IncomingFiles {
         await this.open(record);
       } else if (record.state === 'verified') {
         this.answers.set(fileId, checked(fileId, true));
-        this.deps.emit({ type: 'file_received', fileId });
+        const saved = record.saved_at !== undefined;
+        this.deps.emit({ type: 'file_received', fileId, saved });
       }
     }
   }
@@ -214,7 +215,7 @@ export class IncomingFiles {
     if (ok) {
       record.state = 'verified';
       await saveTransfer(this.deps.db, record);
-      this.deps.emit({ type: 'file_received', fileId });
+      this.deps.emit({ type: 'file_received', fileId, saved: false });
     } else {
       await this.drop(record);
       this.deps.emit({ type: 'file_failed', fileId, reason: 'hash_mismatch' });

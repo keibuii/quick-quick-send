@@ -25,6 +25,8 @@ export interface IncomingTransfer extends TransferBase {
   file_key: CryptoKey | null;
   bitmap: Bytes;
   state: 'offered' | 'receiving' | 'verified' | 'failed';
+  /** When the file was last handed to the device; absent if never. */
+  saved_at?: number;
 }
 
 /** A file this device sends. The `File` itself is lost on reload: the user picks it again. */
@@ -78,6 +80,24 @@ export function saveBitmap(
     const record = (await settle(store.get([roomCode, fileId]))) as TransferRecord | undefined;
     if (record?.direction === 'in') {
       await settle(store.put({ ...record, bitmap, updated_at: now }));
+    }
+  });
+}
+
+/** Remembers that received files were handed to the device. */
+export function markSaved(
+  db: IDBDatabase,
+  roomCode: string,
+  fileIds: readonly FileId[],
+  now = Date.now(),
+): Promise<void> {
+  return inTransaction(db, STORES.transfers, 'readwrite', async (tx) => {
+    const store = tx.objectStore(STORES.transfers);
+    for (const fileId of fileIds) {
+      const record = (await settle(store.get([roomCode, fileId]))) as TransferRecord | undefined;
+      if (record?.direction === 'in') {
+        await settle(store.put({ ...record, saved_at: now }));
+      }
     }
   });
 }

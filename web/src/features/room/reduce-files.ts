@@ -13,7 +13,7 @@ export function reduceFiles(state: RoomState, event: FileEvent, now: number): Ro
     case 'receive_progress':
       return changeIncoming(state, event.fileId, { received: event.received, state: 'receiving' });
     case 'file_received':
-      return changeIncoming(state, event.fileId, { state: 'received' });
+      return changeIncoming(state, event.fileId, { state: 'received', saved: event.saved });
     case 'file_announced':
       return addOutgoing(state, {
         ...newOutgoing,

@@ -169,7 +169,13 @@ it('sends a file between two browsers, from room creation to saving it', async (
   // Received files stay after leaving, until they are saved elsewhere.
   await memberTab.do('leave_room', null);
   const stored = { roomCode: ROOM, fileId: file.fileId };
-  expect(await memberTab.do('received_files', null)).toEqual([{ roomCode: ROOM, file }]);
+  expect(await memberTab.do('received_files', null)).toEqual([
+    { roomCode: ROOM, file, saved: false },
+  ]);
+  await memberTab.do('mark_saved', { roomCode: ROOM, fileIds: [file.fileId] });
+  expect(await memberTab.do('received_files', null)).toEqual([
+    { roomCode: ROOM, file, saved: true },
+  ]);
   const opened = await memberTab.do('open_received', stored);
   expect(opened?.name).toBe('a.png');
   expect(new Uint8Array((await opened?.arrayBuffer()) ?? [])).toEqual(data);

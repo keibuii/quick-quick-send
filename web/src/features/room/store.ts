@@ -207,8 +207,9 @@ export class RoomStore {
     return reply.ok ? reply.value : null;
   }
 
-  markSaved(fileIds: readonly FileId[]): void {
+  async markSaved(roomCode: string, fileIds: readonly FileId[]): Promise<void> {
     this.change((s) => fileIds.reduce((next, id) => changeIncoming(next, id, { saved: true }), s));
+    await this.client.call('mark_saved', { roomCode, fileIds: [...fileIds] });
   }
 
   dismissNotice(id: number): void {
