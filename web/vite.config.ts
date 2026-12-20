@@ -25,7 +25,8 @@ export default defineConfig({
       workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm,woff2}'] },
       manifest: {
         name: vi['app.title'],
-        short_name: vi['app.title'],
+        // Home screens cut longer names; index.html repeats it for iOS.
+        short_name: 'QQSend',
         description: vi['app.tagline'],
         lang: 'vi',
         start_url: '/',
