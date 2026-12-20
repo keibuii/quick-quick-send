@@ -114,16 +114,3 @@ export function deleteSession(db: IDBDatabase, roomCode: string): Promise<void> 
     await settle(tx.objectStore(STORES.sessions).delete(roomCode));
   });
 }
-
-/** Removes the room's session, keys and every transfer record. */
-export function deleteRoom(db: IDBDatabase, roomCode: string): Promise<void> {
-  return inTransaction(db, [STORES.sessions, STORES.transfers], 'readwrite', async (tx) => {
-    await settle(tx.objectStore(STORES.sessions).delete(roomCode));
-    const keys = await settle(
-      tx.objectStore(STORES.transfers).index('room_code').getAllKeys(roomCode),
-    );
-    for (const key of keys) {
-      await settle(tx.objectStore(STORES.transfers).delete(key));
-    }
-  });
-}

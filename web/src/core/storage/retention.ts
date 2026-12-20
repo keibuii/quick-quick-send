@@ -1,10 +1,11 @@
 // Deletes what outlived its purpose (docs/design/06-web-client.md §5,
-// crypto-spec §6): room keys after 24 h, unfinished transfers after 7 days.
+// crypto-spec §6): room keys and unfinished files after 24 h, received files
+// after 7 days.
 
 import type { FileId } from '../protocol';
 import { listSessions } from './sessions';
-import { deleteRoom, deleteSession, deleteTransfer, listTransfers } from './transfers';
-import { removeChunkFile, removeRoomFiles, type OpfsDirectory } from './opfs';
+import { deleteSession, deleteTransfer, listTransfers } from './transfers';
+import { removeChunkFile, type OpfsDirectory } from './opfs';
 
 const HOUR_MS = 60 * 60 * 1000;
 export const SESSION_TTL_MS = 24 * HOUR_MS;
@@ -15,7 +16,7 @@ export async function pruneExpired(db: IDBDatabase, root: OpfsDirectory, now = D
   let rooms = 0;
   for (const session of await listSessions(db)) {
     if (now - session.created_at > SESSION_TTL_MS) {
-      await forgetRoom(db, root, session.room_code);
+      await closeRoom(db, root, session.room_code);
       rooms += 1;
     }
   }
@@ -37,12 +38,6 @@ export async function closeRoom(db: IDBDatabase, root: OpfsDirectory, roomCode: 
       await forgetTransfer(db, root, roomCode, record.file_id);
     }
   }
-}
-
-/** Expired: keys, records and chunks go. */
-export async function forgetRoom(db: IDBDatabase, root: OpfsDirectory, roomCode: string) {
-  await deleteRoom(db, roomCode);
-  await removeRoomFiles(root, roomCode);
 }
 
 /** File saved, rejected or failed its hash check. */

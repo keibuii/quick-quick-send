@@ -116,7 +116,7 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 
 | Dữ liệu | Nơi | Xóa khi |
 | :--- | :--- | :--- |
-| Chunk đã nhận | OPFS `/{room}/{file_id}.part` | Sau khi lưu thành công / hủy / quá 7 ngày |
+| Chunk đã nhận | OPFS `/{room}/{file_id}.part` | Người dùng xóa / hủy / quá 7 ngày; file nhận dở: phòng đóng hoặc phiên quá 24 h |
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
 | `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |

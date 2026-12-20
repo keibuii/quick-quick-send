@@ -86,10 +86,6 @@ export async function removeChunkFile(root: OpfsDirectory, roomCode: string, fil
   await room.removeEntry(partName(fileId)).catch(() => undefined);
 }
 
-export async function removeRoomFiles(root: OpfsDirectory, roomCode: string): Promise<void> {
-  await root.removeEntry(roomCode, { recursive: true }).catch(() => undefined);
-}
-
 /** Bytes still free for this origin, to check before FILE_ACCEPT; `null` if unknown. */
 export async function freeBytes(
   storage: StorageManager = navigator.storage,

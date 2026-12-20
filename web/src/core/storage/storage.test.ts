@@ -14,7 +14,6 @@ import { MemoryDirectory } from './opfs.fixture';
 import { pruneExpired, SESSION_TTL_MS, TRANSFER_TTL_MS } from './retention';
 import { loadSession, saveSession, storageKey, type SessionRecord } from './sessions';
 import {
-  deleteRoom,
   listTransfers,
   loadTransfer,
   saveBitmap,
@@ -96,15 +95,6 @@ describe('transfers', () => {
     expect(loaded?.direction === 'in' && loaded.bitmap).toEqual(Uint8Array.of(0b101));
     expect(loaded?.updated_at).toBe(NOW + 5);
   });
-
-  it('go away with their room', async () => {
-    await saveSession(db, await session('4821'));
-    await saveTransfer(db, incoming('4821'));
-    await saveTransfer(db, incoming('9999'));
-    await deleteRoom(db, '4821');
-    expect(await loadSession(db, '4821')).toBeUndefined();
-    expect(await listTransfers(db)).toHaveLength(1);
-  });
 });
 
 describe('OPFS chunk files', () => {
@@ -146,7 +136,22 @@ describe('retention', () => {
     expect((await listTransfers(db)).map((t) => [t.room_code, t.file_id])).toEqual([
       ['new', FILE_B],
     ]);
-    expect(root.entries.has('old')).toBe(false);
+    await expect(chunkFileBlob(root, 'old', FILE_A)).rejects.toThrow();
     await expect(chunkFileBlob(root, 'new', FILE_A)).rejects.toThrow();
+  });
+
+  it('keeps received files for a week, also when their room has expired', async () => {
+    const root = new MemoryDirectory();
+    const receivedAt = NOW - SESSION_TTL_MS - 1;
+    await saveSession(db, await session('old', receivedAt));
+    await saveTransfer(db, { ...incoming('old', FILE_A, receivedAt), state: 'verified' });
+    (await openChunkFile(root, 'old', FILE_A, 1)).close();
+
+    expect(await pruneExpired(db, root, NOW)).toEqual({ rooms: 1, transfers: 0 });
+    expect((await chunkFileBlob(root, 'old', FILE_A)).size).toBe(1);
+
+    const later = receivedAt + TRANSFER_TTL_MS + 1;
+    expect(await pruneExpired(db, root, later)).toEqual({ rooms: 0, transfers: 1 });
+    await expect(chunkFileBlob(root, 'old', FILE_A)).rejects.toThrow();
   });
 });
