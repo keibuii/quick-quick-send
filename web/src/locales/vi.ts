@@ -41,7 +41,8 @@ export const vi = {
   'received.summary': '{count} file, {size}',
   'received.save': 'Lưu file của phòng {code}',
   'received.delete': 'Xóa file của phòng {code}',
-  'received.expiry': 'File tự xóa khỏi app sau 7 ngày. Bản bạn đã lưu thì vẫn còn.',
+  'received.expiry':
+    'File đã lưu tự xóa khỏi app sau 1 ngày, file chưa lưu sau 7 ngày. Bản bạn đã lưu ra máy vẫn còn.',
   'received.deleteAll': 'Xóa hết {size}',
   'received.confirmTitle': 'Xóa {count} file khỏi app?',
   'received.confirmText': 'File chưa lưu về máy sẽ mất hẳn.',

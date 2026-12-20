@@ -40,7 +40,8 @@ export const en: Messages = {
   'received.summary': '{count} file, {size} | {count} files, {size}',
   'received.save': 'Save files from room {code}',
   'received.delete': 'Delete files from room {code}',
-  'received.expiry': 'The app deletes files after 7 days. Copies you saved stay.',
+  'received.expiry':
+    'The app deletes files 1 day after you save them, or after 7 days if you do not. Copies you saved stay.',
   'received.deleteAll': 'Delete all {size}',
   'received.confirmTitle': 'Delete {count} file from the app? | Delete {count} files from the app?',
   'received.confirmText': 'Files you have not saved will be lost.',

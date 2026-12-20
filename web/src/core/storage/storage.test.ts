@@ -11,7 +11,7 @@ import { testFileId } from '../transfer/relay.fixture';
 import { openDatabase } from './idb';
 import { chunkFileBlob, openChunkFile, removeChunkFile } from './opfs';
 import { MemoryDirectory } from './opfs.fixture';
-import { pruneExpired, SESSION_TTL_MS, TRANSFER_TTL_MS } from './retention';
+import { pruneExpired, SAVED_TTL_MS, SESSION_TTL_MS, TRANSFER_TTL_MS } from './retention';
 import { loadSession, saveSession, storageKey, type SessionRecord } from './sessions';
 import {
   listTransfers,
@@ -153,5 +153,17 @@ describe('retention', () => {
     const later = receivedAt + TRANSFER_TTL_MS + 1;
     expect(await pruneExpired(db, root, later)).toEqual({ rooms: 0, transfers: 1 });
     await expect(chunkFileBlob(root, 'old', FILE_A)).rejects.toThrow();
+  });
+
+  it('keeps a saved file only for a day after it was last saved', async () => {
+    const root = new MemoryDirectory();
+    const saved = { ...incoming('old', FILE_A, NOW - TRANSFER_TTL_MS), state: 'verified' } as const;
+    await saveTransfer(db, { ...saved, saved_at: NOW });
+
+    expect(await pruneExpired(db, root, NOW + SAVED_TTL_MS)).toEqual({ rooms: 0, transfers: 0 });
+    expect(await pruneExpired(db, root, NOW + SAVED_TTL_MS + 1)).toEqual({
+      rooms: 0,
+      transfers: 1,
+    });
   });
 });
