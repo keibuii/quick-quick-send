@@ -6,8 +6,8 @@ import { Button } from '../../ui/controls';
 import { useRoomStore } from '../room/context';
 import { receivedFiles } from '../room/progress';
 import type { RoomState } from '../room/state';
-import { isMedia } from './media';
 import { SaveListSheet } from './SaveListSheet';
+import { needsFilesHint, ShareButtons } from './ShareButtons';
 import { idsOf, useSave, type SavableFile, type SaveActions, type SaveTarget } from './use-save';
 import { ZipButton } from './ZipButton';
 
@@ -26,8 +26,9 @@ export function RoomSavePanel({ room }: { room: RoomState }) {
 }
 
 /**
- * Gets received files out of the app, the same way on every device: one by
- * one or as a .zip. Nothing to show before the first file.
+ * Gets received files out of the app: one by one, or all together through the
+ * share sheet on iPhones and as a .zip elsewhere. Nothing to show before the
+ * first file.
  */
 export function SavePanel(target: SaveTarget) {
   const { files } = target;
@@ -38,8 +39,7 @@ export function SavePanel(target: SaveTarget) {
   }
   return (
     <div className="stack">
-      <SaveSummary files={files} />
-      {actions.failed && <p role="alert">{t('receive.saveFailed')}</p>}
+      {actions.failed ? <SaveFailure files={files} /> : <SaveSummary files={files} />}
       {files.length === 1 ? (
         <OnlyFileButton files={files} actions={actions} />
       ) : (
@@ -47,6 +47,7 @@ export function SavePanel(target: SaveTarget) {
           files={files}
           actions={actions}
           onList={() => {
+            actions.clearFailure();
             setListed(true);
           }}
         />
@@ -63,18 +64,37 @@ export function SavePanel(target: SaveTarget) {
   );
 }
 
-/** Never claims "saved": the app cannot know. */
-function SaveSummary({ files }: Pick<SaveTarget, 'files'>) {
-  const unsaved = files.filter((f) => !f.saved).length;
-  if (unsaved > 0) {
-    const all = unsaved === files.length;
+function SaveFailure({ files }: Pick<SaveTarget, 'files'>) {
+  if (files.length === 1 || !isIos(navigator)) {
     return (
-      <p className="center">
-        <b>{all ? t('receive.unsaved') : t('receive.someUnsaved', { count: unsaved })}</b>
+      <p role="alert" className="center">
+        {t('receive.saveFailed')}
       </p>
     );
   }
+  return (
+    <div role="alert" className="center">
+      <b>{t('receive.shareFailed')}</b>
+      <p className="soft">{t('receive.shareFailedHint')}</p>
+    </div>
+  );
+}
+
+/** Never claims "saved": the app cannot know. */
+function SaveSummary({ files }: Pick<SaveTarget, 'files'>) {
+  const unsaved = files.filter((f) => !f.saved).length;
   const shared = isIos(navigator);
+  if (unsaved > 0) {
+    const all = unsaved === files.length;
+    return (
+      <div className="center">
+        <b>{all ? t('receive.unsaved') : t('receive.someUnsaved', { count: unsaved })}</b>
+        {shared && files.length > 1 && needsFilesHint(files) && (
+          <p className="soft">{t('receive.toFilesHint')}</p>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="center">
       <b>{shared ? t('receive.shared', { count: files.length }) : t('receive.handedOver')}</b>
@@ -106,32 +126,16 @@ function SeveralFilesButtons({
   actions,
   onList,
 }: SaveButtonsProps & { onList: () => void }) {
-  const media = isIos(navigator) ? files.filter((f) => isMedia(f.info)) : [];
-  const mediaButton = media.length > 1 && <MediaButton files={media} actions={actions} />;
-  const mediaFirst = media.length > 1 && media.some((f) => !f.saved);
+  if (isIos(navigator)) {
+    return <ShareButtons files={files} actions={actions} onList={onList} />;
+  }
+  const saved = files.every((f) => f.saved);
   return (
     <>
-      {mediaFirst && mediaButton}
-      <Button icon="file" quiet={mediaFirst || files.every((f) => f.saved)} onClick={onList}>
+      <Button icon="file" quiet={saved} onClick={onList}>
         {t('receive.each')}
       </Button>
-      <ZipButton again={files.every((f) => f.saved)} actions={actions} />
-      {!mediaFirst && mediaButton}
+      <ZipButton again={saved} actions={actions} />
     </>
-  );
-}
-
-/** iPhone only: the share sheet puts them all into the photo library at once. */
-function MediaButton({ files, actions }: SaveButtonsProps) {
-  const unsaved = files.filter((f) => !f.saved);
-  const again = unsaved.length === 0;
-  return (
-    <Button
-      icon={again ? 'retry' : 'image'}
-      quiet={again}
-      onClick={() => void actions.save(idsOf(again ? files : unsaved))}
-    >
-      {again ? t('receive.saveMediaAgain') : t('receive.saveMedia', { count: unsaved.length })}
-    </Button>
   );
 }

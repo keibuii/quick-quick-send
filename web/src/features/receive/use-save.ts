@@ -40,6 +40,9 @@ export function useSave({ roomCode, files, onSaved }: SaveTarget) {
   return {
     failed,
     zipping,
+    clearFailure: () => {
+      setFailed(false);
+    },
     save: async (ids: readonly FileId[]) => {
       setFailed(false);
       await pass(await Promise.all(ids.map((id) => rooms.openReceived(roomCode, id))), ids);

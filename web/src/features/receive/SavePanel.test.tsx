@@ -12,6 +12,8 @@ import { SavePanel } from './SavePanel';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)';
 const PHOTOS = [file('a'), file('b')];
 const PDF = { ...file('c'), name: 'c.pdf', mime: 'application/pdf' };
+const PDFS = [PDF, { ...PDF, ...file('d'), name: 'd.pdf', mime: 'application/pdf' }];
+const FILES_HINT = 'Ở bảng sắp hiện, chọn Lưu vào Tệp.';
 
 const rooms = {
   openReceived: (_room: string, id: FileId) => Promise.resolve(new File([id], `${id}.jpg`)),
@@ -99,13 +101,27 @@ describe('on an iPhone', () => {
     Object.assign(navigator, { share, canShare: () => true });
   });
 
-  it('also puts all photos into the library at once', async () => {
-    show([...PHOTOS, PDF]);
-    expect(buttons()).toEqual(['Lưu 2 ảnh và video', 'Lưu từng file', 'Tải 1 file .zip']);
+  it('shares photos and other files separately, unsaved ones first', async () => {
+    show([...PHOTOS, ...PDFS]);
+    expect(buttons()).toEqual(['Lưu 2 ảnh và video', 'Lưu 2 file khác', 'Lưu từng file']);
+    expect(screen.queryByText(FILES_HINT)).toBeNull();
     click('Lưu 2 ảnh và video');
-    await screen.findByText('Còn 1 file chưa lưu');
+    await screen.findByText('Còn 2 file chưa lưu');
     expect(share.mock.calls[0]?.[0].files.map((f) => f.name)).toEqual(['a.jpg', 'b.jpg']);
-    expect(buttons()).toEqual(['Lưu từng file', 'Tải 1 file .zip', 'Lưu lại ảnh và video']);
+    expect(buttons()).toEqual(['Lưu 2 file khác', 'Lưu lại ảnh và video', 'Lưu từng file']);
+    expect(screen.getByText(FILES_HINT)).toBeTruthy();
+    click('Lưu 2 file khác');
+    await screen.findByText('Đã chuyển 4 file');
+    expect(share.mock.calls[1]?.[0].files).toHaveLength(2);
+    expect(buttons()).toEqual(['Lưu lại ảnh và video', 'Lưu lại 2 file khác', 'Lưu từng file']);
+  });
+
+  it('shares documents together and never offers a .zip', () => {
+    show(PDFS);
+    expect(buttons()).toEqual(['Lưu 2 file', 'Lưu từng file']);
+    expect(screen.getByText(FILES_HINT)).toBeTruthy();
+    click('Lưu từng file');
+    expect(screen.queryByRole('button', { name: /zip/ })).toBeNull();
   });
 
   it('can save again when the share sheet never answers', async () => {
@@ -119,14 +135,17 @@ describe('on an iPhone', () => {
     await screen.findByText('Đã chuyển 2 file');
   });
 
-  it('downloads instead while the browser holds on to an unanswered sheet', async () => {
+  it('falls back to one by one when the files cannot be shared together', async () => {
     share.mockRejectedValue(new DOMException('', 'InvalidStateError'));
     show(PHOTOS);
     click('Lưu 2 ảnh và video');
     await screen.findByRole('alert');
-    click('Tải 1 file .zip');
-    await screen.findByText('Đã chuyển 2 file');
-    expect(downloads).toEqual(['QuicQuicSend-4821.zip']);
+    expect(buttons()).toEqual(['Lưu từng file', 'Lưu 2 ảnh và video']);
+    click('Lưu từng file');
+    expect(screen.queryByRole('alert')).toBeNull();
+    click('Lưu a.jpg');
+    await screen.findByText('Còn 1 file chưa lưu');
+    expect(downloads).toEqual(['a.jpg']);
   });
 
   it('keeps files unsaved when the share sheet is closed', async () => {

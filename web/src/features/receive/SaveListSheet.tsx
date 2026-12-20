@@ -1,3 +1,4 @@
+import { isIos } from '../../lib/device';
 import { formatBytes } from '../../lib/format-bytes';
 import { t } from '../../lib/i18n';
 import { IconButton } from '../../ui/controls';
@@ -28,7 +29,7 @@ export function SaveListSheet({ onClose, ...target }: SaveTarget & { onClose: ()
       <Spacer />
       {actions.failed && <p role="alert">{t('receive.saveFailed')}</p>}
       <p className="soft small center">{t('receive.tappedCount', { done, total: files.length })}</p>
-      {files.length > 1 && (
+      {files.length > 1 && !isIos(navigator) && (
         <div className="stack">
           <ZipButton again={done === files.length} actions={actions} />
         </div>
