@@ -129,13 +129,6 @@ strong {
   overflow-wrap: anywhere;
 }
 
-.update-prompt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

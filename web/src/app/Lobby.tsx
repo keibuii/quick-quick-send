@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { CommandFailure, SavedRoom } from '../core/client';
 import { HomeScreen, SavedRoomScreen } from '../features/home/HomeScreen';
@@ -33,15 +33,24 @@ const HOME: Screen = { name: 'home' };
 interface LobbyProps {
   entry: Entry;
   onEntered: () => void;
+  /** Whether the home screen is showing, where nothing is under way. */
+  onHome: (showing: boolean) => void;
 }
 
 /** Everything before a room. */
-export function Lobby({ entry, onEntered }: LobbyProps) {
+export function Lobby({ entry, onEntered, onHome }: LobbyProps) {
   const { target } = entry;
   const store = useRoomStore();
   const screens = useScreens<Screen>(target === null ? HOME : { name: 'confirm', target });
   const [saved, setSaved] = useState(entry.saved);
   const [busy, setBusy] = useState(false);
+  const atHome = screens.screen.name === 'home' && !busy;
+  useEffect(() => {
+    onHome(atHome);
+    return () => {
+      onHome(false);
+    };
+  }, [atHome, onHome]);
   const enter = async (opening: Promise<CommandFailure | null>) => {
     setBusy(true);
     const failure = await opening;

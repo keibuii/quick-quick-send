@@ -14,3 +14,4 @@ export type {
 } from './commands';
 export { SessionClient } from './session-client';
 export type { WorkerPort } from './session-client';
+export { withoutRooms } from './room-lock';

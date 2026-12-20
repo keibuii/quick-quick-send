@@ -4,9 +4,6 @@
 export const vi = {
   'app.title': 'QuicQuicSend',
   'app.tagline': 'Gửi ảnh và file gốc tới nhiều người, mã hóa đầu-cuối.',
-  'update.available': 'Đã có phiên bản mới.',
-  'update.reload': 'Tải lại',
-  'update.later': 'Để sau',
 
   'common.back': 'Quay lại',
   'common.close': 'Đóng',

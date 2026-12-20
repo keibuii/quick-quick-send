@@ -123,7 +123,10 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 
 ## 6. PWA & cập nhật
 
-* `vite-plugin-pwa`, chiến lược `prompt` khi có bản mới: **không tự cập nhật giữa lúc đang truyền**.
+* `vite-plugin-pwa`, chiến lược `prompt` nhưng app tự quyết lúc đổi (`app/use-app-update.ts`), không hỏi người dùng: **không bao giờ cập nhật giữa lúc đang truyền**.
+  * Đang ở trang đầu thì tự chuyển sang bản mới rồi tải lại trang. Ở màn hình khác hoặc trong phòng thì đợi đến khi về trang đầu.
+  * Mọi tab đổi bản cùng lúc, nên app chờ đến khi không tab nào còn mở phòng, rồi giữ khóa "một phòng trong cả trình duyệt" trong lúc đổi.
+  * Trình duyệt chỉ tìm bản mới khi tải trang, nên app tìm thêm mỗi lần người dùng quay lại từ nền.
 * CSP nghiêm ngặt, không script bên thứ ba ([security-guidelines](../security/security-guidelines.md)).
 * Ngôn ngữ mặc định: tiếng Việt; có tiếng Anh, đổi trong cài đặt.
 * Font và thư viện QR (`qr`, phần đọc chỉ tải khi mở camera) đóng gói cùng app, không tải từ bên thứ ba.
