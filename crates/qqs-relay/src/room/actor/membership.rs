@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use super::peer::Peer;
 use super::{HOST, RoomActor};
 use crate::outbound::Outbound;
+use crate::room::limits::whole_seconds;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
 impl RoomActor {
@@ -27,10 +28,23 @@ impl RoomActor {
             limits: joined.limits.clone(),
             send_policy: joined.send_policy,
             members: (joined.peer_id == HOST).then(|| self.member_ids()),
+            idle_seconds_left: self.idle_seconds_left(joined.peer_id),
         });
         self.send_control(joined.peer_id, &Frame::control(0, &greeting));
         self.introduce(joined.peer_id);
         Ok(joined)
+    }
+
+    /// For the host, who is the one to bring somebody in.
+    fn idle_seconds_left(&self, peer_id: u32) -> Option<u32> {
+        let deadline = self.idle_deadline.filter(|_| peer_id == HOST)?;
+        Some(whole_seconds(deadline - Instant::now()))
+    }
+
+    pub(super) fn holds_seat(&self, session_token: &str) -> bool {
+        self.peers
+            .values()
+            .any(|p| p.session_token.matches(session_token))
     }
 
     pub(super) fn join(

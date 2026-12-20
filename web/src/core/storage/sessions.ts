@@ -2,6 +2,7 @@
 // (crypto-spec §6: keys are stored as non-extractable CryptoKey objects).
 
 import { generateStorageKey } from '../crypto';
+import type { Limits } from '../protocol';
 import { inTransaction, settle, STORES } from './idb';
 
 export interface StoredPeer {
@@ -22,6 +23,8 @@ export interface SessionRecord {
   /** Host: every approved member; member: the host (peer 1). */
   peers: Map<number, StoredPeer>;
   created_at: number;
+  /** What the relay announced; absent in records of older app versions. */
+  limits?: Limits;
 }
 
 export function saveSession(db: IDBDatabase, session: SessionRecord): Promise<void> {

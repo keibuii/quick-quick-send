@@ -4,6 +4,7 @@ import { utf8 } from '../../lib/bytes';
 import { err, ok, type Result } from '../../lib/result';
 import { PAKE_MODE, parseSecret, toBase64Url } from '../crypto';
 import {
+  checkSeat,
   createRoom,
   fetchLimits,
   fileInfo,
@@ -16,6 +17,7 @@ import {
 } from '../session';
 import type { OpfsDirectory } from '../storage/opfs';
 import { listReceived, openReceived, releaseReceived, zipReceived } from '../storage/received';
+import { closeRoom } from '../storage/retention';
 import { listSessions, loadSession, type SessionRecord } from '../storage/sessions';
 import { markSaved } from '../storage/transfers';
 import { TransportClosedError, type Transport } from '../transport';
@@ -74,9 +76,15 @@ export class SessionService {
     saved_rooms: async () => {
       const sessions = await listSessions(this.deps.db);
       return ok(
-        sessions.map((s) => ({ roomCode: s.room_code, role: s.role, createdAt: s.created_at })),
+        sessions.map((s) => ({
+          roomCode: s.room_code,
+          role: s.role,
+          createdAt: s.created_at,
+          limits: s.limits ?? null,
+        })),
       );
     },
+    check_saved_room: (args) => this.checkSavedRoom(args),
     resume_room: (args) => this.opened((release) => this.resumeRoom(args, release)),
     suspend_room: async () => {
       this.room?.stopper.abort();
@@ -138,6 +146,22 @@ export class SessionService {
       return DONE;
     },
   };
+
+  private async checkSavedRoom({
+    relay,
+    roomCode,
+  }: Args<'check_saved_room'>): Promise<Reply<'check_saved_room'>> {
+    const { db, root } = this.deps;
+    const saved = await loadSession(db, roomCode);
+    if (saved === undefined) {
+      return NO_ROOM;
+    }
+    const seat = await checkSeat(relay, roomCode, saved.session_token, this.deps.fetch);
+    if (seat.ok && seat.value !== 'held') {
+      await closeRoom(db, root, roomCode);
+    }
+    return seat;
+  }
 
   private async createRoom(
     { relay, deviceName, sharedCode }: Args<'create_room'>,

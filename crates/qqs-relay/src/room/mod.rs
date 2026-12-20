@@ -14,7 +14,7 @@ mod registry;
 mod token;
 
 pub use limits::{FileLimits, SaverLimits};
-pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings};
+pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings, SeatState};
 pub use token::Token;
 
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub struct RoomConfig {
     /// How long one subscriber may hold back the file owner (while others keep
     /// up) before it is marked lagging. The debt decays over time.
     pub lag_timeout: Duration,
+    /// A room nobody joined as a member within this time closes.
+    pub idle_ttl: Duration,
     /// A disconnected peer keeps its seat this long, to reconnect.
     pub disconnect_grace: Duration,
     /// The room closes this long after it was created, whatever happens.
@@ -96,6 +98,11 @@ pub enum RoomCmd {
         from: u32,
         conn: ConnId,
         frame: Frame,
+    },
+    /// Whether `session_token` still holds a seat. Changes nothing.
+    CheckSeat {
+        session_token: String,
+        reply: oneshot::Sender<bool>,
     },
     /// The connection ended (closed by the client or lost).
     Disconnected { peer: u32, conn: ConnId },
@@ -175,6 +182,7 @@ impl RoomConfig {
     fn for_tests() -> Self {
         Self {
             lag_timeout: Duration::from_millis(200),
+            idle_ttl: Duration::from_secs(60),
             disconnect_grace: Duration::from_secs(60),
             max_lifetime: Duration::from_secs(3 * 3600),
             max_receivers: 5,

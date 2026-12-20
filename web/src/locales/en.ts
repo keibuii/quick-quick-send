@@ -85,6 +85,7 @@ export const en: Messages = {
   'room.settings': 'Room settings',
   'room.pickFiles': 'Choose files',
   'room.addFiles': 'Add files',
+  'room.openUntil': 'Open for people to join until {time}',
   'room.emptySeat': 'Empty seat',
   'room.peerDetails': 'Show {name}',
   'room.reconnecting': 'Connection lost, reconnecting. Received files are kept.',
@@ -219,6 +220,21 @@ export const en: Messages = {
   'end.expired': 'The room has timed out',
   'end.expiredText': 'Create a new room to send more.',
   'end.quota': 'The room used up its data',
+  'end.roomClosed': 'Room {code} is closed',
+  'end.nobodyCame':
+    'Nobody joined within {count} minute. The old code and link no longer work. | Nobody joined within {count} minutes. The old code and link no longer work.',
+  'end.hostWasAway':
+    'The room closed because you were away for more than {count} minute. | The room closed because you were away for more than {count} minutes.',
+  'end.noReturn': 'You cannot go back to room {code}',
+  'end.memberWasAway':
+    'The room has closed, or you were away for more than {count} minute. | The room has closed, or you were away for more than {count} minutes.',
+  'end.newRoom': 'Create a new room',
+  'closed.seatLost': 'You are no longer in room {code}',
+  'closed.wasAway':
+    'because you were away for more than {count} minute. | because you were away for more than {count} minutes.',
+  'closed.filesKept':
+    '{count} file you received is still on this device. | {count} files you received are still on this device.',
+  'closed.viewFiles': 'View {count} file | View {count} files',
   'end.rejected': 'Not approved',
   'end.rejectedText': 'The host declined your request.',
   'end.kicked': 'You were removed from the room',

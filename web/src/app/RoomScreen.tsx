@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
 
+import type { CommandFailure } from '../core/client';
 import { HostRoom } from '../features/host/HostRoom';
 import { MemberRoom } from '../features/member/MemberRoom';
 import { RoomSavePanel } from '../features/receive/SavePanel';
 import { useRoomStore } from '../features/room/context';
+import { errorText } from '../features/room/errors';
 import { LeaveSheet } from '../features/room/LeaveSheet';
 import { Notices } from '../features/room/Notices';
 import { receiveProgress } from '../features/room/progress';
 import { RoomEnded } from '../features/room/RoomEnded';
-import type { RoomState } from '../features/room/state';
+import type { RoomEnd, RoomState } from '../features/room/state';
 import { t } from '../lib/i18n';
 import { Button } from '../ui/controls';
+import { Note } from '../ui/layout';
 
 export function RoomScreen({ room }: { room: RoomState }) {
   const [leaving, setLeaving] = useState(false);
@@ -41,16 +44,42 @@ function EndedScreen({ room }: { room: RoomState }) {
   const store = useRoomStore();
   const { files, filesDone } = receiveProgress(room);
   const summary = files === 0 ? null : t('end.received', { done: filesDone, total: files });
+  const canReplace = room.role === 'host' && isClosedWhileWaiting(room.end);
   return (
     <main className="screen">
-      {room.end !== null && <RoomEnded end={room.end} summary={summary} />}
+      {room.end !== null && <RoomEnded room={room} end={room.end} summary={summary} />}
       <div className="stack">
         <RoomSavePanel room={room} />
-        <Button quiet={filesDone > 0} onClick={() => void store.leave()}>
+        {canReplace && <NewRoomButton quiet={filesDone > 0} />}
+        <Button quiet={filesDone > 0 || canReplace} onClick={() => void store.leave()}>
           {t('common.goHome')}
         </Button>
       </div>
     </main>
+  );
+}
+
+/** Nobody ended the room on purpose: the host most likely still wants one. */
+function isClosedWhileWaiting(end: RoomEnd | null): boolean {
+  return end?.kind === 'nobody_came' || end?.kind === 'away';
+}
+
+function NewRoomButton({ quiet }: { quiet: boolean }) {
+  const store = useRoomStore();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<CommandFailure | null>(null);
+  const create = async () => {
+    setBusy(true);
+    setFailure(await store.createAnother());
+    setBusy(false);
+  };
+  return (
+    <>
+      {failure !== null && <Note icon="alert">{t(errorText(failure.code).title)}</Note>}
+      <Button icon="plus" quiet={quiet} disabled={busy} onClick={() => void create()}>
+        {t('end.newRoom')}
+      </Button>
+    </>
   );
 }
 

@@ -10,13 +10,14 @@
 | :--- | :--- | :--- |
 | REST | `GET  /api/v1/limits` | Giới hạn & chế độ ngân sách hiện hành (UI kiểm tra file trước khi tạo phòng) |
 | REST | `POST /api/v1/rooms` | Host tạo phòng, nhận `room_code`, `host_token` |
+| REST | `POST /api/v1/rooms/{code}/seat` | App mở lại: hỏi chỗ trong phòng cũ còn được giữ không |
 | WebTransport | `https://relay.<domain>/v1/wt` | Kết nối thời gian thực, có điều kiện (`wt_mode`, ADR-0009) |
 | WebSocket | `wss://relay.<domain>/v1/ws` (subprotocol `qqs.v1`) | Kết nối thời gian thực (mặc định) |
 | Vận hành | `GET /healthz`, `GET /metrics` | Healthcheck công khai; metrics chỉ cho mạng nội bộ / token |
 
 * WebSocket mở bằng **HTTP/1.1 Upgrade** (RFC 6455, `GET` → `101`), mỗi client một kết nối TCP riêng. Relay **không** bật WebSocket qua HTTP/2 (RFC 8441): mỗi client chỉ có 1 WS nên không lợi gì từ việc dùng chung kết nối, còn flow-control của HTTP/2 thêm một chỗ có thể giới hạn tốc độ. REST vẫn có thể dùng HTTP/2.
 * Mọi endpoint chỉ qua HTTPS / HTTP/3. Relay kiểm tra header `Origin` của REST, WS và WT với `server.allowed_origins` (so khớp chính xác, không phân biệt hoa thường); thiếu `Origin` cũng bị từ chối (`403 ORIGIN_NOT_ALLOWED`, WT trả 403). REST trả header CORS cho origin hợp lệ và trả lời preflight `OPTIONS`.
-* **Không có** API tra cứu phòng theo mã (`GET /rooms/{code}`) để tránh dò phòng; người nhận vào phòng trực tiếp bằng `JOIN_ROOM`.
+* **Không có** API tra cứu phòng theo mã (`GET /rooms/{code}`) để tránh dò phòng; người nhận vào phòng trực tiếp bằng `JOIN_ROOM`. `POST /rooms/{code}/seat` không cho biết gì hơn một `JOIN_ROOM` bị từ chối và dùng chung rate limit với nó.
 
 ## 2. REST API
 
@@ -43,11 +44,13 @@
   "max_room_upload": 5368709120,
   "max_receivers": 5,
   "chunk_size": 1048576,
+  "idle_ttl_seconds": 900,
+  "disconnect_grace_seconds": 600,
   "protocol_versions": [1]
 }
 ```
 
-`mode`: `normal` | `saver` | `paused`. Cache phía client tối đa 60 s.
+`mode`: `normal` | `saver` | `paused`. Cache phía client tối đa 60 s. `idle_ttl_seconds` và `disconnect_grace_seconds` là `room.idle_ttl` và `room.disconnect_grace`, để giao diện nói đúng số phút.
 
 ### `POST /api/v1/rooms`
 
@@ -75,7 +78,7 @@ Response `201 Created`:
   },
   "wt_mode": "opt_in",
   "send_policy": "host_and_members",
-  "limits": { "mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200, "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": 1048576 }
+  "limits": { "mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200, "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": 1048576, "idle_ttl_seconds": 900, "disconnect_grace_seconds": 600 }
 }
 ```
 
@@ -83,6 +86,28 @@ Response `201 Created`:
 * `host_token` (256-bit ngẫu nhiên) **bắt buộc** trong `JOIN_ROOM` với `role = "host"`; chỉ người tạo phòng có token này → không ai khác chiếm vai trò host được bằng `room_code`.
 * `expires_at` = thời điểm hết `idle_ttl`: nếu tới lúc đó chưa có thành viên nào vào phòng (kể cả khi host chưa kết nối realtime) thì phòng bị đóng và `room_code` được thu hồi.
 * PIN 6 số, secret QR và secret của lời mời **do client host tự sinh**, không có trong request / response.
+
+### `POST /api/v1/rooms/{code}/seat`
+
+App bị tắt rồi mở lại hỏi xem còn quay lại phòng được không, **trước khi** mời người dùng quay lại. Chỉ hỏi: không gắn kết nối, không gia hạn `disconnect_grace`.
+
+Request:
+```json
+{ "session_token": "b64url-32-bytes" }
+```
+
+Response `200 OK`:
+```json
+{ "seat": "held" }
+```
+
+| `seat` | Nghĩa |
+| :--- | :--- |
+| `held` | Chỗ còn giữ: `JOIN_ROOM` kèm `session_token` sẽ vào lại được |
+| `lost` | Phòng có mã này đang mở nhưng token không có chỗ (vắng mặt quá `disconnect_grace`, đã rời, bị kick, hoặc mã đã cấp cho phòng khác) |
+| `closed` | Không có phòng nào mang mã này |
+
+Mỗi lần hỏi tính là một lần vào phòng của `per_ip.join_rate` (vượt → `429 RATE_LIMITED`); body sai → `400 PROTOCOL_VIOLATION`.
 
 ### Lời mời riêng (không có REST riêng)
 
@@ -152,7 +177,8 @@ type JoinRoom     = { room_code: string; role: 'host' | 'member'; device_name: s
                       invite_id?: string;       // khi vào bằng lời mời riêng
                       session_token?: string }; // có = reconnect
 type RoomJoined   = { peer_id: number; session_token: string; limits: Limits; send_policy: SendPolicy;
-                      members?: number[] };     // chỉ host: thành viên còn giữ chỗ
+                      members?: number[];        // chỉ host: thành viên còn giữ chỗ
+                      idle_seconds_left?: number };  // chỉ host, khi chưa có ai vào phòng
 type PeerJoined   = { peer_id: number; device_name: string; invite_id?: string; reconnect: boolean };
 type PeerLeft     = { peer_id: number; reason: 'left' | 'disconnected' | 'kicked'; grace_seconds: number };
 type PeerApprove  = { approved: boolean };             // header.peer_id = thành viên được duyệt

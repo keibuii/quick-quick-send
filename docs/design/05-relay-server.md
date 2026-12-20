@@ -21,7 +21,7 @@ crates/
         ├── wt.rs            # WebTransport: control bi-stream + uni-streams dữ liệu
         ├── ws.rs            # WebSocket qua axum: HTTP/1.1 Upgrade (RFC 6455), không bật WS qua HTTP/2 (RFC 8441)
         ├── http/            # api.rs (GET /api/v1/limits, POST /api/v1/rooms), ops.rs (/healthz, /metrics),
-        │                    # origin.rs (middleware Origin + CORS), error.rs (body lỗi) — API: 09-api-and-data-flow
+        │                    # origin.rs (middleware Origin + CORS), seat.rs (hỏi chỗ còn giữ không), error.rs (body lỗi) — API: 09-api-and-data-flow
         ├── room/
         │   ├── mod.rs       # RoomCmd, RoomHandle, Joined / JoinError
         │   ├── registry.rs  # DashMap<RoomCode, RoomHandle>, tạo phòng (mã 4 số ngẫu nhiên, max_rooms)

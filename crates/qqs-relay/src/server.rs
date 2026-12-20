@@ -138,6 +138,7 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
     Ok(RegistryConfig {
         room: RoomConfig {
             lag_timeout: config.capacity.lag_timeout.0,
+            idle_ttl: config.room.idle_ttl.0,
             disconnect_grace: config.room.disconnect_grace.0,
             max_lifetime: config.room.max_room_lifetime.0,
             max_receivers: config.room.max_receivers,
@@ -160,7 +161,6 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
             max_room_upload: config.budget.saver_max_room_upload.0,
         },
         max_rooms: usize::try_from(config.capacity.max_rooms)?,
-        idle_ttl: config.room.idle_ttl.0,
         admission: Admission::Created,
     })
 }

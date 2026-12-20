@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { CommandFailure, SavedRoom } from '../core/client';
+import { ClosedRoomNote } from '../features/home/ClosedRoomNote';
 import { HomeScreen, SavedRoomScreen } from '../features/home/HomeScreen';
 import { CodeScreen } from '../features/join/CodeScreen';
 import { ConfirmScreen, SwitchRoomScreen } from '../features/join/ConfirmScreen';
@@ -9,6 +10,7 @@ import { ReceivedFilesScreen } from '../features/receive/ReceivedFilesScreen';
 import { useRoomStore } from '../features/room/context';
 import { joinErrorText } from '../features/room/errors';
 import type { RoomTarget } from '../features/room/invite-url';
+import type { EndedRoom } from '../features/room/store';
 import {
   DeviceNameScreen,
   HelpScreen,
@@ -26,6 +28,7 @@ type Screen =
   | { name: 'home' | 'scan' | 'settings' | SettingsPage }
   | { name: 'code'; cameraBlocked: boolean }
   | { name: 'confirm'; target: RoomTarget }
+  | { name: 'closedRoomFiles'; roomCode: string }
   | { name: 'failed'; code: CommandFailure['code'] };
 
 const HOME: Screen = { name: 'home' };
@@ -33,18 +36,18 @@ const HOME: Screen = { name: 'home' };
 interface LobbyProps {
   entry: Entry;
   onEntered: () => void;
-  /** Whether the home screen is showing, where nothing is under way. */
+  /** Whether the home screen is showing, where nothing is under way and nothing is left to read. */
   onHome: (showing: boolean) => void;
 }
 
 /** Everything before a room. */
 export function Lobby({ entry, onEntered, onHome }: LobbyProps) {
-  const { target } = entry;
+  const { target, ended } = entry;
   const store = useRoomStore();
   const screens = useScreens<Screen>(target === null ? HOME : { name: 'confirm', target });
   const [saved, setSaved] = useState(entry.saved);
   const [busy, setBusy] = useState(false);
-  const atHome = screens.screen.name === 'home' && !busy;
+  const atHome = screens.screen.name === 'home' && !busy && ended === null;
   useEffect(() => {
     onHome(atHome);
     return () => {
@@ -71,13 +74,14 @@ export function Lobby({ entry, onEntered, onHome }: LobbyProps) {
     <LobbyScreen
       screens={screens}
       saved={saved}
+      ended={ended}
       onCreate={() => void enter(store.create())}
       onJoin={(chosen) => void enter(store.join(chosen))}
       onForgotten={forget}
       onReturn={(room) => {
         forget();
         screens.reset(HOME);
-        void enter(store.resume(room.roomCode));
+        void enter(store.resume(room));
       }}
     />
   );
@@ -86,6 +90,7 @@ export function Lobby({ entry, onEntered, onHome }: LobbyProps) {
 interface LobbyScreenProps {
   screens: ReturnType<typeof useScreens<Screen>>;
   saved: SavedRoom | null;
+  ended: EndedRoom | null;
   onCreate: () => void;
   onJoin: (target: RoomTarget) => void;
   onReturn: (room: SavedRoom) => void;
@@ -134,13 +139,15 @@ function LobbyScreen(props: LobbyScreenProps) {
       return <LanguageScreen onBack={back} />;
     case 'receivedFiles':
       return <ReceivedFilesScreen onBack={back} />;
+    case 'closedRoomFiles':
+      return <ReceivedFilesScreen onBack={back} showing={screen.roomCode} />;
     case 'help':
       return <HelpScreen onBack={back} />;
   }
 }
 
 function Home(props: LobbyScreenProps & { onEnterCode: () => void }) {
-  const { screens, saved, onCreate, onReturn, onForgotten, onEnterCode } = props;
+  const { screens, saved, ended, onCreate, onReturn, onForgotten, onEnterCode } = props;
   const openSettings = () => {
     screens.open({ name: 'settings' });
   };
@@ -164,7 +171,16 @@ function Home(props: LobbyScreenProps & { onEnterCode: () => void }) {
       }}
       onEnterCode={onEnterCode}
       onSettings={openSettings}
-    />
+    >
+      {ended !== null && (
+        <ClosedRoomNote
+          room={ended}
+          onViewFiles={() => {
+            screens.open({ name: 'closedRoomFiles', roomCode: ended.roomCode });
+          }}
+        />
+      )}
+    </HomeScreen>
   );
 }
 

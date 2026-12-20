@@ -76,7 +76,8 @@ def bad(name: str, raw: bytes, error: str, stage: str) -> None:
 
 
 LIMITS = {"mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200,
-          "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": CHUNK_SIZE}
+          "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": CHUNK_SIZE,
+          "idle_ttl_seconds": 900, "disconnect_grace_seconds": 600}
 
 # --- Session & room -------------------------------------------------------
 ok_json("hello_client", "HELLO", 0,
@@ -96,6 +97,9 @@ ok_json("room_joined", "ROOM_JOINED", 0,
 ok_json("room_joined_host", "ROOM_JOINED", 0,
         {"peer_id": 1, "session_token": "c2Vzc2lvbi10b2tlbg", "limits": LIMITS,
          "send_policy": "host_and_members", "members": [2, 5]})
+ok_json("room_joined_host_waiting", "ROOM_JOINED", 0,
+        {"peer_id": 1, "session_token": "c2Vzc2lvbi10b2tlbg", "limits": LIMITS,
+         "send_policy": "host_and_members", "members": [], "idle_seconds_left": 840})
 ok_json("peer_joined_invite", "PEER_JOINED", 3,
         {"peer_id": 3, "device_name": "iPhone 15", "invite_id": "k3Zp9q", "reconnect": False})
 ok_json("peer_left_disconnected", "PEER_LEFT", 0,

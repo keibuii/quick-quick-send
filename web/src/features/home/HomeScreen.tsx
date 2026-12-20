@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import type { SavedRoom } from '../../core/client';
 import { t } from '../../lib/i18n';
 import { Button, IconButton } from '../../ui/controls';
@@ -11,12 +13,16 @@ interface HomeScreenProps {
   onScan: () => void;
   onEnterCode: () => void;
   onSettings: () => void;
+  /** News about the last room. */
+  children?: ReactNode;
 }
 
-export function HomeScreen({ onCreate, onScan, onEnterCode, onSettings }: HomeScreenProps) {
+export function HomeScreen(props: HomeScreenProps) {
+  const { onCreate, onScan, onEnterCode, onSettings, children } = props;
   return (
     <main className="screen">
       <HomeHeader onSettings={onSettings} />
+      {children}
       <div className="start">
         <button type="button" className="start-main" onClick={onCreate}>
           <Icon name="plus" />

@@ -26,6 +26,11 @@ const limitsResponseSchema = v.object({
   protocol_versions: v.array(v.number()),
 });
 
+const seatResponseSchema = v.object({ seat: v.picklist(['held', 'lost', 'closed']) });
+
+/** The app waits for this answer before it shows anything. */
+const SEAT_TIMEOUT_MS = 3000;
+
 const apiErrorSchema = v.object({
   code: errorCodeSchema,
   message: v.string(),
@@ -34,6 +39,9 @@ const apiErrorSchema = v.object({
 
 export type RoomCreated = v.InferOutput<typeof roomCreatedSchema>;
 export type LimitsResponse = v.InferOutput<typeof limitsResponseSchema>;
+
+/** `lost`: the room is open, but this device was away for too long. */
+export type SeatState = v.InferOutput<typeof seatResponseSchema>['seat'];
 
 /** A relay error code, or the request never got a usable answer. */
 export type ApiFailure =
@@ -45,12 +53,7 @@ export function createRoom(
   request: { send_policy?: SendPolicy; shared_code?: boolean },
   fetchFn: typeof fetch = fetch,
 ): Promise<Result<RoomCreated, ApiFailure>> {
-  const init = {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  };
-  return call(fetchFn, `${apiBase}/api/v1/rooms`, init, roomCreatedSchema);
+  return call(fetchFn, `${apiBase}/api/v1/rooms`, post(request), roomCreatedSchema);
 }
 
 export function fetchLimits(
@@ -58,6 +61,30 @@ export function fetchLimits(
   fetchFn: typeof fetch = fetch,
 ): Promise<Result<LimitsResponse, ApiFailure>> {
   return call(fetchFn, `${apiBase}/api/v1/limits`, { method: 'GET' }, limitsResponseSchema);
+}
+
+/** Whether a seat is still kept; asking does not take it up again. */
+export async function checkSeat(
+  apiBase: string,
+  roomCode: string,
+  sessionToken: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<Result<SeatState, ApiFailure>> {
+  const url = `${apiBase}/api/v1/rooms/${encodeURIComponent(roomCode)}/seat`;
+  const init = {
+    ...post({ session_token: sessionToken }),
+    signal: AbortSignal.timeout(SEAT_TIMEOUT_MS),
+  };
+  const reply = await call(fetchFn, url, init, seatResponseSchema);
+  return reply.ok ? ok(reply.value.seat) : reply;
+}
+
+function post(body: object): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
 }
 
 async function call<T>(

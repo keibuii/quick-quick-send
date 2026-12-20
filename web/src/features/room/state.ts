@@ -57,7 +57,11 @@ export type Notice =
 export type RoomEnd =
   | { kind: 'closed'; reason: Extract<RoomEvent, { type: 'room_closed' }>['reason'] }
   | { kind: 'refused'; code: ErrorCode }
-  | { kind: 'rejected' | 'kicked' | 'wrong_code' };
+  | { kind: 'rejected' | 'kicked' | 'wrong_code' }
+  /** Host only: the room closed because nobody entered it. */
+  | { kind: 'nobody_came' }
+  /** The seat was given up, or the room closed, while this device was away. */
+  | { kind: 'away' };
 
 export interface RoomState {
   roomCode: string;
@@ -76,6 +80,8 @@ export interface RoomState {
   sas: readonly string[];
   /** Member only: when the room closes unless the host returns. */
   hostAwayUntil: number | null;
+  /** Host only: when the room closes unless somebody enters; `null` once anybody has. */
+  idleUntil: number | null;
   outgoing: ReadonlyMap<FileId, OutgoingFile>;
   incoming: ReadonlyMap<FileId, IncomingFile>;
   notices: readonly (Notice & { id: number })[];
@@ -86,7 +92,7 @@ interface Opened {
   roomCode: string;
   role: Role;
   code?: SharedCode | null;
-  limits?: Limits;
+  limits?: Limits | null;
   /** Back after a reload: approved before. */
   resumed?: boolean;
 }
@@ -105,6 +111,7 @@ export function openRoom({ roomCode, role, code, limits, resumed }: Opened): Roo
     approval: resumed === true ? 'approved' : 'pairing',
     sas: [],
     hostAwayUntil: null,
+    idleUntil: null,
     outgoing: new Map(),
     incoming: new Map(),
     notices: [],

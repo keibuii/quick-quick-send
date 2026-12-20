@@ -2,17 +2,17 @@
 //! map is never locked across `.await`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
 use qqs_protocol::{BudgetMode, Limits, Role, SendPolicy};
-use tokio::sync::mpsc;
+use serde::Serialize;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::actor::RoomActor;
 use super::token::Token;
-use super::{ROOM_CHANNEL, RoomConfig, RoomHandle, RoomInit, SaverLimits};
+use super::{ROOM_CHANNEL, RoomCmd, RoomConfig, RoomHandle, RoomInit, SaverLimits};
 use crate::quota::{OpenRoom, Quotas};
 use crate::stats::Stats;
 
@@ -36,8 +36,6 @@ pub struct RegistryConfig {
     pub room: RoomConfig,
     pub saver: SaverLimits,
     pub max_rooms: usize,
-    /// A room nobody joined as a member within this time closes.
-    pub idle_ttl: Duration,
     pub admission: Admission,
 }
 
@@ -61,6 +59,16 @@ pub enum CreateError {
     Full,
     #[error("OS random source failed: {0}")]
     Random(#[from] getrandom::Error),
+}
+
+/// What became of a seat a device remembers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatState {
+    Held,
+    /// The room is open, but the seat was given up.
+    Lost,
+    Closed,
 }
 
 #[derive(Debug, Clone)]
@@ -114,7 +122,7 @@ impl Registry {
         let mut init = Some(RoomInit {
             host_token: Some(host_token.clone()),
             settings,
-            idle_deadline: Some(Instant::now() + self.config.idle_ttl),
+            idle_deadline: Some(Instant::now() + self.config.room.idle_ttl),
             mode,
             open_room: Some(open_room),
         });
@@ -138,6 +146,27 @@ impl Registry {
         }
         let opens = self.config.admission == Admission::OpenOnHostJoin && role == Role::Host;
         opens.then(|| self.open_for_benchmark(code))
+    }
+
+    /// What became of the seat in room `code` that `session_token` was issued for.
+    pub async fn seat(&self, code: &str, session_token: String) -> SeatState {
+        // Cloned out, so the map is not locked while waiting for the room.
+        let Some(room) = self.rooms.get(code).map(|r| r.clone()) else {
+            return SeatState::Closed;
+        };
+        let (reply, answer) = oneshot::channel();
+        let cmd = RoomCmd::CheckSeat {
+            session_token,
+            reply,
+        };
+        if !room.send(cmd).await {
+            return SeatState::Closed;
+        }
+        match answer.await {
+            Ok(true) => SeatState::Held,
+            Ok(false) => SeatState::Lost,
+            Err(_) => SeatState::Closed,
+        }
     }
 
     fn open_for_benchmark(&self, code: &str) -> RoomHandle {
@@ -189,6 +218,7 @@ fn random_room_code() -> Result<String, getrandom::Error> {
 #[cfg(test)]
 mod tests {
     use std::net::IpAddr;
+    use std::time::Duration;
 
     use super::*;
     use crate::quota::{IpLimits, IpPrefix, QuotaManager};
@@ -203,7 +233,6 @@ mod tests {
                     max_room_upload: 1,
                 },
                 max_rooms,
-                idle_ttl: Duration::from_secs(60),
                 admission,
             },
             Arc::new(Stats::default()),

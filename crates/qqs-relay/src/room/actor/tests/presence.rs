@@ -1,5 +1,7 @@
 //! Who hears about whom: leaving, and the host being away and back.
 
+use tokio::sync::oneshot;
+
 use super::*;
 
 /// Joins as a connection does, `ROOM_JOINED` included.
@@ -94,4 +96,50 @@ async fn a_returning_host_gets_the_full_picture() {
             && c.peer_id == waiting.peer_id && c.device_name == "device"),
         "{rest:?}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_host_nobody_has_joined_is_told_when_the_room_closes() {
+    let init = RoomInit {
+        idle_deadline: Some(Instant::now() + Duration::from_secs(900)),
+        ..RoomInit::open()
+    };
+    let mut actor = actor_with(RoomConfig::for_tests(), init);
+    let idle_left = |client: &mut Client| match &client.messages()[..] {
+        [(_, ControlMessage::RoomJoined(joined)), ..] => joined.idle_seconds_left,
+        told => panic!("ROOM_JOINED comes first: {told:?}"),
+    };
+    let mut host = enter(&mut actor, request(Role::Host));
+    assert_eq!(idle_left(&mut host), Some(900));
+    tokio::time::advance(Duration::from_secs(60)).await;
+    let mut host = enter(&mut actor, back(&host, Role::Host));
+    assert_eq!(idle_left(&mut host), Some(840));
+
+    let mut member = enter(&mut actor, request(Role::Member));
+    assert_eq!(idle_left(&mut member), None);
+    let mut host = enter(&mut actor, back(&host, Role::Host));
+    assert_eq!(idle_left(&mut host), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn checking_a_seat_does_not_keep_it() {
+    let mut actor = actor();
+    let (_host, member) = host_and_member(&mut actor).await;
+    actor.disconnect(member.peer_id);
+    assert!(holds_seat(&mut actor, &member).await);
+    tokio::time::advance(Duration::from_secs(61)).await;
+    actor.expire(Instant::now());
+    assert!(!holds_seat(&mut actor, &member).await);
+}
+
+async fn holds_seat(actor: &mut RoomActor, client: &Client) -> bool {
+    let (reply, answer) = oneshot::channel();
+    let session_token = client.session_token.clone();
+    actor
+        .handle(RoomCmd::CheckSeat {
+            session_token,
+            reply,
+        })
+        .await;
+    answer.await.expect("an answer")
 }

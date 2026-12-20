@@ -19,7 +19,7 @@ export function reducePeers(state: RoomState, event: PeerEvent): RoomState {
   const { peerId } = event;
   switch (event.type) {
     case 'peer_joined':
-      return { ...state, peers: seated(state.peers, event) };
+      return { ...state, idleUntil: null, peers: seated(state.peers, event) };
     case 'peer_paired':
       return changePeer(state, peerId, { status: 'waiting', sas: event.sas });
     case 'peer_approved':

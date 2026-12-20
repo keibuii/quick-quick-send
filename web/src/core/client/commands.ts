@@ -3,7 +3,7 @@
 
 import type { Result } from '../../lib/result';
 import type { FileId, Limits } from '../protocol';
-import type { ApiFailure, FileInfo, LimitsResponse, RoomEvent } from '../session';
+import type { ApiFailure, FileInfo, LimitsResponse, RoomEvent, SeatState } from '../session';
 
 /** What the host shows or puts in a link. Never goes to the relay. */
 export interface SharedCode {
@@ -30,6 +30,8 @@ export interface SavedRoom {
   roomCode: string;
   role: 'host' | 'member';
   createdAt: number;
+  /** `null` if an older app version saved the room. */
+  limits: Limits | null;
 }
 
 export interface ReceivedFile {
@@ -63,6 +65,8 @@ export interface Commands {
   join_room: { args: RoomTarget & { credential: Credential }; result: null };
   /** Rooms this device can go back to after a reload. */
   saved_rooms: { args: null; result: SavedRoom[] };
+  /** Whether the relay still keeps the seat; if not, the room is forgotten here too. */
+  check_saved_room: { args: { relay: string; roomCode: string }; result: SeatState };
   /** A host gets a new shared code: the old one was only in memory. */
   resume_room: { args: RoomTarget; result: { role: 'host' | 'member'; code: SharedCode | null } };
   /** Saves everything and disconnects, e.g. before reloading for an update. */

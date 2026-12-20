@@ -83,6 +83,8 @@ interface Transport {
 * Mở link phòng khác khi đang ở một phòng → hỏi ở lại hay rời để vào phòng mới (§2: một phòng tại một thời điểm).
 * Trình duyệt trong Zalo / Messenger / Instagram / Line thường không lưu được file → nhắc mở bằng Safari / Chrome, vẫn cho tiếp tục.
 * Tải lại trang: trang đầu hiện **Quay lại phòng**. Thành viên nhận tiếp ngay; host phải chọn lại file đang gửi dở (trình duyệt không cho mở lại file), file khác nội dung bị từ chối.
+* Lúc mở app, nếu có phòng đã lưu thì hỏi relay `POST /rooms/{code}/seat` (chờ tối đa 3 s). Chỗ không còn → xóa phiên, hiện trang đầu kèm dòng báo: host biết phòng đã đóng vì vắng mặt quá `disconnect_grace`, thành viên thấy số file đã nhận và nút xem file. Không hỏi được (mất mạng) → vẫn hiện **Quay lại phòng**.
+* Phòng chưa có ai vào: host thấy "Chờ người vào đến HH:MM" (`idle_seconds_left`); hết giờ, hoặc bị từ chối khi quay lại (`PROTOCOL_VIOLATION`), thì màn kết thúc nói rõ lý do và có nút **Tạo phòng mới**. Số phút luôn lấy từ `limits`.
 * Thành viên thấy "Chủ phòng", chưa thấy tên host: relay chưa gửi tên host.
 * Lưu file: xem bên dưới.
 

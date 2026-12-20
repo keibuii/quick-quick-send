@@ -88,6 +88,8 @@ async fn limits_are_served_to_allowed_origins_with_cors() {
     assert_eq!(body["mode"], "normal");
     assert_eq!(body["chunk_size"], 1_048_576);
     assert_eq!(body["max_receivers"], 5);
+    assert_eq!(body["idle_ttl_seconds"], 900);
+    assert_eq!(body["disconnect_grace_seconds"], 600);
     assert_eq!(body["protocol_versions"], json!([PROTOCOL_VERSION]));
 }
 
@@ -205,6 +207,40 @@ async fn room_creation_is_rate_limited_per_network() {
     assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(second.headers().contains_key(header::RETRY_AFTER));
     assert_eq!(json_body(second).await["code"], "RATE_LIMITED");
+}
+
+fn check_seat(code: &str, body: &str) -> Request<Body> {
+    Request::post(format!("/api/v1/rooms/{code}/seat"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ORIGIN, ORIGIN)
+        .body(Body::from(body.to_owned()))
+        .expect("request")
+}
+
+#[tokio::test]
+async fn seat_check_tells_a_closed_room_from_a_lost_seat() {
+    let app = app(&config(&[]));
+    let created = json_body(send(&app, post_room(Some(ORIGIN), "{}")).await).await;
+    let open = created["room_code"].as_str().expect("room_code");
+    let closed = if open == "0000" { "0001" } else { "0000" };
+    let token = r#"{"session_token": "c2Vzc2lvbg"}"#;
+    for (code, seat) in [(open, "lost"), (closed, "closed")] {
+        let response = send(&app, check_seat(code, token)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_body(response).await, json!({ "seat": seat }));
+    }
+    let response = send(&app, check_seat(open, "{}")).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn seat_checks_are_rate_limited_like_joins() {
+    let app = app(&config(&[("QQS_PER_IP__JOIN_RATE", "1/minute")]));
+    let token = r#"{"session_token": "c2Vzc2lvbg"}"#;
+    let first = send(&app, check_seat("0000", token)).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let second = send(&app, check_seat("0000", token)).await;
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]

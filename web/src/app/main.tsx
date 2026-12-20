@@ -35,12 +35,12 @@ async function start(root: HTMLElement): Promise<void> {
   };
   syncLanguage();
   settings.subscribe(syncLanguage);
-  const saved = await rooms.savedRoom();
+  const found = await rooms.savedRoom();
   createRoot(root).render(
     <StrictMode>
       <SettingsContext value={{ store: settings, defaultName }}>
         <RoomStoreContext value={rooms}>
-          <App found={{ target, saved }} />
+          <App found={{ target, ...found }} />
         </RoomStoreContext>
       </SettingsContext>
     </StrictMode>,

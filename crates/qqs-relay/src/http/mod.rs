@@ -6,6 +6,7 @@ mod client_addr;
 mod error;
 mod ops;
 mod origin;
+mod seat;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +40,7 @@ pub fn router(state: HttpState) -> Router {
     let rest = Router::new()
         .route("/api/v1/limits", get(api::limits))
         .route("/api/v1/rooms", post(api::create_room))
+        .route("/api/v1/rooms/{code}/seat", post(seat::check))
         .with_state(state.api)
         .layer(DefaultBodyLimit::max(MAX_REST_BODY))
         .layer(from_fn_with_state(state.origins.clone(), origin::cors));

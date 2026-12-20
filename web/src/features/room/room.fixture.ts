@@ -10,6 +10,8 @@ export const LIMITS = {
   max_room_upload: 2000,
   max_receivers: 5,
   chunk_size: 10,
+  idle_ttl_seconds: 900,
+  disconnect_grace_seconds: 600,
 } as const;
 
 /** Short ids read better in tests than the 128-bit ones on the wire. */

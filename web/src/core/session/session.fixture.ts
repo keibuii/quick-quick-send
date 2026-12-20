@@ -108,4 +108,6 @@ export const TEST_LIMITS = {
   max_room_upload: 2 ** 31,
   max_receivers: 5,
   chunk_size: 256 * 1024,
+  idle_ttl_seconds: 900,
+  disconnect_grace_seconds: 600,
 };

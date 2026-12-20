@@ -46,6 +46,7 @@ export abstract class RoomSession {
   /** 0: never had a seat. */
   private peerId: number;
   private readonly createdAt: number;
+  private limits: Limits | undefined;
   /** The room is gone for this device: nothing is kept for a reload. */
   private over = false;
 
@@ -54,6 +55,7 @@ export abstract class RoomSession {
     private readonly request: JoinRequest,
   ) {
     this.peerId = deps.saved?.peer_id ?? 0;
+    this.limits = deps.saved?.limits;
     this.createdAt = deps.saved?.created_at ?? Date.now();
     if (deps.saved !== undefined) {
       request.session_token = deps.saved.session_token;
@@ -183,11 +185,13 @@ export abstract class RoomSession {
       ...this.storedSettings(),
       peers,
       created_at: this.createdAt,
+      ...(this.limits === undefined ? {} : { limits: this.limits }),
     });
   }
 
   private async onJoined(joined: Joined, reconnect: boolean): Promise<void> {
     this.peerId = joined.peerId;
+    this.limits = joined.limits;
     await this.onSeated(joined.peerId);
     await this.save();
     this.files ??= await this.openFiles(joined);

@@ -45,11 +45,17 @@ function useReceivedRooms() {
   return { rooms, remove, markSaved };
 }
 
+interface ReceivedFilesScreenProps {
+  onBack: () => void;
+  /** The room whose files to open right away. */
+  showing?: string | null;
+}
+
 /** Files that arrived in any room and have not been deleted from the app. */
-export function ReceivedFilesScreen({ onBack }: { onBack: () => void }) {
+export function ReceivedFilesScreen({ onBack, showing = null }: ReceivedFilesScreenProps) {
   const { rooms, remove, markSaved } = useReceivedRooms();
   const [doomed, setDoomed] = useState<RoomFiles[] | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
+  const [saving, setSaving] = useState(showing);
   const savingRoom = rooms?.find((r) => r.roomCode === saving);
   return (
     <main className="screen">

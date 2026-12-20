@@ -128,6 +128,13 @@ impl RoomActor {
                     self.on_frame(from, frame).await;
                 }
             }
+            RoomCmd::CheckSeat {
+                session_token,
+                reply,
+            } => {
+                // Fails only if the asker has gone.
+                let _ = reply.send(self.holds_seat(&session_token));
+            }
             RoomCmd::Disconnected { peer, conn } => {
                 if self.is_current(peer, conn) {
                     self.disconnect(peer);

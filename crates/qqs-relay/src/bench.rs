@@ -123,6 +123,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
     let config = RegistryConfig {
         room: RoomConfig {
             lag_timeout: Duration::from_millis(args.lag_timeout_ms),
+            idle_ttl: IDLE_TTL,
             disconnect_grace: DISCONNECT_GRACE,
             max_lifetime: MAX_LIFETIME,
             max_receivers: MAX_RECEIVERS,
@@ -145,7 +146,6 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
             max_room_upload: u64::MAX,
         },
         max_rooms: MAX_ROOMS,
-        idle_ttl: IDLE_TTL,
         admission: Admission::OpenOnHostJoin,
     };
     Registry::new(config, stats, quotas)

@@ -92,7 +92,7 @@ export class MemoryRelay {
         session_token: seat.token,
         limits,
         send_policy: 'host_and_members',
-        ...(peerId === HOST ? { members: this.members() } : {}),
+        ...(peerId === HOST ? { members: this.members(), ...this.idle() } : {}),
       },
     });
     if (peerId === HOST) {
@@ -104,6 +104,10 @@ export class MemoryRelay {
       }
     }
     return peerId;
+  }
+
+  private idle(): { idle_seconds_left?: number } {
+    return this.members().length > 0 ? {} : { idle_seconds_left: TEST_LIMITS.idle_ttl_seconds };
   }
 
   private members(): number[] {

@@ -1,7 +1,7 @@
 // A room session: everything between the UI and the relay.
 
-export { createRoom, fetchLimits } from './api';
-export type { ApiFailure, LimitsResponse, RoomCreated } from './api';
+export { checkSeat, createRoom, fetchLimits } from './api';
+export type { ApiFailure, LimitsResponse, RoomCreated, SeatState } from './api';
 export type { RoomEvent } from './events';
 export type { FileEvent, FileFailure, FileInfo, TargetProgress } from './file-events';
 export { HostCode } from './host-code';

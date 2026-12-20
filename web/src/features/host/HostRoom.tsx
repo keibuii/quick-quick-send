@@ -1,8 +1,10 @@
 import { useState } from 'react';
 
 import { formatBytes } from '../../lib/format-bytes';
+import { formatTimeOfDay } from '../../lib/format-time';
 import { t } from '../../lib/i18n';
 import { IconButton } from '../../ui/controls';
+import { Icon } from '../../ui/Icon';
 import { Header, Note, Spacer } from '../../ui/layout';
 import { KeepOpenNote } from '../room/KeepOpenNote';
 import { LeaveSheet } from '../room/LeaveSheet';
@@ -82,6 +84,7 @@ export function HostRoom({ room }: { room: RoomState }) {
           setOpen({ kind: 'peer', peerId });
         }}
       />
+      <OpenUntil room={room} />
       <Spacer />
       <IncomingFiles room={room} />
       <HostActions
@@ -101,6 +104,18 @@ function title(room: RoomState): string {
   return files === 0
     ? t('room.title', { code: room.roomCode })
     : `${formatBytes(bytesDone)} / ${formatBytes(bytes)}`;
+}
+
+/** A room nobody enters does not stay open for ever. */
+function OpenUntil({ room: { idleUntil } }: { room: RoomState }) {
+  return idleUntil === null ? null : (
+    <p className="soft center">
+      <span className="fact">
+        <Icon name="timer" />
+        {t('room.openUntil', { time: formatTimeOfDay(idleUntil) })}
+      </span>
+    </p>
+  );
 }
 
 /** What needs attention, most urgent first; the reminder stays as long as files move. */

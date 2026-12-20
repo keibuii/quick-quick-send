@@ -5,7 +5,7 @@ import { beforeAll, expect, it } from 'vitest';
 
 import { err, ok } from '../../lib/result';
 import { loadPake } from '../crypto';
-import type { RoomEvent } from '../session';
+import type { RoomEvent, SeatState } from '../session';
 import { MemoryRelay } from '../session/memory-relay.fixture';
 import { TEST_LIMITS } from '../session/session.fixture';
 import { openDatabase } from '../storage/idb';
@@ -59,6 +59,8 @@ class Browser {
   online = true;
   /** Rooms this browser asked the relay for. */
   roomsCreated = 0;
+  /** The relay's answer about a saved room. */
+  seat: SeatState = 'held';
   private locked = false;
   private readonly database = openDatabase(new IDBFactory());
   private readonly root = new MemoryDirectory();
@@ -102,7 +104,10 @@ class Browser {
       emit: (event) => {
         port.postMessage({ kind: 'event', event });
       },
-      fetch: () => {
+      fetch: (url) => {
+        if (url === `${RELAY}/api/v1/rooms/${ROOM}/seat`) {
+          return Promise.resolve(new Response(JSON.stringify({ seat: this.seat })));
+        }
         this.roomsCreated += 1;
         return Promise.resolve(new Response(JSON.stringify(CREATED), { status: 201 }));
       },
@@ -226,6 +231,23 @@ it('resumes a saved room with a new code and the old settings', async () => {
   await reloaded.do('leave_room', null);
   expect(await reloaded.do('saved_rooms', null)).toEqual([]);
   expect(await reloaded.failure('resume_room', target)).toBe('NO_ROOM');
+});
+
+it('forgets a saved room only once the relay has given up the seat', async () => {
+  const { host, hostTab } = await hosting();
+  expect(await host.next('joined')).toMatchObject({ idleSecondsLeft: 900 });
+  await hostTab.do('suspend_room', null);
+  const reloaded = host.tab();
+  const saved = { relay: RELAY, roomCode: ROOM };
+  expect(await reloaded.do('check_saved_room', saved)).toBe('held');
+  expect(await reloaded.do('saved_rooms', null)).toMatchObject([
+    { limits: { disconnect_grace_seconds: 600 } },
+  ]);
+
+  host.seat = 'closed';
+  expect(await reloaded.do('check_saved_room', saved)).toBe('closed');
+  expect(await reloaded.do('saved_rooms', null)).toEqual([]);
+  expect(await reloaded.failure('check_saved_room', saved)).toBe('NO_ROOM');
 });
 
 it('closes the room for everybody when the host leaves', async () => {

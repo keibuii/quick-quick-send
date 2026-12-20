@@ -142,8 +142,15 @@ export class RoomConnection {
     }
     const reconnect = this.joinedOnce;
     this.joinedOnce = true;
-    const { peerId, limits, sendPolicy } = joined.value;
-    this.deps.emit({ type: 'joined', peerId, limits, sendPolicy, reconnect });
+    const { peerId, limits, sendPolicy, idleSecondsLeft } = joined.value;
+    this.deps.emit({
+      type: 'joined',
+      peerId,
+      limits,
+      sendPolicy,
+      reconnect,
+      ...(idleSecondsLeft === undefined ? {} : { idleSecondsLeft }),
+    });
     await this.deps.onJoined(joined.value, reconnect);
     const frameLimits = {
       chunkSize: limits.chunk_size,

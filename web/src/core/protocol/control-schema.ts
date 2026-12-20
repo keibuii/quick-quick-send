@@ -80,6 +80,8 @@ export const limitsSchema = v.object({
   max_room_upload: u64,
   max_receivers: u32,
   chunk_size: u32,
+  idle_ttl_seconds: u32,
+  disconnect_grace_seconds: u32,
 });
 
 const ping = v.object({ ts: u64 });
@@ -133,6 +135,7 @@ export const CONTROL_SCHEMAS = {
     limits: limitsSchema,
     send_policy: sendPolicySchema,
     members: v.optional(v.array(u32)),
+    idle_seconds_left: v.optional(u32),
   }),
   PEER_JOINED: v.object({
     peer_id: u32,

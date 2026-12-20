@@ -3,13 +3,27 @@
 
 import type { CommandFailure, SavedRoom, SessionClient, SharedCode } from '../../core/client';
 import type { FileId } from '../../core/protocol';
-import type { RoomEvent } from '../../core/session';
+import type { RoomEvent, SeatState } from '../../core/session';
 import { err, ok, type Result } from '../../lib/result';
 import type { RoomTarget } from './invite-url';
 import { reduce } from './reduce';
 import { changeIncoming, changeOutgoing, withoutIncoming } from './reduce-files';
 import { withoutPeer } from './reduce-peers';
 import { openRoom, type Invite, type RoomState } from './state';
+
+/** The room this device was in when the app closed. */
+export interface SavedRooms {
+  /** The seat is still there, or the relay cannot be asked. */
+  saved: SavedRoom | null;
+  /** It is too late to go back. */
+  ended: EndedRoom | null;
+}
+
+export interface EndedRoom extends SavedRoom {
+  seat: Exclude<SeatState, 'held'>;
+  /** Received files still on this device. */
+  files: number;
+}
 
 export interface StoreOptions {
   /** Origin of the relay. */
@@ -60,18 +74,38 @@ export class RoomStore {
     });
   }
 
-  resume(roomCode: string): Promise<CommandFailure | null> {
+  /** Leaves a room that is over for a new one. */
+  createAnother(): Promise<CommandFailure | null> {
+    this.leaving = this.client.call('leave_room', null);
+    return this.create();
+  }
+
+  resume({ roomCode, limits }: SavedRoom): Promise<CommandFailure | null> {
     return this.open(async (common) => {
       const reply = await this.client.call('resume_room', { ...common, roomCode });
-      return reply.ok ? ok(openRoom({ ...reply.value, roomCode, resumed: true })) : reply;
+      return reply.ok ? ok(openRoom({ ...reply.value, roomCode, limits, resumed: true })) : reply;
     });
   }
 
   /** The newest room this device can go back to; a browser is in one room at a time. */
-  async savedRoom(): Promise<SavedRoom | null> {
+  async savedRoom(): Promise<SavedRooms> {
     const reply = await this.client.call('saved_rooms', null);
     const rooms = reply.ok ? reply.value : [];
-    return rooms.toSorted((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+    const saved = rooms.toSorted((a, b) => b.createdAt - a.createdAt)[0];
+    if (saved === undefined) {
+      return { saved: null, ended: null };
+    }
+    const { roomCode } = saved;
+    const checked = await this.client.call('check_saved_room', {
+      relay: this.options.relay,
+      roomCode,
+    });
+    if (!checked.ok || checked.value === 'held') {
+      return { saved, ended: null };
+    }
+    const received = await this.receivedFiles();
+    const files = received.filter((f) => f.roomCode === roomCode).length;
+    return { saved: null, ended: { ...saved, seat: checked.value, files } };
   }
 
   /** Gives up the seat (or closes the room) without showing it again. */

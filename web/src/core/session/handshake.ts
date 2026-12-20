@@ -26,6 +26,8 @@ export interface Joined {
   sendPolicy: SendPolicy;
   /** Host only: members that still hold a seat. */
   members?: number[];
+  /** Host only: until the room closes, while nobody has entered it. */
+  idleSecondsLeft?: number;
 }
 
 export type JoinFailure =
@@ -59,13 +61,14 @@ export async function join(
     if (joined?.type !== 'ROOM_JOINED') {
       return failure(joined);
     }
-    const { peer_id, session_token, limits, send_policy, members } = joined.body;
+    const { peer_id, session_token, limits, send_policy, members, idle_seconds_left } = joined.body;
     return ok({
       peerId: peer_id,
       sessionToken: session_token,
       limits,
       sendPolicy: send_policy,
       ...(members === undefined ? {} : { members }),
+      ...(idle_seconds_left === undefined ? {} : { idleSecondsLeft: idle_seconds_left }),
     });
   } catch {
     return err({ kind: 'closed' });

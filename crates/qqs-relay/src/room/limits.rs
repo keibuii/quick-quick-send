@@ -2,6 +2,8 @@
 //! (docs/design/07-limits-and-quota.md, budget modes), and the `limits`
 //! object clients see.
 
+use std::time::Duration;
+
 use qqs_protocol::{BudgetMode, Limits};
 
 use super::RoomConfig;
@@ -48,8 +50,15 @@ impl RoomConfig {
             max_room_upload: self.files.max_room_upload,
             max_receivers: self.max_receivers,
             chunk_size: self.files.chunk_size_max,
+            idle_ttl_seconds: whole_seconds(self.idle_ttl),
+            disconnect_grace_seconds: whole_seconds(self.disconnect_grace),
         }
     }
+}
+
+/// Durations on the wire; far beyond any configured one if it does not fit.
+pub(super) fn whole_seconds(duration: Duration) -> u32 {
+    u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

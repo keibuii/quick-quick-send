@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Args, CommandName, SessionClient } from '../../core/client';
+import type { Args, CommandName, SavedRoom, SessionClient } from '../../core/client';
 import type { RoomEvent } from '../../core/session';
 import { err, ok } from '../../lib/result';
 import { file, LIMITS, peerJoined, id } from './room.fixture';
@@ -8,6 +8,13 @@ import { RoomStore } from './store';
 
 const CODE = { enabled: true, pin: '913507', secret: 'c2VjcmV0' };
 const CREATED = ok({ roomCode: '4821', code: CODE, limits: LIMITS });
+
+const saved = (roomCode: string, createdAt = 1): SavedRoom => ({
+  roomCode,
+  role: 'host',
+  createdAt,
+  limits: LIMITS,
+});
 
 /** A worker that answers with `replies` and records what it was asked. */
 function fakeWorker(replies: Partial<Record<CommandName, unknown>> = {}) {
@@ -44,7 +51,7 @@ describe('RoomStore', () => {
   it('keeps events that arrive before the room is open', async () => {
     const worker = fakeWorker({ resume_room: ok({ role: 'host', code: CODE }) });
     worker.emitDuringNextCall(peerJoined(2, 'Lan'), { type: 'peer_approved', peerId: 2 });
-    expect(await worker.store.resume('4821')).toBeNull();
+    expect(await worker.store.resume(saved('4821'))).toBeNull();
     expect(worker.store.get()?.peers).toMatchObject([{ name: 'Lan', status: 'approved' }]);
   });
 
@@ -85,8 +92,33 @@ describe('RoomStore', () => {
   });
 
   it('goes back to the newest saved room', async () => {
-    const room = (roomCode: string, createdAt: number) => ({ roomCode, role: 'host', createdAt });
-    const { store } = fakeWorker({ saved_rooms: ok([room('1111', 1), room('2222', 2)]) });
-    expect(await store.savedRoom()).toMatchObject({ roomCode: '2222' });
+    const rooms = [saved('1111', 1), saved('2222', 2)];
+    const { store } = fakeWorker({ saved_rooms: ok(rooms), check_saved_room: ok('held') });
+    expect(await store.savedRoom()).toEqual({ saved: rooms[1], ended: null });
+  });
+
+  it('still offers the saved room when the relay cannot be asked', async () => {
+    const offline = err({ code: 'NETWORK', message: '' });
+    const { store } = fakeWorker({ saved_rooms: ok([saved('1111')]), check_saved_room: offline });
+    expect(await store.savedRoom()).toEqual({ saved: saved('1111'), ended: null });
+  });
+
+  it('tells what is left of a room that has closed', async () => {
+    const received = ['1111', '1111', '2222'].map((roomCode) => ({ roomCode, saved: false }));
+    const { store } = fakeWorker({
+      saved_rooms: ok([saved('1111')]),
+      check_saved_room: ok('closed'),
+      received_files: ok(received),
+    });
+    const ended = { ...saved('1111'), seat: 'closed', files: 2 };
+    expect(await store.savedRoom()).toEqual({ saved: null, ended });
+  });
+
+  it('opens a new room once the old one is left', async () => {
+    const { store, calls } = fakeWorker({ create_room: CREATED });
+    await store.create();
+    expect(await store.createAnother()).toBeNull();
+    expect(calls.map(([name]) => name)).toEqual(['create_room', 'leave_room', 'create_room']);
+    expect(store.get()?.end).toBeNull();
   });
 });

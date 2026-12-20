@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { reduce } from './reduce';
 import { after, file, hostRoom, LIMITS, memberRoom, peerJoined, id } from './room.fixture';
+import { openRoom } from './state';
 
 describe('members at the table', () => {
   it('numbers devices that share a name', () => {
@@ -86,6 +88,44 @@ describe('a member', () => {
       { type: 'room_closed', reason: 'host_left' },
     );
     expect(room.end).toEqual({ kind: 'wrong_code' });
+  });
+
+  describe('that closes while somebody is away or awaited', () => {
+    const joined = {
+      type: 'joined',
+      peerId: 1,
+      limits: LIMITS,
+      sendPolicy: 'host_and_members',
+      reconnect: false,
+    } as const;
+    const refused = { type: 'join_refused', code: 'PROTOCOL_VIOLATION', message: '' } as const;
+    const waiting = after(hostRoom(), { ...joined, idleSecondsLeft: 900 });
+
+    it('waits for somebody to enter only until the first one does', () => {
+      expect(waiting.idleUntil).toBe(901_000);
+      expect(after(waiting, peerJoined(2)).idleUntil).toBeNull();
+      expect(after(waiting, joined).idleUntil).toBeNull();
+    });
+
+    it('tells a room nobody entered from one that lived its time', () => {
+      const expired = { type: 'room_closed', reason: 'expired' } as const;
+      expect(after(waiting, expired).end).toEqual({ kind: 'nobody_came' });
+      expect(after(waiting, peerJoined(2), expired).end).toEqual({
+        kind: 'closed',
+        reason: 'expired',
+      });
+    });
+
+    it('knows why it cannot go back', () => {
+      expect(after(waiting, refused).end).toEqual({ kind: 'away' });
+      expect(reduce(waiting, refused, 901_000).end).toEqual({ kind: 'nobody_came' });
+      const resumed = openRoom({ roomCode: '4821', role: 'member', resumed: true });
+      expect(after(resumed, refused).end).toEqual({ kind: 'away' });
+      expect(after(memberRoom(), refused).end).toEqual({
+        kind: 'refused',
+        code: 'PROTOCOL_VIOLATION',
+      });
+    });
   });
 
   it('keeps trying when the relay only asks to wait', () => {

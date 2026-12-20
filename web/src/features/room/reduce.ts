@@ -1,5 +1,6 @@
 // Applies one worker event to the room. Pure: the clock comes in as `now`.
 
+import type { ErrorCode } from '../../core/protocol';
 import type { RoomEvent } from '../../core/session';
 import { withNotice } from './with-notice';
 import { reduceFiles } from './reduce-files';
@@ -18,14 +19,15 @@ export function reduce(state: RoomState, event: RoomEvent, now: number): RoomSta
         joined: true,
         limits: event.limits,
         hostAwayUntil: null,
+        idleUntil: event.idleSecondsLeft === undefined ? null : now + event.idleSecondsLeft * 1000,
       };
     case 'join_refused':
       // With `retryAfter` the worker tries again by itself.
-      return event.retryAfter === undefined
-        ? ended(state, { kind: 'refused', code: event.code })
-        : state;
+      return event.retryAfter === undefined ? ended(state, refusal(state, event.code, now)) : state;
     case 'room_closed':
-      return ended(state, { kind: 'closed', reason: event.reason });
+      return event.reason === 'expired' && state.idleUntil !== null
+        ? ended(state, { kind: 'nobody_came' })
+        : ended(state, { kind: 'closed', reason: event.reason });
     case 'relay_error':
       return withNotice(state, { kind: 'relay', code: event.code });
     case 'paired':
@@ -61,6 +63,16 @@ export function reduce(state: RoomState, event: RoomEvent, now: number): RoomSta
     case 'file_cancelled':
       return reduceFiles(state, event, now);
   }
+}
+
+/** For a device that was in the room, the relay no longer knowing it means it was away too long. */
+function refusal(state: RoomState, code: ErrorCode, now: number): RoomEnd {
+  const wasInside = state.joined || state.approval === 'approved';
+  if (code !== 'PROTOCOL_VIOLATION' || !wasInside) {
+    return { kind: 'refused', code };
+  }
+  const nobodyCame = state.idleUntil !== null && state.idleUntil <= now;
+  return { kind: nobodyCame ? 'nobody_came' : 'away' };
 }
 
 /** The first reason counts: what follows is only the room shutting down. */

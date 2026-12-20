@@ -45,6 +45,10 @@ pub struct Limits {
     pub max_room_upload: u64,
     pub max_receivers: u32,
     pub chunk_size: u32,
+    /// A room nobody has entered closes after this long.
+    pub idle_ttl_seconds: u32,
+    /// How long a disconnected peer keeps its seat, and the room its host.
+    pub disconnect_grace_seconds: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +83,10 @@ pub struct RoomJoined {
     /// Host only: members that still hold a seat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<u32>>,
+    /// Host only: when the room closes unless somebody enters; absent once
+    /// anybody has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_seconds_left: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
