@@ -220,7 +220,10 @@ export abstract class RoomSession {
       ...(tuning === undefined ? {} : { tuning }),
     });
     if (this.deps.saved !== undefined) {
-      const records = await listTransfers(db, deps.roomCode);
+      // Older files belong to an earlier seat in this room, or to an earlier
+      // room with the same code: the relay refuses messages about them.
+      const stored = await listTransfers(db, deps.roomCode);
+      const records = stored.filter((r) => r.updated_at >= this.createdAt);
       outgoing.restore(records.filter((r) => r.direction === 'out'));
       await incoming.restore(records.filter((r) => r.direction === 'in'));
     }

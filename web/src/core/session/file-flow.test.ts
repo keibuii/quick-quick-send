@@ -286,6 +286,28 @@ describe('resume', () => {
     expect(saved.map((e) => e.fileId)).toEqual(ids.slice(0, 1));
   });
 
+  it('does not bring back files from before it left and joined again', async () => {
+    const { host, member } = await room();
+    await host.session.sendFiles([fileOf('a', 10).file]);
+    const { fileId } = (await member.next('file_offered')).file;
+    await member.session.acceptFile(fileId);
+    await member.next('file_received');
+    await member.session.leave();
+    await member.shut();
+
+    await member.open();
+    await host.next('peer_paired', 2);
+    await host.session.approve(3, true);
+    await member.next('approved');
+    await host.session.sendFiles([fileOf('b', 10).file]);
+    const later = (await member.next('file_offered')).file;
+    await member.shut();
+    await member.open();
+    await member.next('file_offered');
+    expect(member.all('file_offered').map((e) => e.file.fileId)).toEqual([later.fileId]);
+    expect(await listTransfers(member.db, ROOM)).toHaveLength(2);
+  });
+
   it('finishes after the owner reloads and picks the same file again', async () => {
     const r = await transferring(10, ({ host }) => {
       void host.shut().then(() => host.open());
