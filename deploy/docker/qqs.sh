@@ -23,6 +23,9 @@ Run
   restart          restart the server, applying changes to .env and relay.toml
   status           containers, version, open rooms and data sent
   logs             follow the logs (add qqs-relay or qqs-web for one of them)
+  alert            tell alert-url if the server is down or back, or the month's
+                   traffic passed 70, 80 or 100 %; run it from cron
+  alert test       send a test message to alert-url
 
 Change settings
   config                     ask the setup questions again
@@ -31,8 +34,8 @@ Change settings
   config list                show every name and its value
 
   Names: domain, network, relay-port, web-port, traffic (per month), speed
-  (Mbit/s), file-size (GiB), or any limit of relay.toml, for example
-  per_ip.max_open_rooms.
+  (Mbit/s), file-size (GiB), alert-url, or any limit of relay.toml, for
+  example per_ip.max_open_rooms.
 
 Versions
   update           download the newest version and switch over; goes back by
@@ -158,6 +161,82 @@ gigabytes() {
   awk '{ printf "%.2f GB\n", $1 / 1e9 }'
 }
 
+# --- alerts ------------------------------------------------------------------
+
+readonly ALERT_STATE=.alert-state
+# Percent of the month's traffic, highest first.
+readonly ALERT_LEVELS=(100 80 70)
+
+# Each change is told once: the state file remembers what was last sent.
+alert() {
+  local url
+  url="$(setting QQS_ALERT_URL)"
+  [[ -n "$url" ]] || die "no alert address; set one: ./qqs.sh config alert-url=https://ntfy.sh/<topic>"
+  if [[ "${1:-}" == test ]]; then
+    notify "$url" "Alerts from $(setting QQS_DOMAIN) work." || die "could not reach $url"
+    return 0
+  fi
+  local was_down level used limit
+  was_down="$(alert_state down)"
+  level="$(alert_state level)"
+  used="$(metric qqs_budget_monthly_egress_bytes)"
+  limit="$(metric qqs_budget_monthly_limit_bytes)"
+  if [[ -z "$used" || -z "$limit" ]]; then
+    if [[ "$was_down" != 1 ]]; then
+      notify "$url" "The relay on $(setting QQS_DOMAIN) is not answering. See ./qqs.sh status." &&
+        save_alert_state 1 "${level:-0}"
+    fi
+    return 0
+  fi
+  if [[ "$was_down" == 1 ]]; then
+    notify "$url" "The relay on $(setting QQS_DOMAIN) answers again." || return 0
+  fi
+  local reached
+  reached="$(traffic_level "$used" "$limit")"
+  if ((reached > ${level:-0})); then
+    notify "$url" "$(traffic_message "$reached" "$used" "$limit" "$(metric qqs_budget_mode)")" ||
+      return 0
+  fi
+  # Also lower: a new month started.
+  save_alert_state 0 "$reached"
+}
+
+notify() {
+  curl -fsS -m 10 -H "Title: QuickQuickSend" -d "$2" "$1" >/dev/null
+}
+
+alert_state() {
+  [[ ! -f "$ALERT_STATE" ]] || setting "$1" "$ALERT_STATE"
+}
+
+save_alert_state() {
+  printf 'down=%s\nlevel=%s\n' "$1" "$2" > "$ALERT_STATE"
+}
+
+# The highest of ALERT_LEVELS that <used> bytes have reached of <limit>, or 0.
+traffic_level() {
+  local percent level
+  percent="$(awk -v used="$1" -v limit="$2" 'BEGIN { printf "%d", (limit > 0 ? used * 100 / limit : 0) }')"
+  for level in "${ALERT_LEVELS[@]}"; do
+    if ((percent >= level)); then
+      echo "$level"
+      return 0
+    fi
+  done
+  echo 0
+}
+
+# traffic_message <level> <used> <limit> <qqs_budget_mode>
+traffic_message() {
+  local text
+  text="$(setting QQS_DOMAIN) has passed $1 % of this month's traffic ($(gigabytes <<< "$2") of $(gigabytes <<< "$3"))."
+  case "$4" in
+    1) text="$text Saver mode: new rooms get smaller limits." ;;
+    2) text="$text New rooms are refused until the budget resets." ;;
+  esac
+  echo "$text To allow more: ./qqs.sh config traffic=..."
+}
+
 # --- versions ----------------------------------------------------------------
 
 is_installed() {
@@ -249,6 +328,7 @@ main() {
     start) need_setup && start ;;
     config) need_setup && config "${args[@]:1}" ;;
     stop | restart | status | rollback) need_setup && "$command" ;;
+    alert) need_setup && alert "${args[@]:1}" ;;
     update)
       need_setup
       fetch
