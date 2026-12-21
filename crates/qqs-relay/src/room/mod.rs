@@ -1,19 +1,20 @@
 //! Rooms (docs/design/05-relay-server.md): the registry and one actor task per room.
 //!
 //! One task owns all room state. Connections send it [`RoomCmd`]s over a
-//! bounded channel; when the actor pauses (a live subscriber's queue is full)
-//! the channel fills and the sender's transport stops being read, which
-//! pushes back on the file owner.
-//!
-//! Not yet enforced: egress pacing (`[bandwidth]` token buckets).
+//! bounded channel; when the actor pauses (a live subscriber's queue is full,
+//! or egress pacing) the sender's transport stops being read, which pushes
+//! back on the file owner. Chunks waiting for the actor take room in its
+//! [`InboundBudget`], so they count against `capacity.global_buffer`.
 
 mod actor;
 mod heartbeat;
+mod inbound;
 mod limits;
 mod policy;
 mod registry;
 mod token;
 
+pub use inbound::{Held, InboundBudget};
 pub use limits::{FileLimits, SaverLimits};
 pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings, SeatState};
 pub use token::Token;
@@ -106,6 +107,9 @@ pub enum RoomCmd {
         from: u32,
         conn: ConnId,
         frame: Frame,
+        /// For a `DATA_CHUNK`: its room in the inbound budget, given back
+        /// once the actor has handled it.
+        held: Option<Held>,
     },
     /// Whether `session_token` still holds a seat. Changes nothing.
     CheckSeat {
@@ -163,11 +167,17 @@ impl JoinError {
 pub struct RoomHandle {
     commands: mpsc::Sender<RoomCmd>,
     heartbeat: Arc<Heartbeat>,
+    inbound: Arc<InboundBudget>,
 }
 
 impl RoomHandle {
     pub async fn send(&self, cmd: RoomCmd) -> bool {
         self.commands.send(cmd).await.is_ok()
+    }
+
+    /// Waits until a chunk of `len` bytes fits in the room's inbound budget.
+    pub async fn hold(&self, len: usize) -> Option<Held> {
+        self.inbound.hold(len).await
     }
 }
 

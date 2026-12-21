@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use super::actor::RoomActor;
 use super::token::Token;
-use super::{ROOM_CHANNEL, RoomCmd, RoomConfig, RoomHandle, RoomInit, SaverLimits};
+use super::{InboundBudget, ROOM_CHANNEL, RoomCmd, RoomConfig, RoomHandle, RoomInit, SaverLimits};
 use crate::quota::{OpenRoom, Quotas};
 use crate::stats::Stats;
 
@@ -38,6 +38,8 @@ pub struct RegistryConfig {
     pub saver: SaverLimits,
     pub max_rooms: usize,
     pub admission: Admission,
+    /// Bytes of `DATA_CHUNK` that may wait for one room actor.
+    pub room_inbound: u32,
 }
 
 /// What the host chose when creating the room.
@@ -208,6 +210,7 @@ impl Registry {
         let (stats, quotas) = (self.stats.clone(), self.quotas.clone());
         let actor = RoomActor::new(code.clone(), config, stats, quotas, init);
         let heartbeat = actor.heartbeat();
+        let inbound = InboundBudget::new(self.config.room_inbound, self.quotas.transfers.gauge());
         let rooms = self.rooms.clone();
         // A panic skips the removal, so the room stays listed as stuck.
         tokio::spawn(async move {
@@ -217,6 +220,7 @@ impl Registry {
         RoomHandle {
             commands: tx,
             heartbeat,
+            inbound: Arc::new(inbound),
         }
     }
 }
@@ -254,6 +258,7 @@ mod tests {
                 },
                 max_rooms,
                 admission,
+                room_inbound: 1 << 20,
             },
             Arc::new(Stats::default()),
             Quotas::unlimited(),

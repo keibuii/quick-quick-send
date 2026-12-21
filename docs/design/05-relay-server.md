@@ -57,9 +57,9 @@ flowchart LR
     A -.->|"reply (vd Join)"| C
 ```
 
-* **Conn task:** đọc frame từ transport, kiểm tra header & giới hạn, gửi `RoomCmd` vào actor. Một kết nối = 1 reader task + 1 writer task.
+* **Conn task:** đọc frame từ transport, kiểm tra header & giới hạn, gửi `RoomCmd` vào actor. Một kết nối = 1 reader task + 1 writer task. Trước khi chuyển một `DATA_CHUNK`, session xin chỗ bằng đúng số byte của chunk trong hạn mức đầu vào của phòng (`capacity.per_room_inbound`, mặc định 8 MiB); chỗ được trả khi actor xử lý xong chunk. Chờ chỗ thì ngừng đọc kết nối đó, tức là giữ chân người gửi. Byte giữ chỗ được đếm vào `global_buffer`, nên chunk dồn trước một phòng đang bị điều tiết vẫn nằm trong sổ sách; ngoài sổ chỉ còn vài frame mỗi kết nối (kênh reader → session giữ 2 frame).
 * **Room actor:** sở hữu toàn bộ `RoomState`, xử lý tuần tự → **không lock**. Không bao giờ `await` I/O mạng trực tiếp trong actor; chỉ đẩy vào hàng đợi outbound (`try_send` + chính sách đầy).
-* **Writer task:** rút hàng đợi outbound của peer, áp token bucket, ghi ra transport.
+* **Writer task:** rút hàng đợi outbound của peer, ghi ra transport. Điều tiết egress (token bucket) nằm trong actor: actor chờ phần băng thông của phòng trước khi fan-out một chunk.
 * **Registry:** `DashMap` chỉ dùng tra cứu `room_code → RoomHandle`; không giữ guard qua `.await`.
 
 ```rust

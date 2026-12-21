@@ -166,6 +166,9 @@ pub struct Capacity {
     pub max_rooms: u32,
     pub max_active_transfer_rooms: u32,
     pub per_receiver_queue: ByteSize,
+    /// `DATA_CHUNK` bytes that may wait for one room actor, e.g. while egress
+    /// pacing holds the owner back; counted in `global_buffer`.
+    pub per_room_inbound: ByteSize,
     /// Total time a receiver may hold back the file owner before it is lagging.
     pub lag_timeout: Dur,
     /// How long a receiver that takes no data at all may hold back the file

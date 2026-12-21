@@ -53,6 +53,7 @@ async fn waiting_on_a_subscriber_shows_in_the_heartbeat() {
         from: HOST,
         conn: host.conn,
         frame: data_chunk(),
+        held: None,
     };
     commands.send(chunk).await.expect("room open");
     tokio::time::sleep(stall_timeout / 2).await;

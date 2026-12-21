@@ -140,6 +140,12 @@ impl Config {
             "capacity.global_buffer must be >= capacity.per_receiver_queue",
         );
         p.check(
+            cap.per_room_inbound >= self.frame.chunk_size_max
+                && cap.per_room_inbound <= cap.global_buffer
+                && u32::try_from(cap.per_room_inbound.0).is_ok(),
+            "capacity.per_room_inbound must be in [frame.chunk_size_max, capacity.global_buffer] and below 4 GiB",
+        );
+        p.check(
             usize::try_from(cap.global_buffer.0).is_ok(),
             "capacity.global_buffer does not fit in memory on this platform",
         );

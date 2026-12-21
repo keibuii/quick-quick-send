@@ -143,7 +143,12 @@ impl RoomActor {
             } => {
                 let _ = reply.send(self.enter(request, out));
             }
-            RoomCmd::Frame { from, conn, frame } => {
+            RoomCmd::Frame {
+                from,
+                conn,
+                frame,
+                held: _held,
+            } => {
                 if self.is_current(from, conn) {
                     self.on_frame(from, frame).await;
                 }

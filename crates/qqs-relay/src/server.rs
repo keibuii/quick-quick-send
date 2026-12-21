@@ -162,6 +162,7 @@ async fn stop_requested() -> anyhow::Result<()> {
 
 fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
     Ok(RegistryConfig {
+        room_inbound: u32::try_from(config.capacity.per_room_inbound.0)?,
         room: RoomConfig {
             lag_timeout: config.capacity.lag_timeout.0,
             stall_timeout: config.capacity.stall_timeout.0,
