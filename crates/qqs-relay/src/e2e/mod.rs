@@ -4,6 +4,7 @@
 //! endpoint and is covered by `qqs-loadtest --transport wt` runs.
 
 mod limits;
+mod liveness;
 mod transfer;
 
 use std::net::SocketAddr;

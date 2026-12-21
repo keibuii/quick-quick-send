@@ -13,7 +13,7 @@ use wtransport::{Connection, Endpoint, RecvStream, SendStream};
 use crate::origin::OriginPolicy;
 use crate::outbound::{OutboundRx, Outgoing};
 use crate::quota::IpPrefix;
-use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
+use crate::session::{self, HANDSHAKE_TIMEOUT, INBOUND_CHANNEL, SessionConfig};
 
 const READ_BUF: usize = 256 * 1024;
 
@@ -48,7 +48,7 @@ async fn handle(
     };
     let client = IpPrefix::from(request.remote_address().ip());
     let conn = request.accept().await?;
-    let (ctl_send, ctl_recv) = conn.accept_bi().await?;
+    let (ctl_send, ctl_recv) = tokio::time::timeout(HANDSHAKE_TIMEOUT, conn.accept_bi()).await??;
     let (out, out_rx) = session::outbound(&cfg);
     let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);
 

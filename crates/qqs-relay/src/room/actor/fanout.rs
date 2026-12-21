@@ -118,14 +118,24 @@ impl RoomActor {
         (delivered, blocked)
     }
 
-    /// Step 2. Everyone is slow: wait as long as the peer stays connected.
+    /// Step 2. Everyone is slow: wait while the peer stays connected, up to
+    /// `stall_timeout`. A peer that takes nothing for that long is stuck (a
+    /// socket that never reports close, or a client that stopped reading), and
+    /// the room must not stop for it: its connection is closed, and it may
+    /// reconnect and resume.
     async fn wait_until_taken(&self, to: u32, wire: &Bytes) -> bool {
         let Some(out) = self.peers.get(&to).map(|p| p.out.clone()) else {
             return false;
         };
+        let deadline = tokio::time::Instant::now() + self.config.stall_timeout;
         while !out.is_closed() {
-            if out.wait_for_room(wire.len(), self.config.lag_timeout).await
-                && out.try_push_data(wire.clone()).is_ok()
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                tracing::info!(room = %self.code, peer = to, "receiver stalled, disconnecting");
+                out.close();
+                break;
+            }
+            if out.wait_for_room(wire.len(), left).await && out.try_push_data(wire.clone()).is_ok()
             {
                 self.stats.add_out(wire.len());
                 return true;

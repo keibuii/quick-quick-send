@@ -45,6 +45,7 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
         stats: stats.clone(),
         quotas: quotas.clone(),
         per_receiver_queue: usize::try_from(config.capacity.per_receiver_queue.0)?,
+        idle_timeout: config.transport.idle_timeout.0,
     };
     let http = HttpState {
         api: ApiState::new(config, registry.clone(), quotas.clone()),
@@ -138,6 +139,7 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
     Ok(RegistryConfig {
         room: RoomConfig {
             lag_timeout: config.capacity.lag_timeout.0,
+            stall_timeout: config.capacity.stall_timeout.0,
             idle_ttl: config.room.idle_ttl.0,
             disconnect_grace: config.room.disconnect_grace.0,
             max_lifetime: config.room.max_room_lifetime.0,

@@ -83,7 +83,8 @@ enum RoomCmd {
 
 * `DATA_CHUNK` broadcast: payload là `Bytes`; clone chỉ tăng refcount, không copy dữ liệu.
 * Mỗi người nhận có `OutboundQueue { bytes_in_queue, limit = per_receiver_queue }`.
-* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): mỗi subscriber được giữ chân chủ file tổng cộng tối đa `lag_timeout` (~2 s, nợ giảm 10% theo thời gian) → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%. Nếu không subscriber nào nhận được chunk (tất cả đều chậm) thì chỉ backpressure, không đánh dấu ai.
+* Chính sách đầy hàng đợi ([04-transfer-and-resume](04-transfer-and-resume.md)): mỗi subscriber được giữ chân chủ file tổng cộng tối đa `lag_timeout` (~2 s, nợ giảm 10% theo thời gian) → quá hạn đánh dấu `Lagging`, bỏ qua chunk broadcast cho người đó tới khi hàng đợi < 50%. Nếu không subscriber nào nhận được chunk (tất cả đều chậm) thì chỉ backpressure, không đánh dấu ai, nhưng chờ tối đa `stall_timeout` (30 s): người nhận không lấy byte nào trong chừng đó bị coi là kẹt, relay đóng kết nối của họ (họ giữ chỗ trong `disconnect_grace`, reconnect rồi resume) để actor của phòng không đứng mãi.
+* Phát hiện peer chết: kết nối không gửi frame nào trong `transport.idle_timeout` (45 s; client `PING` mỗi 15 s) bị đóng, như khi client tự rời; mỗi bước bắt tay (`HELLO`, `JOIN_ROOM`, stream điều khiển của WT) chờ tối đa 5 s. Nếu không, một điện thoại mất mạng mà không gửi FIN sẽ trông như còn kết nối tới khi TCP bỏ cuộc (~15 phút).
 * Bản tin điều khiển có hàng đợi ưu tiên riêng, không bị chặn bởi dữ liệu.
 * Gửi lại riêng (`peer_id = X`) ưu tiên thấp hơn broadcast.
 

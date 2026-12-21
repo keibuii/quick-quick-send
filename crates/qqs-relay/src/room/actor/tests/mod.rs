@@ -1,6 +1,7 @@
 //! Room actor behaviour, driven without sockets. Shared helpers live here;
 //! the tests are split by topic.
 
+mod fanout;
 mod files;
 mod invites;
 mod lifecycle;
@@ -14,9 +15,9 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use futures_util::FutureExt;
 use qqs_protocol::{
-    CloseRoom, ControlMessage, DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileAnnounce, FileId, Frame,
-    FrameLimits, KeyWrap, Kick, LeaveRoom, LockRoom, Message, MsgType, PeerApprove, PeerLeftReason,
-    Ping, Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
+    CloseRoom, ControlMessage, DEFAULT_CONTROL_FRAME_MAX, DataChunk, ErrorCode, FileAnnounce,
+    FileId, Frame, FrameLimits, KeyWrap, Kick, LeaveRoom, LockRoom, Message, MsgType, PeerApprove,
+    PeerLeftReason, Ping, Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -180,4 +181,16 @@ fn announce_file(file_id: FileId, size: u64, targets: Vec<u32>) -> Frame {
         targets,
     });
     Frame::control(0, &msg)
+}
+
+/// One chunk of the 10-byte test file: ciphertext plus tag.
+fn data_chunk() -> Frame {
+    let mut buf = BytesMut::new();
+    DataChunk {
+        file_id: FILE,
+        chunk_index: 0,
+        sealed: Bytes::from(vec![0; 10 + qqs_protocol::TAG_LEN]),
+    }
+    .encode(&mut buf);
+    Frame::new(MsgType::DataChunk, 0, buf.freeze())
 }

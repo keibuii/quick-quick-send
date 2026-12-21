@@ -5,19 +5,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::quota::{BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager};
-use qqs_protocol::{BudgetMode, DataChunk};
-
-/// One chunk of the 10-byte test file: ciphertext plus tag.
-fn data_chunk() -> Frame {
-    let mut buf = BytesMut::new();
-    DataChunk {
-        file_id: FILE,
-        chunk_index: 0,
-        sealed: Bytes::from(vec![0; 10 + qqs_protocol::TAG_LEN]),
-    }
-    .encode(&mut buf);
-    Frame::new(MsgType::DataChunk, 0, buf.freeze())
-}
+use qqs_protocol::BudgetMode;
 
 /// Host announces the test file to an approved member who holds its key.
 async fn sending_room(config: RoomConfig, quotas: Quotas) -> (RoomActor, Client, Client) {

@@ -33,6 +33,9 @@ pub struct RoomConfig {
     /// How long one subscriber may hold back the file owner (while others keep
     /// up) before it is marked lagging. The debt decays over time.
     pub lag_timeout: Duration,
+    /// How long the owner is held back for a subscriber that takes no data at
+    /// all while nobody else can be sent to; then its connection is closed.
+    pub stall_timeout: Duration,
     /// A room nobody joined as a member within this time closes.
     pub idle_ttl: Duration,
     /// A disconnected peer keeps its seat this long, to reconnect.
@@ -182,6 +185,7 @@ impl RoomConfig {
     fn for_tests() -> Self {
         Self {
             lag_timeout: Duration::from_millis(200),
+            stall_timeout: Duration::from_secs(1),
             idle_ttl: Duration::from_secs(60),
             disconnect_grace: Duration::from_secs(60),
             max_lifetime: Duration::from_secs(3 * 3600),

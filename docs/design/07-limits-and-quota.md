@@ -11,6 +11,7 @@ Giá trị dưới đây được tính cho máy chủ mục tiêu ở [08-deplo
 ```toml
 [transport]
 wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: chỉ khi người dùng bật "Mạng yếu: thử QUIC"
+idle_timeout = "45s"                # kết nối không gửi gì trong chừng này bị đóng; client PING mỗi 15 s
 
 [runtime]
 worker_threads = 1                  # 1 OCPU Arm = 1 core vật lý, thêm thread không có lợi
@@ -43,6 +44,7 @@ max_rooms                 = 1000    # mã phòng 4 số cho phép 10 000; giới
 max_active_transfer_rooms = 20      # phòng đang truyền dữ liệu; vượt → SERVER_BUSY
 per_receiver_queue        = "4MiB"
 lag_timeout               = "2s"    # tổng thời gian 1 người nhận được giữ chân chủ file trước khi bị coi là tụt lại
+stall_timeout             = "30s"   # người nhận duy nhất không lấy byte nào trong chừng này → relay ngắt kết nối (có thể reconnect rồi resume)
 global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
 
 [bandwidth]
