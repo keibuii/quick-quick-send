@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { utf8, type Bytes } from '../../lib/bytes';
 import { ok } from '../../lib/result';
-import { loadPake, PAKE_MODE } from '../crypto';
+import { loadPake, PAKE_MODE, parseSecret } from '../crypto';
 import type { FileId } from '../protocol';
 import { openDatabase } from '../storage/idb';
 import { MemoryDirectory } from '../storage/opfs.fixture';
@@ -216,6 +216,79 @@ describe('file flow', () => {
     const offer = await member.next('file_offered');
     expect(await member.session.acceptFile(offer.file.fileId)).toBe(false);
     expect(member.all('file_failed')[0]?.reason).toBe('insufficient_storage');
+  });
+});
+
+describe('what others send is checked', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  it('ignores offers that do not fit the room limits', async () => {
+    const relay = new MemoryRelay();
+    const host = await startHost(relay);
+    await host.next('joined');
+    // The host offers 1 KiB chunks; the member's room says 2 KiB.
+    relay.chunkSize = 2048;
+    const member = await addMember(relay, host, 2);
+    await host.session.sendFiles([fileOf('a.png', 5000).file]);
+    await settle();
+    expect(member.all('file_offered')).toEqual([]);
+  });
+
+  it('ignores a KEY_WRAP that does not open, then takes the real one', async () => {
+    const { relay, host, member } = await room();
+    const { file, data } = fileOf('a.png', 3000);
+    await host.session.sendFiles([file]);
+    const offer = await member.next('file_offered');
+    const fileId = offer.file.fileId;
+    const forged = new Uint8Array(60);
+    const body = { file_id: fileId, wrap_alg: 1, sealed: forged };
+    relay.onKeyWrap = (to) => {
+      relay.deliver(to, 1, { type: 'KEY_WRAP', body });
+    };
+    await member.session.acceptFile(fileId);
+    await member.next('file_received');
+    expect(member.all('file_failed')).toEqual([]);
+    expect(await received(member, fileId)).toEqual(data);
+  });
+
+  it('forgets the file key once the file is verified', async () => {
+    const { host, member } = await room();
+    await host.session.sendFiles([fileOf('a.png', 3000).file]);
+    const offer = await member.next('file_offered');
+    await member.session.acceptFile(offer.file.fileId);
+    await member.next('file_received');
+    const [record] = await listTransfers(member.db, ROOM);
+    expect(record).toMatchObject({ state: 'verified', file_key: null });
+  });
+
+  it('takes approvals and kicks only from the host', async () => {
+    const { relay, member } = await room();
+    relay.deliver(2, 3, { type: 'KICK', body: { peer_id: 2 } });
+    relay.deliver(2, 3, { type: 'PEER_APPROVE', body: { approved: false } });
+    await settle();
+    expect(member.all('kicked')).toEqual([]);
+    expect(member.all('rejected')).toEqual([]);
+  });
+
+  it('revokes an invite whose user the host refused', async () => {
+    const relay = new MemoryRelay();
+    const host = await startHost(relay);
+    await host.next('joined');
+    const { inviteId, secret } = await host.session.addInvite('Lan', false);
+    const password = parseSecret(secret);
+    if (password === null) throw new Error('bad secret');
+    const options = {
+      roomCode: ROOM,
+      deviceName: 'Lan',
+      mode: PAKE_MODE.invite,
+      password,
+      inviteId,
+    };
+    const member = await Device.start(relay, (deps) => new MemberSession(deps, options));
+    await host.next('peer_paired');
+    await host.session.approve(2, false);
+    await member.next('rejected');
+    expect(relay.inviteUpdates).toEqual([{ add: [inviteId] }, { remove: [inviteId] }]);
   });
 });
 

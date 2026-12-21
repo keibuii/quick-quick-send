@@ -63,11 +63,11 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | client ↔ R | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
-| `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect. Relay làm sạch `device_name` trước khi báo cho người khác: bỏ ký tự điều khiển, ký tự vô hình và ký tự đổi chiều chữ, gộp khoảng trắng, tối đa 24 ký tự |
+| `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect. Relay làm sạch `device_name` trước khi báo cho người khác: bỏ ký tự điều khiển, ký tự vô hình và ký tự đổi chiều chữ, gộp khoảng trắng, tối đa 24 ký tự; client nhận `PEER_JOINED` làm sạch lại theo cùng quy tắc |
 | `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy`, `members?`, `idle_seconds_left?` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách. `members` chỉ gửi cho host: `peer_id` các thành viên còn giữ chỗ; ai không có trong danh sách là đã rời. `idle_seconds_left` chỉ gửi cho host khi **chưa có ai vào phòng**: số giây còn lại trước khi phòng tự đóng (`idle_ttl`). Luôn là bản tin **đầu tiên** sau `JOIN_ROOM` (kể cả khi reconnect lúc phòng đang truyền) |
 | `0x04` | `PEER_JOINED` | R → H, M | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại. Gửi cho thành viên thì luôn nói về **host** vừa quay lại (`peer_id = 1`, `device_name` rỗng) |
 | `0x05` | `PEER_LEFT` | R → H, M | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng. Gửi cho thành viên thì luôn nói về **host** đang vắng mặt, kèm số giây trước khi phòng đóng |
-| `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên) |
+| `0x06` | `PEER_APPROVE` | H → R → M | `approved` | Host duyệt / từ chối thành viên (header `peer_id` = thành viên); thành viên chỉ nhận `PEER_APPROVE` và `KICK` có nguồn là host |
 | `0x07` | `KICK` | H → R (→ M bị kick) | `peer_id`, `reason` | Đuổi thành viên; relay chuyển tiếp cho người bị kick rồi đóng kết nối |
 | `0x08` | `LOCK_ROOM` | H → R | `locked` | Khóa / mở nhận người mới |
 | `0x09` | `ROOM_CLOSED` | R → H, M | `reason` | Phòng đóng; relay đóng kết nối ngay sau đó |

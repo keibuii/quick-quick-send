@@ -220,6 +220,7 @@ export abstract class RoomSession {
     const incoming = new IncomingFiles({
       ...deps,
       root,
+      limits,
       ...(freeBytes === undefined ? {} : { freeBytes }),
       ...(tuning === undefined ? {} : { tuning }),
     });

@@ -44,8 +44,13 @@ export class HostSession extends RoomSession {
   async approve(peerId: number, approved: boolean): Promise<void> {
     const inviteId = this.peers.pairedInvite(peerId);
     await this.peers.approve(peerId, approved);
-    if (approved && inviteId !== null) {
-      // The relay has used it up as well.
+    if (inviteId !== null) {
+      if (!approved) {
+        // Refused after pairing: whoever used the link knew its secret, so
+        // the link has leaked. The host makes a new one for the real person.
+        await this.connection.send(0, { type: 'INVITE_UPDATE', body: { remove: [inviteId] } });
+      }
+      // Approved: the relay has used it up as well.
       this.code.removeInvite(inviteId);
     }
     await this.save();

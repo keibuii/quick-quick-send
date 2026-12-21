@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import type { CommandFailure } from '../../core/client';
 import { t } from '../../lib/i18n';
-import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/settings';
+import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/device-name';
 import { Button, IconButton, SwitchRow, TextField } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Sheet } from '../../ui/layout';

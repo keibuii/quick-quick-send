@@ -31,7 +31,11 @@ export class MemoryRelay {
   refuseFiles: 'FILE_TOO_LARGE' | null = null;
   /** Chunks the owners sent so far; the hook runs before each is forwarded. */
   chunks = 0;
+  /** INVITE_UPDATEs from the host, in order. */
+  readonly inviteUpdates: ControlBody<'INVITE_UPDATE'>[] = [];
   onChunk: (count: number) => void = () => undefined;
+  /** Runs before a KEY_WRAP is forwarded to `to`. */
+  onKeyWrap: (to: number) => void = () => undefined;
   private readonly seats = new Map<number, Seat>();
   private nextPeer = HOST + 1;
 
@@ -162,12 +166,15 @@ export class MemoryRelay {
       const seat = this.seats.get(to);
       if (seat !== undefined) seat.approved = message.body.approved;
       this.deliver(to, from, message);
+    } else if (message.type === 'INVITE_UPDATE') {
+      this.inviteUpdates.push(message.body);
     } else if (message.type === 'FILE_ANNOUNCE') {
       this.announce(from, message.body);
     } else if (message.type === 'DATA_CHUNK' || message.type === 'FILE_DONE') {
       this.fanOut(from, to, message);
     } else if (message.type === 'KEY_WRAP') {
       this.files.get(message.body.file_id)?.subscribers.add(to);
+      this.onKeyWrap(to);
       this.deliver(to, from, message);
     } else if (message.type === 'CANCEL') {
       this.cancel(from, message.body);

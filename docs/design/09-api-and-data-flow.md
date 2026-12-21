@@ -206,6 +206,15 @@ type Manifest = { files: { file_id: string; name: string; size: number; mime: st
                            last_modified: number; chunk_size: number; total_chunks: number }[] };
 ```
 
+Relay không đọc được MANIFEST nên không kiểm tra nó khớp `FILE_ANNOUNCE`. Đích tự kiểm tra trước khi hiện lời mời nhận file:
+
+* tối đa 50 file mỗi bản tin;
+* `chunk_size` đúng bằng `limits.chunk_size`, `size ≤ limits.max_file_size`, `total_chunks = ⌈size / chunk_size⌉`;
+* tổng số file đang chờ từ một người gửi `< limits.max_files_per_room`;
+* `name` bỏ đường dẫn, ký tự điều khiển, ký tự định dạng (vô hình, đổi chiều chữ) và ký tự xuống dòng Unicode, tối đa 255 ký tự (cắt mà vẫn giữ đuôi file, không cắt đôi ký tự).
+
+File sai một trong các điều trên bị bỏ qua, không báo lại. `limits` trong `ROOM_JOINED` cũng bị chặn trên (`chunk_size ≤ 4 MiB`, `max_files_per_room ≤ 1000`, `max_receivers ≤ 64`), vì relay không đáng tin. `KEY_WRAP` không mở được bằng `pair_key` bị bỏ qua (chỉ relay mới tạo được nó) chứ không làm hỏng file; `wrap_alg` lạ thì đích từ chối file.
+
 ### 5.2 Bản tin nhị phân (cờ `ENCRYPTED` = 1 trừ `PAKE_MSG`, `KEY_CONFIRM`)
 
 | Bản tin | Layout payload |

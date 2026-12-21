@@ -108,7 +108,7 @@ ct||tag = AES-256-GCM(file_key, nonce, chunk_plaintext, AAD)
 | Khóa | Nơi | Thuộc tính |
 | :--- | :--- | :--- |
 | `pair_key[*]` | IndexedDB `sessions` | `CryptoKey`, non-extractable, usages `encrypt/decrypt/wrapKey/unwrapKey` |
-| `file_key` (khi là đích) | IndexedDB `transfers` | `unwrapKey` → non-extractable, `decrypt` |
+| `file_key` (khi là đích) | IndexedDB `transfers`, xóa ngay khi file được xác minh (chunk đã lưu ở dạng giải mã) | `unwrapKey` → non-extractable, `decrypt` |
 | `file_key` (khi là chủ file) | Bộ nhớ worker; IndexedDB chỉ lưu bản bọc bằng `storage_key` | không ghi bản rõ |
 | `storage_key` | IndexedDB `sessions` | `CryptoKey`, non-extractable, usages `wrapKey/unwrapKey` |
 | PIN / `room_secret` / `invite_secret` (host) | Chỉ bộ nhớ, xóa khi phòng đóng hoặc lời mời đã dùng | — |
