@@ -81,6 +81,7 @@ impl Args {
             addr: format!("{}:{port}", self.relay_host),
             tls: true,
             origin: self.origin.clone(),
+            recv_buffer: None,
         }
     }
 
