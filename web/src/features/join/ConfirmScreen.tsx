@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { SavedRoom } from '../../core/client';
 import { isInAppBrowser } from '../../lib/device';
 import { t } from '../../lib/i18n';
-import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/settings';
+import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/device-name';
 import { Button, TextField } from '../../ui/controls';
 import { Message } from '../../ui/layout';
 import { useRoomStore } from '../room/context';

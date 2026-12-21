@@ -1,6 +1,7 @@
 // What the user chose on this device. Kept in localStorage: small, not
 // secret, and needed before the first render.
 
+import { cleanDeviceName } from './device-name';
 import { LOCALES, setLocale, type Locale } from './i18n';
 
 export interface Settings {
@@ -13,9 +14,6 @@ export interface Settings {
 
 const KEY = 'qqs.settings';
 const DEFAULTS: Settings = { deviceName: '', locale: 'vi', keepAwake: true };
-
-/** Long enough for a person's name, short enough for a seat at the table. */
-export const DEVICE_NAME_MAX = 24;
 
 type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -76,8 +74,4 @@ function merge(saved: { deviceName?: unknown; locale?: unknown; keepAwake?: unkn
     locale: typeof locale === 'string' && locale in LOCALES ? (locale as Locale) : DEFAULTS.locale,
     keepAwake: typeof keepAwake === 'boolean' ? keepAwake : DEFAULTS.keepAwake,
   };
-}
-
-export function cleanDeviceName(name: string): string {
-  return Array.from(name.trim().replace(/\s+/g, ' ')).slice(0, DEVICE_NAME_MAX).join('');
 }

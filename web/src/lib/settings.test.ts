@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLocale, t } from './i18n';
-import { cleanDeviceName, SettingsStore } from './settings';
+import { SettingsStore } from './settings';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -54,12 +54,5 @@ describe('SettingsStore', () => {
     });
     store.update({ deviceName: 'Lan' });
     expect(store.get().deviceName).toBe('Lan');
-  });
-});
-
-describe('cleanDeviceName', () => {
-  it('trims, joins spaces and cuts long names', () => {
-    expect(cleanDeviceName('  Máy   của Lan ')).toBe('Máy của Lan');
-    expect(Array.from(cleanDeviceName('🐼'.repeat(40)))).toHaveLength(24);
   });
 });

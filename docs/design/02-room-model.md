@@ -39,6 +39,7 @@ Host tạo mã và gửi cho người nhận (nói trực tiếp, cho quét QR, 
 * Host có thể **tắt mã chung** (`shared_code = false`) để phòng chỉ nhận người có lời mời.
 * Lời mời được đăng ký với relay bằng `INVITE_UPDATE` (chỉ `invite_id`, không có secret); relay từ chối `JOIN_ROOM` có `invite_id` lạ / đã dùng / đã thu hồi, hoặc không có `invite_id` khi `shared_code = false` (`INVITE_INVALID`).
 * Phía relay, một lời mời **bị giữ** bởi thành viên đã vào bằng nó (người khác không vào bằng nó được), **hết hiệu lực** khi host duyệt thành viên đó (`PEER_APPROVE(true)`), và **được trả lại** nếu thành viên đó bị từ chối hoặc rời phòng trước khi được duyệt. `INVITE_UPDATE(remove)` của host sau đó không còn bắt buộc nhưng vô hại.
+* Host **thu hồi** (`INVITE_UPDATE(remove)`) lời mời khi từ chối người đã ghép đôi xong bằng nó: ghép đôi thành công nghĩa là người đó biết secret, tức link đã lọt ra ngoài. Host tạo link mới cho người thật.
 * `INVITE_UPDATE` được áp dụng trọn vẹn hoặc không gì cả: `invite_id` sai dạng (base64url, 1–32 ký tự) → `ERROR PROTOCOL_VIOLATION`; vượt `max_invites` lời mời chưa dùng → `ERROR ROOM_QUOTA_EXCEEDED`.
 
 ### Mã chung

@@ -80,7 +80,7 @@ export class MemberSession extends RoomSession {
       await this.link.onPakeMsg(from, message.body.raw);
     } else if (message.type === 'KEY_CONFIRM') {
       await this.link.onKeyConfirm(from, message.body.mac);
-    } else if (message.type === 'PEER_APPROVE') {
+    } else if (message.type === 'PEER_APPROVE' && from === HOST_PEER_ID) {
       this.link.onApprove(message.body.approved);
       if (message.body.approved) {
         await this.save();
@@ -92,7 +92,7 @@ export class MemberSession extends RoomSession {
     } else if (message.type === 'PEER_JOINED' && message.body.peer_id === HOST_PEER_ID) {
       this.emit({ type: 'host_back' });
       await this.link.onHostBack(this.ownPeerId);
-    } else if (message.type === 'KICK') {
+    } else if (message.type === 'KICK' && from === HOST_PEER_ID) {
       const { reason } = message.body;
       this.emit(reason === undefined ? { type: 'kicked' } : { type: 'kicked', reason });
       this.end();

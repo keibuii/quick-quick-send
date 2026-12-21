@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { LOCALES, t, type Locale, type MessageKey } from '../../lib/i18n';
-import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/settings';
+import { cleanDeviceName, DEVICE_NAME_MAX } from '../../lib/device-name';
 import { Button, LinkRow, SwitchRow, TextField } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Spacer } from '../../ui/layout';

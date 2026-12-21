@@ -35,29 +35,34 @@ const entrySchema = v.pipe(
   v.check((f) => f.total_chunks === chunkCount(f.size, f.chunk_size), 'bad total_chunks'),
 );
 
-const manifestSchema = v.object({ files: v.array(entrySchema) });
+const manifestSchema = v.object({
+  files: v.pipe(v.array(entrySchema), v.maxLength(MANIFEST_MAX_FILES)),
+});
 
 export type ManifestEntry = v.InferOutput<typeof entrySchema>;
 
-/** A name safe to save under: no path, no control or bidi characters, bounded length. */
+/**
+ * A name safe to save under: no path; no control, format (invisible or
+ * reordering) or line separator characters; bounded length.
+ */
 export function safeFileName(name: string): string {
   const cleaned = name
-    // eslint-disable-next-line no-control-regex -- control characters are what is removed
-    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
     .replace(/[/\\]/g, '_')
     .trim();
   const bounded = shorten(cleaned);
   return bounded === '' || bounded === '.' || bounded === '..' ? 'file' : bounded;
 }
 
-/** Cuts the middle out of a long name, so the extension stays. */
+/** Cuts the end of a long name's stem, so the extension stays; never splits a character. */
 function shorten(name: string): string {
-  if (name.length <= NAME_MAX) {
+  const chars = Array.from(name);
+  if (chars.length <= NAME_MAX) {
     return name;
   }
-  const dot = name.lastIndexOf('.');
-  const extension = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
-  return name.slice(0, NAME_MAX - extension.length) + extension;
+  const dot = chars.lastIndexOf('.');
+  const extension = dot > 0 && chars.length - dot <= 16 ? chars.slice(dot) : [];
+  return [...chars.slice(0, NAME_MAX - extension.length), ...extension].join('');
 }
 
 /** MIME types come from the browser; an odd one is dropped, not sent. */

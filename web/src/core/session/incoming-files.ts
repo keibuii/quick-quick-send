@@ -3,7 +3,7 @@
 
 import type { Bytes } from '../../lib/bytes';
 import { unwrapFileKey } from '../crypto';
-import type { DataChunk, FileDone, FileId, KeyWrap, Message } from '../protocol';
+import type { DataChunk, FileDone, FileId, KeyWrap, Limits, Message } from '../protocol';
 import { freeBytes, type OpfsDirectory } from '../storage/opfs';
 import { forgetTransfer } from '../storage/retention';
 import { saveTransfer, type IncomingTransfer } from '../storage/transfers';
@@ -17,6 +17,8 @@ import { fileInfo, openFiles, type ManifestEntry } from './manifest';
 
 export interface IncomingDeps extends FilesDeps {
   root: OpfsDirectory;
+  /** The room's, from ROOM_JOINED: what an honest sender keeps to. */
+  limits: Pick<Limits, 'chunk_size' | 'max_file_size' | 'max_files_per_room'>;
   freeBytes?: () => Promise<number | null>;
   tuning?: Partial<ReceiverTuning>;
 }
@@ -61,7 +63,9 @@ export class IncomingFiles {
     for (const entry of files.ok ? files.value : []) {
       const known = this.records.get(entry.file_id);
       if (known === undefined) {
-        await this.offered(from, entry);
+        if (this.acceptable(from, entry)) {
+          await this.offered(from, entry);
+        }
       } else if (known.owner_peer_id === from) {
         // The owner repeats files it has no answer for: ours was lost.
         await this.repeatAnswer(entry.file_id);
@@ -114,9 +118,11 @@ export class IncomingFiles {
     const key = await unwrapFileKey(wrap, pairKey, direction);
     if (key.ok) {
       await file.setFileKey(key.value);
-    } else if (file.record.file_key === null) {
+    } else if (key.error === 'unsupported_wrap_alg' && file.record.file_key === null) {
       await this.refuse(file.record, 'unsupported');
     }
+    // A wrap that fails to open came from someone without our pair key (the
+    // relay): dropping it keeps the file waiting for the owner's real one.
   }
 
   async onChunk(from: number, chunk: DataChunk): Promise<void> {
@@ -182,6 +188,24 @@ export class IncomingFiles {
     this.deps.emit({ type: 'file_offered', from, file: fileInfo(entry) });
   }
 
+  /**
+   * The relay checks sizes only in FILE_ANNOUNCE, which an encrypted MANIFEST
+   * need not match: a sender could otherwise offer files no room allows,
+   * or so many that holding them uses up this device's memory.
+   */
+  private acceptable(from: number, entry: ManifestEntry): boolean {
+    const { chunk_size, max_file_size, max_files_per_room } = this.deps.limits;
+    let fromSender = 0;
+    for (const record of this.records.values()) {
+      fromSender += record.owner_peer_id === from ? 1 : 0;
+    }
+    return (
+      entry.chunk_size === chunk_size &&
+      entry.size <= max_file_size &&
+      fromSender < max_files_per_room
+    );
+  }
+
   private async fits(size: number): Promise<boolean> {
     const free = await (this.deps.freeBytes ?? freeBytes)();
     return free === null || free >= size;
@@ -214,6 +238,8 @@ export class IncomingFiles {
     this.active.delete(fileId);
     if (ok) {
       record.state = 'verified';
+      // The chunks are stored decrypted: the key would only be something to steal.
+      record.file_key = null;
       await saveTransfer(this.deps.db, record);
       this.deps.emit({ type: 'file_received', fileId, saved: false });
     } else {

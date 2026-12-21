@@ -4,6 +4,8 @@
 
 import * as v from 'valibot';
 
+import { cleanDeviceName } from '../../lib/device-name';
+
 import { parseFileId, type FileId } from './binary';
 import type { MSG_TYPES, MsgTypeName } from './msg-type';
 
@@ -73,13 +75,18 @@ export const errorCodeSchema = v.pipe(
 const role = v.picklist(['host', 'member']);
 export const sendPolicySchema = v.picklist(['host_only', 'host_and_members', 'mesh']);
 
+/** The relay is not trusted: limits it could use to make us allocate are bounded. */
+const CHUNK_SIZE_MAX = 4 * 1024 * 1024;
+const FILES_PER_ROOM_MAX = 1000;
+const RECEIVERS_MAX = 64;
+
 export const limitsSchema = v.object({
   mode: v.picklist(['normal', 'saver', 'paused']),
   max_file_size: u64,
-  max_files_per_room: u32,
+  max_files_per_room: v.pipe(u32, v.maxValue(FILES_PER_ROOM_MAX)),
   max_room_upload: u64,
-  max_receivers: u32,
-  chunk_size: u32,
+  max_receivers: v.pipe(u32, v.maxValue(RECEIVERS_MAX)),
+  chunk_size: v.pipe(u32, v.minValue(1), v.maxValue(CHUNK_SIZE_MAX)),
   idle_ttl_seconds: u32,
   disconnect_grace_seconds: u32,
 });
@@ -139,7 +146,8 @@ export const CONTROL_SCHEMAS = {
   }),
   PEER_JOINED: v.object({
     peer_id: u32,
-    device_name: v.string(),
+    // Typed by a stranger; the relay cleans it too, but it is not trusted.
+    device_name: v.pipe(v.string(), v.transform(cleanDeviceName)),
     invite_id: v.optional(v.string()),
     reconnect: v.boolean(),
   }),
