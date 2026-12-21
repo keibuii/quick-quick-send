@@ -1,0 +1,5 @@
+# pnpm reads its settings here, not from package.json.
+overrides:
+  # workbox-build 7.4.1 still asks for glob 11, which has advisories fixed
+  # only in glob 14; it calls just globSync, which glob 14 keeps.
+  'workbox-build>glob': ^14.0.6

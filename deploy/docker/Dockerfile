@@ -25,7 +25,7 @@ RUN web/scripts/build-wasm.sh
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
 WORKDIR /src/web
 RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web ./
 COPY --from=wasm-build /src/web/src/core/crypto/wasm src/core/crypto/wasm
