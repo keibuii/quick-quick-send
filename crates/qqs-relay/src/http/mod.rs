@@ -53,8 +53,12 @@ pub fn router(state: HttpState) -> Router {
         .route("/healthz", get(ops::healthz))
         .route("/metrics", get(ops::metrics))
         .with_state(state.ops);
-    rest.merge(realtime).merge(ops).layer(from_fn_with_state(
-        state.trusted_proxies,
-        client_addr::resolve,
-    ))
+    // Ops routes see the socket's own address: `metrics_allow` must not be
+    // passed by an address a proxy merely forwards.
+    rest.merge(realtime)
+        .layer(from_fn_with_state(
+            state.trusted_proxies,
+            client_addr::resolve,
+        ))
+        .merge(ops)
 }

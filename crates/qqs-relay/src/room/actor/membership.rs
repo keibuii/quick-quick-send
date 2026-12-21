@@ -13,6 +13,10 @@ use crate::quota::IpPrefix;
 use crate::room::limits::whole_seconds;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
+/// A member's `PAKE_MSG` is 34 bytes and `KEY_CONFIRM` 32 (crypto-spec §3);
+/// the slack leaves room for the pairing to grow without a relay change.
+const PAIRING_PAYLOAD_MAX: usize = 64;
+
 impl RoomActor {
     /// Seats a connection and greets it. The actor sends `ROOM_JOINED` itself:
     /// once seated, frames from other peers reach the connection, and
@@ -89,7 +93,6 @@ impl RoomActor {
         if let Some(peer) = self.peers.get_mut(&peer_id) {
             peer.approval_deadline = Some(Instant::now() + self.config.approval_timeout);
         }
-        self.idle_deadline = None;
         self.tell_joined(HOST, peer_id, false);
         Ok(joined)
     }
@@ -190,6 +193,30 @@ impl RoomActor {
         self.tell_away(peer_id);
     }
 
+    /// Whether a pairing frame from `from` may go on. Before approval anyone
+    /// who knows the code can send them, so they are bounded in size and
+    /// number; past either bound the sender's connection is closed.
+    pub(super) fn pairing_frame_allowed(&mut self, from: u32, frame: &Frame) -> bool {
+        let max_frames = self.config.max_pairing_frames;
+        let Some(peer) = self.peers.get_mut(&from) else {
+            return false;
+        };
+        if peer.approved {
+            return true;
+        }
+        peer.pairing_frames += 1;
+        let ok = peer.pairing_frames <= max_frames && frame.payload.len() <= PAIRING_PAYLOAD_MAX;
+        if !ok {
+            tracing::debug!(
+                room = self.log_id,
+                peer = from,
+                "pairing flood, disconnecting"
+            );
+            peer.out.close();
+        }
+        ok
+    }
+
     /// `PEER_APPROVE` from the host; header `peer_id` names the member.
     pub(super) fn on_approve(&mut self, frame: &Frame) {
         let Ok(Message::Control(ControlMessage::PeerApprove(approve))) = frame.message() else {
@@ -208,6 +235,9 @@ impl RoomActor {
         peer.approval_deadline = None;
         self.forward(HOST, frame);
         if approve.approved {
+            // Only someone the host let in keeps the room from expiring:
+            // a stranger who knows the code must not.
+            self.idle_deadline = None;
             self.use_invite(member);
         } else {
             self.remove_member(member, None);
@@ -258,7 +288,7 @@ impl RoomActor {
         let failures = self.failed_networks.len();
         if failures >= self.config.max_pake_failures as usize && !self.locked {
             self.locked = true;
-            tracing::info!(room = %self.code, "room locked after failed pairings");
+            tracing::info!(room = self.log_id, "room locked after failed pairings");
         }
     }
 

@@ -33,7 +33,7 @@ async fn host_must_present_the_room_token() {
 }
 
 #[tokio::test]
-async fn first_member_cancels_idle_expiry() {
+async fn first_approved_member_cancels_idle_expiry() {
     let mut actor = actor_with(
         RoomConfig::for_tests(),
         RoomInit {
@@ -46,7 +46,12 @@ async fn first_member_cancels_idle_expiry() {
         actor.idle_deadline.is_some(),
         "the host alone keeps the timer"
     );
-    join(&mut actor, Role::Member);
+    let member = join(&mut actor, Role::Member);
+    assert!(
+        actor.idle_deadline.is_some(),
+        "a member waiting for approval does not"
+    );
+    approve(&mut actor, member.peer_id, true).await;
     assert!(actor.idle_deadline.is_none());
 }
 
@@ -238,4 +243,60 @@ async fn ping_is_answered_with_pong() {
         .await;
     let told = member.messages();
     assert!(matches!(&told[..], [(0, ControlMessage::Pong(p))] if p.ts == 42));
+}
+
+/// A stranger who knows the code may pair, but not flood the host: past
+/// `max_pairing_frames` its connection is closed.
+#[tokio::test]
+async fn a_pending_member_cannot_flood_the_host_with_pairing_frames() {
+    let mut actor = actor();
+    let mut host = join(&mut actor, Role::Host);
+    let member = join(&mut actor, Role::Member);
+    host.received();
+    let allowed = RoomConfig::for_tests().max_pairing_frames;
+    for _ in 0..allowed {
+        actor
+            .on_frame(member.peer_id, binary(MsgType::PakeMsg, HOST))
+            .await;
+    }
+    assert!(!member.out.is_closed());
+    assert_eq!(host.received().len(), allowed as usize);
+
+    actor
+        .on_frame(member.peer_id, binary(MsgType::PakeMsg, HOST))
+        .await;
+    assert!(member.out.is_closed(), "one frame too many");
+    assert!(host.msg_types().iter().all(|t| *t != MsgType::PakeMsg));
+}
+
+/// A pending member's pairing frame is a SPAKE2 message or a MAC: a large
+/// one is refused, and the connection closed.
+#[tokio::test]
+async fn a_pending_member_cannot_send_large_pairing_frames() {
+    let mut actor = actor();
+    let mut host = join(&mut actor, Role::Host);
+    let member = join(&mut actor, Role::Member);
+    host.received();
+    let large = Frame::new(MsgType::PakeMsg, HOST, Bytes::from(vec![1; 4096]));
+    actor.on_frame(member.peer_id, large).await;
+    assert!(member.out.is_closed());
+    assert!(host.msg_types().iter().all(|t| *t != MsgType::PakeMsg));
+}
+
+/// Control frames are never dropped: a peer whose control lane is full is
+/// stuck, and is disconnected rather than silently missing frames.
+#[tokio::test]
+async fn a_peer_whose_control_lane_is_full_is_disconnected() {
+    let mut actor = actor();
+    let host = join(&mut actor, Role::Host);
+    let mut member = join(&mut actor, Role::Member);
+    approve(&mut actor, member.peer_id, true).await;
+    member.received();
+    // Nobody drains the host's queue.
+    for _ in 0..1000 {
+        actor
+            .on_frame(member.peer_id, binary(MsgType::KeyConfirm, HOST))
+            .await;
+    }
+    assert!(host.out.is_closed(), "the stuck host is disconnected");
 }

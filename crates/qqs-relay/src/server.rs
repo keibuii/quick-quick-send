@@ -172,6 +172,7 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
             max_lifetime: config.room.max_room_lifetime.0,
             max_receivers: config.room.max_receivers,
             max_pake_failures: config.room.max_pake_failures,
+            max_pairing_frames: config.room.max_pairing_frames,
             max_concurrent_senders: config.room.max_concurrent_senders,
             max_invites: config.room.max_invites,
             files: FileLimits {

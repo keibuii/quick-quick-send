@@ -101,7 +101,7 @@ fn default_shared_code() -> bool {
     true
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct CreateRoomResponse {
     room_code: String,
     host_token: String,
@@ -110,6 +110,15 @@ pub struct CreateRoomResponse {
     wt_mode: WtMode,
     send_policy: SendPolicy,
     limits: Limits,
+}
+
+/// Leaves out the code and the token, which must never reach a log line.
+impl std::fmt::Debug for CreateRoomResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateRoomResponse")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 pub async fn create_room(

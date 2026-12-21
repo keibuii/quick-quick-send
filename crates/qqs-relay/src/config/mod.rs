@@ -146,7 +146,7 @@ pub struct Room {
     pub max_receivers: u32,
     pub max_room_egress: ByteSize,
     pub max_room_lifetime: Dur,
-    /// Room closes if no receiver joined within this time.
+    /// Room closes if the host approved no member within this time.
     pub idle_ttl: Dur,
     /// A disconnected peer keeps its seat this long, to resume.
     pub disconnect_grace: Dur,
@@ -154,6 +154,9 @@ pub struct Room {
     pub approval_timeout: Dur,
     /// After this many failed pairings the room stops admitting new peers.
     pub max_pake_failures: u32,
+    /// `PAKE_MSG` / `KEY_CONFIRM` frames a member may send before approval;
+    /// past that its connection is closed.
+    pub max_pairing_frames: u32,
     pub max_concurrent_senders: u32,
     pub max_invites: u32,
     pub default_send_policy: SendPolicy,

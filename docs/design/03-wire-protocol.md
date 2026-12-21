@@ -63,7 +63,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `HELLO` | client ↔ R | `protocol_version`, `capabilities` | Bản tin đầu tiên, thỏa thuận phiên bản |
-| `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect |
+| `0x02` | `JOIN_ROOM` | client → R | `room_code`, `role`, `device_name`, `host_token?`, `invite_id?`, `session_token?` | Vào phòng; `host_token` bắt buộc khi `role = host`; `invite_id` khi vào bằng lời mời riêng; `session_token` = reconnect. Relay làm sạch `device_name` trước khi báo cho người khác: bỏ ký tự điều khiển, ký tự vô hình và ký tự đổi chiều chữ, gộp khoảng trắng, tối đa 24 ký tự |
 | `0x03` | `ROOM_JOINED` | R → client | `peer_id`, `session_token`, `limits`, `send_policy`, `members?`, `idle_seconds_left?` | Xác nhận, cấp token reconnect, báo giới hạn & chính sách. `members` chỉ gửi cho host: `peer_id` các thành viên còn giữ chỗ; ai không có trong danh sách là đã rời. `idle_seconds_left` chỉ gửi cho host khi **chưa có ai vào phòng**: số giây còn lại trước khi phòng tự đóng (`idle_ttl`). Luôn là bản tin **đầu tiên** sau `JOIN_ROOM` (kể cả khi reconnect lúc phòng đang truyền) |
 | `0x04` | `PEER_JOINED` | R → H, M | `peer_id`, `device_name`, `invite_id?`, `reconnect` | Có thành viên vào / kết nối lại. Gửi cho thành viên thì luôn nói về **host** vừa quay lại (`peer_id = 1`, `device_name` rỗng) |
 | `0x05` | `PEER_LEFT` | R → H, M | `peer_id`, `reason`, `grace_seconds` | Thành viên rời / mất kết nối; `grace_seconds = 0` = đã bị xóa khỏi phòng. Gửi cho thành viên thì luôn nói về **host** đang vắng mặt, kèm số giây trước khi phòng đóng |
@@ -166,6 +166,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | `JOIN_ROOM` với `invite_id` không còn hiệu lực, hoặc không có `invite_id` khi `shared_code = false` | `ERROR INVITE_INVALID` |
 | Thành viên gửi bản tin chỉ host được gửi (`PEER_APPROVE`, `KICK`, `LOCK_ROOM`, `INVITE_UPDATE`, `CLOSE_ROOM`, `ROSTER`) | `ERROR PROTOCOL_VIOLATION`, kick |
 | Thành viên chưa được duyệt gửi bản tin ngoài `HELLO`, `PAKE_MSG`, `KEY_CONFIRM`, `PING` | `ERROR PROTOCOL_VIOLATION` |
+| Thành viên chưa được duyệt gửi `PAKE_MSG` / `KEY_CONFIRM` có payload > 64 B, hoặc quá `room.max_pairing_frames` frame ghép đôi | Đóng kết nối (không chuyển cho host) |
 | `FILE_ANNOUNCE` có `targets` vi phạm `send_policy` (vd thành viên gửi cho thành viên khác trong MVP), đích không ở trong phòng / chưa duyệt / là chính chủ file | `FILE_ANNOUNCE_ACK(ok = false, POLICY_VIOLATION)` |
 | Bản tin file từ peer không phải chủ file (`MANIFEST`, `KEY_WRAP`, `DATA_CHUNK`, `FILE_DONE`) | `ERROR PROTOCOL_VIOLATION` |
 | `KEY_WRAP` / `MANIFEST` tới peer không nằm trong `targets` (`MANIFEST` không có `file_id` dạng rõ: đích phải thuộc `targets` của ít nhất một file của người gửi) | `ERROR POLICY_VIOLATION` |

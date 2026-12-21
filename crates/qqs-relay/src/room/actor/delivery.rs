@@ -167,7 +167,11 @@ impl RoomActor {
         if wait.lag {
             self.mark_lagging(wait.peer, len);
         } else {
-            tracing::info!(room = %self.code, peer = wait.peer, "receiver stalled, disconnecting");
+            tracing::info!(
+                room = self.log_id,
+                peer = wait.peer,
+                "receiver stalled, disconnecting"
+            );
             peer.out.close();
         }
         Settled::Done

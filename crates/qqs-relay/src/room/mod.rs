@@ -7,6 +7,7 @@
 //! being read, which pushes back on the file owner.
 
 mod actor;
+pub(crate) mod device_name;
 mod heartbeat;
 mod inbound;
 mod limits;
@@ -19,6 +20,7 @@ pub use limits::{FileLimits, SaverLimits};
 pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings, SeatState};
 pub use token::Token;
 
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,7 +42,7 @@ pub struct RoomConfig {
     /// How long the owner is held back for a subscriber that takes no data at
     /// all while nobody else can be sent to; then its connection is closed.
     pub stall_timeout: Duration,
-    /// A room nobody joined as a member within this time closes.
+    /// A room whose host approved no member within this time closes.
     pub idle_ttl: Duration,
     /// A disconnected peer keeps its seat this long, to reconnect.
     pub disconnect_grace: Duration,
@@ -51,6 +53,8 @@ pub struct RoomConfig {
     pub max_receivers: u32,
     /// Unapproved members rejected or kicked before the room locks itself.
     pub max_pake_failures: u32,
+    /// `PAKE_MSG` / `KEY_CONFIRM` frames a member may send before approval.
+    pub max_pairing_frames: u32,
     /// Distinct file owners with a file still being sent.
     pub max_concurrent_senders: u32,
     /// Registered per-person invites not used yet.
@@ -83,7 +87,6 @@ struct RoomInit {
 pub struct ConnId(u64);
 
 /// The fields of `JOIN_ROOM` the room needs.
-#[derive(Debug)]
 pub struct JoinRequest {
     /// The network the connection comes from, for per-IP quotas.
     pub client: IpPrefix,
@@ -96,7 +99,6 @@ pub struct JoinRequest {
     pub session_token: Option<String>,
 }
 
-#[derive(Debug)]
 pub enum RoomCmd {
     Join {
         request: JoinRequest,
@@ -121,7 +123,7 @@ pub enum RoomCmd {
 }
 
 /// A successful `JOIN_ROOM`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Joined {
     pub peer_id: u32,
     pub conn: ConnId,
@@ -129,6 +131,53 @@ pub struct Joined {
     pub session_token: String,
     pub send_policy: SendPolicy,
     pub limits: Limits,
+}
+
+// The `Debug` impls below leave out tokens and device names, which must
+// never reach a log line, even through a `{:?}` added later.
+
+impl fmt::Debug for JoinRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinRequest")
+            .field("client", &self.client)
+            .field("role", &self.role)
+            .field("host_token", &self.host_token.as_ref().map(|_| ".."))
+            .field("invite", &self.invite_id.is_some())
+            .field("session_token", &self.session_token.as_ref().map(|_| ".."))
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for RoomCmd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Join { request, .. } => f.debug_tuple("Join").field(request).finish(),
+            Self::Frame {
+                from, conn, frame, ..
+            } => f
+                .debug_struct("Frame")
+                .field("from", from)
+                .field("conn", conn)
+                .field("msg_type", &frame.msg_type)
+                .finish_non_exhaustive(),
+            Self::CheckSeat { .. } => f.write_str("CheckSeat(..)"),
+            Self::Disconnected { peer, conn } => f
+                .debug_struct("Disconnected")
+                .field("peer", peer)
+                .field("conn", conn)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for Joined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Joined")
+            .field("peer_id", &self.peer_id)
+            .field("conn", &self.conn)
+            .field("send_policy", &self.send_policy)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -210,6 +259,7 @@ impl RoomConfig {
             max_lifetime: Duration::from_secs(3 * 3600),
             max_receivers: 5,
             max_pake_failures: 3,
+            max_pairing_frames: 8,
             max_concurrent_senders: 2,
             max_invites: 3,
             files: FileLimits {

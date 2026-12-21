@@ -94,7 +94,7 @@ impl RoomActor {
             peer.flow.lagging = true;
         }
         self.stats.add_skipped(len);
-        tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
+        tracing::debug!(room = self.log_id, peer = to, "subscriber lagging");
     }
 
     /// Step 1. Returns how many took the chunk, and who was full.
@@ -156,7 +156,7 @@ mod tests {
         let config = RoomConfig::for_tests();
         let quotas = Quotas::unlimited();
         let init = RoomInit::open();
-        let mut actor = RoomActor::new("t".into(), config, stats.clone(), quotas, init);
+        let mut actor = RoomActor::new(config, stats.clone(), quotas, init);
         let limit = 4 * (CHUNK as usize + 64);
         let (host_out, _host_rx) = outbound::channel(limit);
         std::mem::forget(_host_rx);

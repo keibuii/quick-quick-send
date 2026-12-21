@@ -120,6 +120,13 @@ async fn only_a_host_nobody_has_joined_is_told_when_the_room_closes() {
     let mut member = enter(&mut actor, request(Role::Member));
     assert_eq!(idle_left(&mut member), None);
     let mut host = enter(&mut actor, back(&host, Role::Host));
+    assert_eq!(
+        idle_left(&mut host),
+        Some(840),
+        "until the host lets someone in"
+    );
+    approve(&mut actor, member.peer_id, true).await;
+    let mut host = enter(&mut actor, back(&host, Role::Host));
     assert_eq!(idle_left(&mut host), None);
 }
 
