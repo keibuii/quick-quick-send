@@ -117,6 +117,23 @@ describe('keepalive', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect((await transport.closed).code).toBe(CLOSE_SILENT);
   });
+
+  // The relay drops a connection it hears nothing from, so a client that
+  // only receives (a file coming in, acks going to the host) must still ping.
+  it('pings on schedule while frames keep arriving', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    const clock = () => now;
+    const { transport, socket } = await connected(clock);
+    keepAlive(transport, { intervalMs: 300, timeoutMs: 900, now: clock });
+
+    for (let t = 100; t <= 600; t += 100) {
+      now = t;
+      socket.receive(new Uint8Array([1]));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(socket.sent.length).toBe(2);
+  });
 });
 
 describe('backoffDelay', () => {

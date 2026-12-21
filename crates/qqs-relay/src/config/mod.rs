@@ -81,6 +81,9 @@ pub struct Server {
 #[serde(deny_unknown_fields)]
 pub struct Transport {
     pub wt_mode: WtMode,
+    /// A connection that sends no frame for this long is closed; clients
+    /// `PING` every 15 s.
+    pub idle_timeout: Dur,
     pub quic: Quic,
 }
 
@@ -162,6 +165,9 @@ pub struct Capacity {
     pub per_receiver_queue: ByteSize,
     /// Total time a receiver may hold back the file owner before it is lagging.
     pub lag_timeout: Dur,
+    /// How long a receiver that takes no data at all may hold back the file
+    /// owner before its connection is closed.
+    pub stall_timeout: Dur,
     pub global_buffer: ByteSize,
 }
 
@@ -262,6 +268,8 @@ mod tests {
         assert_eq!(c.budget.monthly_egress, ByteSize(8_000_000_000_000));
         assert_eq!(c.room.max_room_lifetime, Dur(Duration::from_secs(3 * 3600)));
         assert_eq!(c.capacity.lag_timeout, Dur(Duration::from_secs(2)));
+        assert_eq!(c.capacity.stall_timeout, Dur(Duration::from_secs(30)));
+        assert_eq!(c.transport.idle_timeout, Dur(Duration::from_secs(45)));
         assert_eq!(c.bandwidth.global_egress, Bitrate(400_000_000));
         assert_eq!(c.bandwidth.global_egress.bytes_per_sec(), 50_000_000);
         assert_eq!(

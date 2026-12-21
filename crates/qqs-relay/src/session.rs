@@ -19,7 +19,8 @@ use crate::stats::Stats;
 /// Frames decoded by a transport, waiting for the session. Small so the
 /// transport stops reading when the room actor pauses.
 pub const INBOUND_CHANNEL: usize = 8;
-const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// For each handshake step: `HELLO`, then `JOIN_ROOM`.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
@@ -27,6 +28,8 @@ pub struct SessionConfig {
     pub stats: Arc<Stats>,
     pub quotas: Quotas,
     pub per_receiver_queue: usize,
+    /// A joined connection that sends nothing this long is closed.
+    pub idle_timeout: Duration,
 }
 
 /// How long a closing connection may take to write its last frames (such as
@@ -59,7 +62,7 @@ pub async fn run(
     if !handshake(&mut inbound, &out).await {
         return;
     }
-    let Some(frame) = inbound.recv().await else {
+    let Ok(Some(frame)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, inbound.recv()).await else {
         return;
     };
     let Ok(Message::Control(ControlMessage::JoinRoom(join))) = frame.message() else {
@@ -89,9 +92,9 @@ fn reply(out: &Outbound, frame: &Frame) {
     let _ = out.push_control(frame.to_bytes());
 }
 
-/// Waits up to [`HELLO_TIMEOUT`] for the client's `HELLO` and answers it.
+/// Waits up to [`HANDSHAKE_TIMEOUT`] for the client's `HELLO` and answers it.
 async fn handshake(inbound: &mut mpsc::Receiver<Frame>, out: &Outbound) -> bool {
-    let hello = tokio::time::timeout(HELLO_TIMEOUT, inbound.recv()).await;
+    let hello = tokio::time::timeout(HANDSHAKE_TIMEOUT, inbound.recv()).await;
     let Ok(Some(frame)) = hello else {
         return false;
     };
@@ -153,8 +156,9 @@ async fn enter_room(
     }
 }
 
-/// Hands every frame to the room until the client leaves, the room ends
-/// this connection (kick, close, reconnect elsewhere) or the room is gone.
+/// Hands every frame to the room until the client leaves or goes silent for
+/// `idle_timeout`, the room ends this connection (kick, close, reconnect
+/// elsewhere) or the room is gone.
 async fn forward(
     cfg: &SessionConfig,
     inbound: &mut mpsc::Receiver<Frame>,
@@ -164,10 +168,13 @@ async fn forward(
 ) {
     loop {
         let frame = tokio::select! {
-            frame = inbound.recv() => frame,
-            () = out.closed() => None,
+            frame = tokio::time::timeout(cfg.idle_timeout, inbound.recv()) => frame,
+            () = out.closed() => Ok(None),
         };
-        let Some(frame) = frame else {
+        let Ok(Some(frame)) = frame else {
+            // Closed before telling the room, so a room waiting on this
+            // peer's queue sees it gone even while it handles nothing else.
+            out.close();
             return;
         };
         cfg.stats

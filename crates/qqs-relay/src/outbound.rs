@@ -154,6 +154,8 @@ impl Outbound {
     /// queued (such as `ROOM_CLOSED`), drops queued data and stops.
     pub fn close(&self) {
         self.shutdown.request();
+        // Wakes the room if it waits for room in this queue.
+        self.drained.notify_waiters();
     }
 
     /// Resolves once [`close`](Self::close) was called on any handle.

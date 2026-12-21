@@ -1,5 +1,7 @@
-// PING on a quiet connection, and close it when nothing arrives for too long:
-// a phone switching Wi-Fi ↔ 4G often leaves a socket that never reports close.
+// PING every interval, and close the connection when nothing arrives for too
+// long: a phone switching Wi-Fi ↔ 4G often leaves a socket that never reports
+// close. The relay does the same on its side, so the PING goes out even while
+// frames keep arriving (a client that only receives would look dead to it).
 
 import { encodeFrame, encodeMessage } from '../protocol';
 import type { Transport } from './transport';
@@ -19,12 +21,14 @@ export const CLOSE_SILENT = 4000;
 /** Runs until the transport closes. */
 export function keepAlive(transport: Transport, options: Partial<KeepaliveOptions> = {}): void {
   const { intervalMs, timeoutMs, now } = { ...DEFAULTS, ...options };
+  let lastPingAt = now();
   const timer = setInterval(() => {
-    const silence = now() - transport.lastReceivedAt;
-    if (silence >= timeoutMs) {
+    const at = now();
+    if (at - transport.lastReceivedAt >= timeoutMs) {
       transport.close(CLOSE_SILENT, 'no traffic');
-    } else if (silence >= intervalMs) {
-      const ping = encodeMessage(0, { type: 'PING', body: { ts: now() } });
+    } else if (at - lastPingAt >= intervalMs) {
+      lastPingAt = at;
+      const ping = encodeMessage(0, { type: 'PING', body: { ts: at } });
       transport.sendControl(encodeFrame(ping)).catch(() => undefined);
     }
   }, intervalMs / 3);

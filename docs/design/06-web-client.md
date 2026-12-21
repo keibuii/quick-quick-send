@@ -66,7 +66,7 @@ interface Transport {
 * Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md): **WS mặc định**, không chạy đua. Dùng WT chỉ khi `wt_mode` của relay cho phép (`opt_in` → người dùng đã bật "Mạng yếu: thử QUIC"), trình duyệt có `WebTransport`, **không phải iOS/WebKit**, và thiết bị chưa bị ghi nhớ "WT hỏng".
 * WT không kết nối được trong ~3 s → dùng WS cho phiên đó.
 * Mất kết nối → reconnect với backoff (0,5 s → 8 s, có jitter; kết nối sống ≥ 10 s thì backoff về lại 0,5 s), gửi `JOIN_ROOM` kèm `session_token`.
-* Keepalive: im lặng ≥ 15 s → gửi `PING`; không nhận được frame nào trong 45 s → tự đóng (mã `4000`) rồi reconnect. Cần thiết vì khi điện thoại đổi Wi-Fi ↔ 4G, socket cũ thường không bao giờ báo `close`.
+* Keepalive: gửi `PING` đều mỗi 15 s, kể cả khi vẫn đang nhận frame (relay đóng kết nối không gửi gì trong `transport.idle_timeout` = 45 s, nên client chỉ nhận cũng phải ping); không nhận được frame nào trong 45 s → tự đóng (mã `4000`) rồi reconnect. Cần thiết vì khi điện thoại đổi Wi-Fi ↔ 4G, socket cũ thường không bao giờ báo `close`.
 * `WebTransportConn` giữ uni stream dữ liệu **mở suốt phiên**, chỉ kết thúc bằng `WebTransport.close()`; không bao giờ `writer.close()` stream gửi giữa phiên (lỗi WebKit iOS, xem [03-wire-protocol](03-wire-protocol.md#ánh-xạ-lên-transport)).
 * Theo dõi `transport.closed`: khi phiên WT chết, hủy ngay mọi `sendData` / chờ đang treo, reconnect (ưu tiên WS nếu WT vừa chết giữa phiên), rồi resume. Lần đầu WT chết giữa phiên trên một thiết bị → ghi nhớ dùng WS.
 

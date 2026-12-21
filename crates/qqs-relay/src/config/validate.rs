@@ -93,6 +93,8 @@ impl Config {
             ("room.idle_ttl", room.idle_ttl),
             ("room.disconnect_grace", room.disconnect_grace),
             ("capacity.lag_timeout", self.capacity.lag_timeout),
+            ("capacity.stall_timeout", self.capacity.stall_timeout),
+            ("transport.idle_timeout", self.transport.idle_timeout),
             ("budget.persist_interval", self.budget.persist_interval),
             (
                 "transport.quic.max_idle_timeout",
@@ -102,6 +104,10 @@ impl Config {
         ] {
             p.check(!d.0.is_zero(), &format!("{name} must be > 0"));
         }
+        p.check(
+            self.capacity.lag_timeout < self.capacity.stall_timeout,
+            "capacity.lag_timeout must be < capacity.stall_timeout",
+        );
         p.check(
             room.idle_ttl <= room.max_room_lifetime,
             "room.idle_ttl must be <= room.max_room_lifetime",

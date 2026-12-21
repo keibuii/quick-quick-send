@@ -16,6 +16,7 @@ metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # only these networks
 
 [transport]
 wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: only when the user enables "poor network: try QUIC"
+idle_timeout = "45s"                # a connection that sends nothing this long is closed; clients PING every 15 s
 
 [runtime]
 worker_threads = 1                  # 1 Arm OCPU = 1 physical core; more threads do not help
@@ -48,6 +49,7 @@ max_rooms                 = 1000    # a 4-digit room code allows 10 000; lower f
 max_active_transfer_rooms = 20      # rooms moving data right now; above this → SERVER_BUSY
 per_receiver_queue        = "4MiB"
 lag_timeout               = "2s"    # total time one receiver may hold back the file owner before it is marked lagging
+stall_timeout             = "30s"   # a lone receiver that takes no data this long is disconnected (it may reconnect and resume)
 global_buffer             = "2GiB"  # leaves RAM for the OS, kernel UDP/TCP buffers and QUIC
 
 [bandwidth]

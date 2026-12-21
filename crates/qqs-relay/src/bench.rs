@@ -30,6 +30,9 @@ const WT_KEEP_ALIVE: Duration = Duration::from_secs(3);
 /// Short, so seats of finished load-test runs are released quickly.
 const DISCONNECT_GRACE: Duration = Duration::from_secs(5);
 const MAX_LIFETIME: Duration = Duration::from_secs(24 * 3600);
+/// Simulated receivers send nothing until the file is done, and a benchmark
+/// measures throughput, not dead-peer detection.
+const BENCH_IDLE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, clap::Args)]
 pub struct BenchArgs {
@@ -79,6 +82,7 @@ pub async fn run(args: BenchArgs) -> anyhow::Result<()> {
         stats: stats.clone(),
         quotas,
         per_receiver_queue: args.per_receiver_queue,
+        idle_timeout: BENCH_IDLE_TIMEOUT,
     };
     let tls = Tls::self_signed(&args.cert_sans).await?;
     let wt_endpoint = Endpoint::server(
@@ -123,6 +127,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
     let config = RegistryConfig {
         room: RoomConfig {
             lag_timeout: Duration::from_millis(args.lag_timeout_ms),
+            stall_timeout: BENCH_IDLE_TIMEOUT,
             idle_ttl: IDLE_TTL,
             disconnect_grace: DISCONNECT_GRACE,
             max_lifetime: MAX_LIFETIME,
