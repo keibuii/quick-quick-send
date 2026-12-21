@@ -78,7 +78,10 @@ caddy() {
 $(setting QQS_DOMAIN) {
 	@relay path /api/* /v1/*
 	handle @relay {
-		reverse_proxy $relay
+		# A Caddy reload would otherwise drop every transfer at once.
+		reverse_proxy $relay {
+			stream_close_delay 5m
+		}
 	}
 	handle {
 		reverse_proxy $web
