@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { utf8 } from '../../lib/bytes';
-import { loadPake, memberPakePayload, PAKE_MODE, parseMemberPakePayload, startPake } from './pake';
+import { loadPake, PAKE_MODE, pakeRequest, parsePakeRequest, startPake } from './pake';
 import {
   derivePairKeys,
   keyConfirm,
   pairingContext,
+  pakeCommitment,
   transcript,
   verifyKeyConfirm,
 } from './pairing';
@@ -54,9 +55,6 @@ describe('SPAKE2', () => {
     if (!hostKey.ok || !memberKey.ok) {
       throw new Error('SPAKE2 failed');
     }
-    const memberPayload = memberPakePayload(PAKE_MODE.roomSecret, member.message);
-    expect(parseMemberPakePayload(memberPayload)?.mode).toBe(PAKE_MODE.roomSecret);
-
     const context = pairingContext('4821', 2, '');
     const [hostKeys, memberKeys] = await Promise.all([
       derivePairKeys(hostKey.value, context),
@@ -64,18 +62,24 @@ describe('SPAKE2', () => {
     ]);
     expect(sasEmoji(hostKeys.sasSeed)).toEqual(sasEmoji(memberKeys.sasSeed));
 
-    const hash = await transcript(context, host.message, memberPayload);
+    const commit = await pakeCommitment(context, host.message);
+    const messages = {
+      mode: PAKE_MODE.roomSecret,
+      commit,
+      spake2Member: member.message,
+      spake2Host: host.message,
+    };
+    const hash = await transcript(context, messages);
     const fromMember = await keyConfirm(memberKeys.confirmMember, hash);
     expect(await verifyKeyConfirm(hostKeys.confirmMember, hash, fromMember)).toBe(true);
   });
 });
 
-describe('PAKE_MSG payload', () => {
-  it('refuses unknown modes and bad lengths', () => {
-    const message = new Uint8Array(33);
-    expect(parseMemberPakePayload(memberPakePayload(PAKE_MODE.pin, message))).not.toBeNull();
-    expect(parseMemberPakePayload(Uint8Array.of(0x04, ...message))).toBeNull();
-    expect(parseMemberPakePayload(Uint8Array.of(0x01, ...message, 0))).toBeNull();
+describe('pairing request', () => {
+  it('carries the mode alone and refuses anything else', () => {
+    expect(parsePakeRequest(pakeRequest(PAKE_MODE.pin))).toBe(PAKE_MODE.pin);
+    expect(parsePakeRequest(Uint8Array.of(0x04))).toBeNull();
+    expect(parsePakeRequest(Uint8Array.of(0x01, 0))).toBeNull();
   });
 });
 

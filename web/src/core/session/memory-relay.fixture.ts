@@ -44,7 +44,7 @@ export class MemoryRelay {
     let peerId = 0;
     transport.onSend = (sent) => {
       if (sent.message.type === 'HELLO') {
-        const body = { protocol_version: 1, capabilities: ['ws'] };
+        const body = { protocol_version: 2, capabilities: ['ws'] };
         transport.deliver(0, { type: 'HELLO', body });
       } else if (sent.message.type === 'JOIN_ROOM') {
         peerId = this.join(transport, sent.message.body);

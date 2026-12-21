@@ -7,7 +7,7 @@ import { decodeError, type DecodeError } from './errors';
 import { requiresEncryptedFlag } from './msg-type';
 
 export const HEADER_LEN = 12;
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 /** Spec default for `control_frame_max`; the real value comes from the relay. */
 export const DEFAULT_CONTROL_FRAME_MAX = 64 * 1024;
 /** DATA_CHUNK payload beyond `chunk_size`: file_id + chunk_index + tag (36), rounded up. */

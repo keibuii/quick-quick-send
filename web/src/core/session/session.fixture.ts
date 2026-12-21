@@ -85,7 +85,7 @@ export class ScriptedTransport implements Transport {
 export function relayHandshake(transport: ScriptedTransport, peerId: number, token: string) {
   transport.onSend = ({ message }) => {
     if (message.type === 'HELLO') {
-      transport.deliver(0, { type: 'HELLO', body: { protocol_version: 1, capabilities: ['ws'] } });
+      transport.deliver(0, { type: 'HELLO', body: { protocol_version: 2, capabilities: ['ws'] } });
     }
     if (message.type === 'JOIN_ROOM') {
       transport.deliver(0, {

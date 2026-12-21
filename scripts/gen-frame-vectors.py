@@ -33,7 +33,10 @@ FILE_ID = bytes(range(16))
 FILE_ID_HEX = FILE_ID.hex()
 
 
-def header(msg_type: int, flags: int, length: int, peer_id: int, version: int = 1, reserved: int = 0) -> bytes:
+PROTOCOL_VERSION = 2
+
+
+def header(msg_type: int, flags: int, length: int, peer_id: int, version: int = PROTOCOL_VERSION, reserved: int = 0) -> bytes:
     return struct.pack(">BBBBII", version, msg_type, flags, reserved, length, peer_id)
 
 
@@ -81,7 +84,7 @@ LIMITS = {"mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 2
 
 # --- Session & room -------------------------------------------------------
 ok_json("hello_client", "HELLO", 0,
-        {"protocol_version": 1, "capabilities": ["wt", "ws", "resume", "invites", "member-send"],
+        {"protocol_version": PROTOCOL_VERSION, "capabilities": ["wt", "ws", "resume", "invites", "member-send"],
          "client": "qqs-web/0.1.0"})
 ok_json("join_room_host", "JOIN_ROOM", 0,
         {"room_code": "4821", "role": "host", "device_name": "MacBook của Huy",
@@ -117,8 +120,12 @@ ok_json("pong", "PONG", 0, {"ts": 1765951200000})
 ok_json("unknown_json_field_ignored", "LOCK_ROOM", 0, {"locked": False, "future_field": [1, 2]})
 
 # --- Pairing & identity (binary) -----------------------------------------
-pake = bytes([0x03]) + pattern(33, 0x40)
-ok("pake_msg_invite_mode", "PAKE_MSG", 1, pake, {"raw": pake.hex()})
+# The codec carries PAKE_MSG payloads as they are; the four steps of
+# crypto-spec §3 differ only in length.
+pake_request = bytes([0x03])
+ok("pake_msg_request", "PAKE_MSG", 1, pake_request, {"raw": pake_request.hex()})
+pake = pattern(33, 0x40)
+ok("pake_msg_spake2", "PAKE_MSG", 1, pake, {"raw": pake.hex()})
 mac = pattern(32, 0x80)
 ok("key_confirm", "KEY_CONFIRM", 3, mac, {"mac": mac.hex()})
 ident = pattern(12 + 65 + 16, 0x10)
@@ -161,9 +168,9 @@ ok_json("error_rate_limited", "ERROR", 0,
         {"code": "RATE_LIMITED", "message": "slow down", "retry_after": 30})
 
 # --- Invalid: framing (fatal, connection closes) ---------------------------
-hello = js({"protocol_version": 1, "capabilities": []})
+hello = js({"protocol_version": PROTOCOL_VERSION, "capabilities": []})
 bad("truncated_header", header(MSG["PING"], 0, 2, 0)[:7], "truncated_header", "frame")
-bad("unsupported_version", header(MSG["HELLO"], 0, len(hello), 0, version=2) + hello,
+bad("unsupported_version", header(MSG["HELLO"], 0, len(hello), 0, version=PROTOCOL_VERSION + 1) + hello,
     "unsupported_version", "frame")
 bad("reserved_nonzero", header(MSG["HELLO"], 0, len(hello), 0, reserved=1) + hello,
     "reserved_nonzero", "frame")

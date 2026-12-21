@@ -72,6 +72,8 @@ export class MemberLink {
     const result = await this.pairing.onPakeMsg(raw);
     if (!result.ok) {
       this.fail(result.error);
+    } else if (result.value !== null) {
+      await this.deps.send(HOST_PEER_ID, result.value);
     }
   }
 

@@ -14,17 +14,26 @@ export {
   wrapFileKey,
 } from './file-key';
 export type { Direction, UnwrapError } from './file-key';
-export { loadPake, memberPakePayload, PAKE_MODE, parseMemberPakePayload, startPake } from './pake';
+export {
+  loadPake,
+  PAKE_COMMIT_LEN,
+  PAKE_MODE,
+  pakeRequest,
+  parsePakeRequest,
+  SPAKE2_MESSAGE_LEN,
+  startPake,
+} from './pake';
 export type { PakeExchange, PakeMode, PakeRole } from './pake';
 export {
   derivePairKeys,
   importPairKey,
   keyConfirm,
   pairingContext,
+  pakeCommitment,
   transcript,
   verifyKeyConfirm,
 } from './pairing';
-export type { PairKeys } from './pairing';
+export type { PairKeys, PakeMessages } from './pairing';
 export { generateInviteId, generatePin, generateSecret, parseSecret, toBase64Url } from './random';
 export { SAS_EMOJI, sasEmoji } from './sas';
 export { generateStorageKey, openFileKeyFromStorage, sealFileKeyForStorage } from './storage-key';

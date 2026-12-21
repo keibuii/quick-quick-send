@@ -15,3 +15,4 @@ Mỗi quyết định kiến trúc quan trọng được ghi thành một file `
 | [0009](0009-websocket-default-webtransport-opt-in.md) | WebSocket mặc định, WebTransport bật có điều kiện (`transport.wt_mode`) | Accepted |
 | [0010](0010-room-actor-never-waits-while-handling-a-command.md) | Room actor không chờ trong lúc xử lý một lệnh: dữ liệu chờ, actor thì không | Accepted |
 | [0011](0011-defer-webtransport.md) | Hoãn WebTransport: `wt_mode = "off"` mặc định tới khi listener WT được gia cố | Accepted |
+| [0012](0012-host-commits-before-the-member-speaks.md) | Host cam kết bản tin SPAKE2 trước khi thành viên gửi bản tin của mình (SAS không thử lại được) | Accepted |

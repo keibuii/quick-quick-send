@@ -2,7 +2,7 @@
 //! Runs protocol/test-vectors/crypto/pairing.json.
 
 use qqs_crypto_wasm::pake::{Pake, Role};
-use qqs_crypto_wasm::schedule::{self, SAS_EMOJI};
+use qqs_crypto_wasm::schedule::{self, PakeMessages, SAS_EMOJI};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -14,6 +14,7 @@ struct Doc {
 #[derive(Deserialize)]
 struct Case {
     name: String,
+    mode: u8,
     room_code: String,
     peer_id: u32,
     invite_id: String,
@@ -26,6 +27,7 @@ struct Case {
 #[derive(Deserialize)]
 struct Expected {
     context: String,
+    commit: String,
     pair_key: String,
     confirm_host: String,
     confirm_member: String,
@@ -67,11 +69,16 @@ fn key_schedule_matches_vectors() {
             c.name
         );
         assert_eq!(hex::encode(keys.sas_seed), e.sas_seed, "{}", c.name);
-        let t = schedule::transcript(
-            &ctx,
-            &hex::decode(&c.pake_msg_host).unwrap(),
-            &hex::decode(&c.pake_msg_member).unwrap(),
-        );
+        let spake2_host = hex::decode(&c.pake_msg_host).unwrap();
+        let commit = schedule::commitment(&ctx, &spake2_host);
+        assert_eq!(hex::encode(commit), e.commit, "{}", c.name);
+        let messages = PakeMessages {
+            mode: c.mode,
+            commit: &commit,
+            spake2_member: &hex::decode(&c.pake_msg_member).unwrap(),
+            spake2_host: &spake2_host,
+        };
+        let t = schedule::transcript(&ctx, messages);
         assert_eq!(hex::encode(t), e.transcript, "{}", c.name);
         let host_mac = schedule::key_confirm(&keys.confirm_host, &t);
         assert_eq!(hex::encode(host_mac), e.key_confirm_host, "{}", c.name);
@@ -111,12 +118,21 @@ fn end_to_end_pairing_agrees() {
     let mut host = Pake::start(Role::Host, pin);
     let mut member = Pake::start(Role::Member, pin);
     let msg_host = host.message().to_vec();
-    let msg_member: Vec<u8> = [&[0x01][..], member.message()].concat(); // mode 0x01 prefix
+    let msg_member = member.message().to_vec();
     let ctx = schedule::context("4821", 2, "");
-    let kh = schedule::derive(&host.finish(&msg_member[1..]).unwrap(), &ctx);
+    let commit = schedule::commitment(&ctx, &msg_host);
+    let kh = schedule::derive(&host.finish(&msg_member).unwrap(), &ctx);
+    // The member opens the commitment before using the host's message.
+    assert_eq!(schedule::commitment(&ctx, &msg_host), commit);
     let km = schedule::derive(&member.finish(&msg_host).unwrap(), &ctx);
     assert_eq!(kh, km);
-    let t = schedule::transcript(&ctx, &msg_host, &msg_member);
+    let messages = PakeMessages {
+        mode: 0x01,
+        commit: &commit,
+        spake2_member: &msg_member,
+        spake2_host: &msg_host,
+    };
+    let t = schedule::transcript(&ctx, messages);
     let from_member = schedule::key_confirm(&km.confirm_member, &t);
     assert!(schedule::verify_key_confirm(
         &kh.confirm_member,

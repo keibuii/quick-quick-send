@@ -62,14 +62,36 @@ pub fn derive(k_pake: &[u8; 32], context: &[u8]) -> PairKeys {
     keys
 }
 
-/// `SHA-256(context || pake_msg_host || pake_msg_member)`, with both
-/// `PAKE_MSG` payloads exactly as sent (the member's includes the mode byte).
+/// The host's `PAKE_MSG` before it sees the member's SPAKE2 message:
+/// `SHA-256("qqs/v1/pake-commit" || context || spake2_host)` (ADR-0012).
 #[must_use]
-pub fn transcript(context: &[u8], pake_msg_host: &[u8], pake_msg_member: &[u8]) -> [u8; 32] {
+pub fn commitment(context: &[u8], spake2_host: &[u8]) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(b"qqs/v1/pake-commit")
+        .chain_update(context)
+        .chain_update(spake2_host)
+        .finalize()
+        .into()
+}
+
+/// The four `PAKE_MSG` payloads, exactly as sent and in that order.
+#[derive(Debug, Clone, Copy)]
+pub struct PakeMessages<'a> {
+    pub mode: u8,
+    pub commit: &'a [u8; 32],
+    pub spake2_member: &'a [u8],
+    pub spake2_host: &'a [u8],
+}
+
+/// `SHA-256(context || mode || commit || spake2_member || spake2_host)`.
+#[must_use]
+pub fn transcript(context: &[u8], messages: PakeMessages<'_>) -> [u8; 32] {
     Sha256::new()
         .chain_update(context)
-        .chain_update(pake_msg_host)
-        .chain_update(pake_msg_member)
+        .chain_update([messages.mode])
+        .chain_update(messages.commit)
+        .chain_update(messages.spake2_member)
+        .chain_update(messages.spake2_host)
         .finalize()
         .into()
 }

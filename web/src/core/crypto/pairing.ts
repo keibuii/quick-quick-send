@@ -62,13 +62,27 @@ function importHmacKey(raw: Bytes): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', raw, algorithm, false, ['sign', 'verify']);
 }
 
-/** `SHA-256(context ‖ pake_msg_host ‖ pake_msg_member)`, payloads exactly as sent. */
-export async function transcript(context: Bytes, hostPayload: Bytes, memberPayload: Bytes) {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    concatBytes(context, hostPayload, memberPayload),
-  );
-  return new Uint8Array(digest);
+/**
+ * The host's PAKE_MSG before it sees the member's SPAKE2 message (ADR-0012):
+ * `SHA-256("qqs/v1/pake-commit" ‖ context ‖ spake2_host)`.
+ */
+export async function pakeCommitment(context: Bytes, spake2Host: Bytes): Promise<Bytes> {
+  const input = concatBytes(utf8('qqs/v1/pake-commit'), context, spake2Host);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+}
+
+/** The four PAKE_MSG payloads, exactly as sent and in that order. */
+export interface PakeMessages {
+  mode: number;
+  commit: Bytes;
+  spake2Member: Bytes;
+  spake2Host: Bytes;
+}
+
+/** `SHA-256(context ‖ mode ‖ commit ‖ spake2_member ‖ spake2_host)`. */
+export async function transcript(context: Bytes, m: PakeMessages): Promise<Bytes> {
+  const input = concatBytes(context, Uint8Array.of(m.mode), m.commit, m.spake2Member, m.spake2Host);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', input));
 }
 
 /** KEY_CONFIRM payload: `HMAC(confirm_key, transcript)`. */

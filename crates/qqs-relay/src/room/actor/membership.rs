@@ -13,7 +13,7 @@ use crate::quota::{IpPrefix, Ipv6Blocks};
 use crate::room::limits::whole_seconds;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
-/// A member's `PAKE_MSG` is 34 bytes and `KEY_CONFIRM` 32 (crypto-spec §3);
+/// A member's `PAKE_MSG` is at most 33 bytes and `KEY_CONFIRM` 32 (crypto-spec §3);
 /// the slack leaves room for the pairing to grow without a relay change.
 const PAIRING_PAYLOAD_MAX: usize = 64;
 

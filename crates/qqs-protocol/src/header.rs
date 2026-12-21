@@ -10,7 +10,7 @@ use crate::msg_type::MsgType;
 pub const HEADER_LEN: usize = 12;
 
 /// The only header `version` this codec speaks.
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 
 /// Spec default for `control_frame_max` (64 KiB). The relay reads the real value from config.
 pub const DEFAULT_CONTROL_FRAME_MAX: u32 = 64 * 1024;
@@ -182,7 +182,7 @@ mod tests {
     fn header_round_trips() {
         let h = header(MsgType::DataChunk, 1_048_612);
         let b = bytes(&h);
-        assert_eq!(b, [1, 0x25, 1, 0, 0x00, 0x10, 0x00, 0x24, 0, 0, 0, 7]);
+        assert_eq!(b, [2, 0x25, 1, 0, 0x00, 0x10, 0x00, 0x24, 0, 0, 0, 7]);
         assert_eq!(FrameHeader::decode(&b, &LIMITS), Ok(h));
     }
 
@@ -197,12 +197,13 @@ mod tests {
     #[test]
     fn rejects_bad_version_reserved_and_flags() {
         let mut b = bytes(&header(MsgType::Ping, 2));
-        b[0] = 2;
+        // Version 1 paired without the host's commitment (ADR-0012).
+        b[0] = 1;
         assert_eq!(
             FrameHeader::decode(&b, &LIMITS),
-            Err(DecodeError::UnsupportedVersion(2))
+            Err(DecodeError::UnsupportedVersion(1))
         );
-        b[0] = 1;
+        b[0] = PROTOCOL_VERSION;
         b[3] = 9;
         assert_eq!(
             FrameHeader::decode(&b, &LIMITS),

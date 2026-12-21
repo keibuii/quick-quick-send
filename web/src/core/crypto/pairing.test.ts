@@ -7,6 +7,7 @@ import {
   hkdf,
   keyConfirm,
   pairingContext,
+  pakeCommitment,
   transcript,
   verifyKeyConfirm,
 } from './pairing';
@@ -37,7 +38,16 @@ describe('pairing key schedule', () => {
     expect(sasIndices(keys.sasSeed)).toEqual(expected.sas_indices);
     expect(sasEmoji(keys.sasSeed)).toEqual(expected.sas_emoji);
 
-    const hash = await transcript(context, hex(vector.pake_msg_host), hex(vector.pake_msg_member));
+    const spake2Host = hex(vector.pake_msg_host);
+    const commit = await pakeCommitment(context, spake2Host);
+    expect(toHex(commit)).toBe(expected.commit);
+    const messages = {
+      mode: vector.mode,
+      commit,
+      spake2Member: hex(vector.pake_msg_member),
+      spake2Host,
+    };
+    const hash = await transcript(context, messages);
     expect(toHex(hash)).toBe(expected.transcript);
     const fromHost = await keyConfirm(keys.confirmHost, hash);
     const fromMember = await keyConfirm(keys.confirmMember, hash);
