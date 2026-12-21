@@ -64,7 +64,7 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 
 ## Giám sát
 * **Metrics:** số phòng / phòng đang truyền, người nhận mỗi phòng, kết nối theo transport (WT/WS), throughput vào/ra, CPU, bộ nhớ hàng đợi, số người "tụt lại", số lần bù chunk, PAKE thất bại, vượt quota theo loại, **egress đã dùng trong ngày/tháng và chế độ ngân sách hiện hành**.
-* **Cảnh báo:** egress tháng đạt 70% / 80% / 100% (`qqs_budget_monthly_egress_bytes` so với `qqs_budget_monthly_limit_bytes`), relay không trả lời / trả lời lại, mỗi thay đổi báo một lần. Với Docker: `./qqs.sh alert` chạy bằng cron, gửi tới một topic ntfy (`alert-url`), xem [deploy/docker](../../deploy/docker/README.md#alerts). Chưa có: CPU > 80% kéo dài.
+* **Cảnh báo:** relay hoặc cả máy ngừng hoạt động. Với Docker: cron chạy `./qqs.sh healthcheck` mỗi 5 phút, ping một check của healthchecks.io (`healthcheck-url`); relay không trả lời `/healthz` thì gửi `/fail`, còn máy chết thì ping ngừng, healthchecks.io đều báo ([deploy/docker](../../deploy/docker/README.md#health-checks)). Chưa có: egress tháng đạt 70% / 80% / 100% (số liệu đã có trong `/metrics`: `qqs_budget_monthly_egress_bytes`, `qqs_budget_monthly_limit_bytes`), CPU > 80% kéo dài.
 
 ## Checklist triển khai lần đầu
 
@@ -75,4 +75,4 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 5. Cài chứng chỉ Let's Encrypt (certbot standalone / DNS-01), cấu hình hook nạp lại cert.
 6. Copy binary `aarch64` + `relay.toml` (từ `config/relay.example.toml`), cài service `deploy/systemd/`.
 7. Kiểm tra: `curl https://relay.<domain>/healthz`, kết nối WT và WS từ trình duyệt, `/metrics`.
-8. Cấu hình cảnh báo: CPU > 80%, egress tháng 70 / 80 / 100%, relay down.
+8. Cấu hình cảnh báo: relay down qua healthchecks.io (`./qqs.sh healthcheck` trong cron); sau này thêm egress tháng 70 / 80 / 100%, CPU > 80%.
