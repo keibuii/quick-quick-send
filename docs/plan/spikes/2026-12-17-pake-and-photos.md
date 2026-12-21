@@ -2,7 +2,7 @@
 
 Mục tiêu ([roadmap 0.4](../roadmap.md#giai-đoạn-0--đặc-tả-spike--benchmark-57-ngày)): SPAKE2 chạy được trong trình duyệt di động, 2 bên ra cùng khóa và cùng SAS; xem picker ảnh trên iOS / Android có sửa file không.
 
-Code: crate `crates/qqs-crypto-wasm` (trên `main`); trang thử `spikes/pake-wasm/` trên nhánh `spike/pake-wasm` (không merge). Trang chạy cả 2 phía ghép đôi trong cùng một trang và tự gửi kết quả về máy Mac (không gửi tên file, không ghi IP).
+Code: crate `crates/qqs-crypto-wasm` (trên `main`); trang thử `spikes/pake-wasm/` nằm trên nhánh `spike/pake-wasm` (không merge), nay đã xóa vì nó theo luồng ghép đôi trước [ADR-0012](../../adr/0012-host-commits-before-the-member-speaks.md). Trang chạy cả 2 phía ghép đôi trong cùng một trang và tự gửi kết quả về máy Mac (không gửi tên file, không ghi IP).
 
 ## Cách làm
 * `spake2` 0.4 (RustCrypto, Ed25519) → `wasm32-unknown-unknown` → `wasm-bindgen --target web`. Chỉ export lớp `Pake` (`new(role, password)`, `message`, `finish`); HKDF / HMAC / SHA-256 / SAS làm bằng Web Crypto, đúng [crypto-spec §1](../../security/crypto-spec.md#1-primitive--thư-viện).
