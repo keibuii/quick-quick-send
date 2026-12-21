@@ -118,6 +118,7 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 ## Kiểm tra ở nhiều lớp
 1. **Client (trải nghiệm):** app của host chặn file vượt giới hạn **ngay khi chọn file** và báo rõ lý do ("File tối đa 2 GB"), không đợi upload rồi mới lỗi.
 2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `FILE_ANNOUNCE_ACK(ok = false, code)` kèm mã lỗi bên dưới, file không được phép gửi. Số file và tổng dung lượng cộng dồn trên cả đời phòng.
+   * Phòng chưa có file nào đang gửi thì cần một chỗ trong `max_active_transfer_rooms`; hết chỗ, hoặc dữ liệu đang chờ trong hàng đợi của mọi người nhận đã chạm `global_buffer`, → `SERVER_BUSY`. Phòng trả chỗ khi không còn file nào đang gửi (sau `FILE_DONE` / `CANCEL` / file bị dừng / chủ file rời đi). Phòng đang truyền vẫn announce thêm file được: chỉ chặn việc *bắt đầu* truyền, không cắt ngang. `/metrics` có `qqs_transfer_rooms` và `qqs_buffered_bytes`.
 3. **Relay trong lúc truyền (không tin client):**
    * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
    * Đếm byte upload thực tế (phần mã hóa của `DATA_CHUNK`, không tính tag) và byte gửi ra (egress, cả frame) theo phòng, theo IP của chủ file và theo ngày/tháng của server.

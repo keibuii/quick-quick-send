@@ -11,6 +11,7 @@ use qqs_protocol::{ControlMessage, ErrorCode, FileAnnounce, FileAnnounceAck, Fra
 use super::RoomActor;
 use super::files::FileEntry;
 use super::usage::RoomUsage;
+use crate::quota::Busy;
 use crate::room::FileLimits;
 use crate::room::policy::{self, Denied, Party};
 
@@ -35,7 +36,7 @@ impl RoomActor {
         self.send_control(from, &Frame::control(0, &ack));
     }
 
-    fn admit(&self, from: u32, announce: &FileAnnounce, targets: &[u32]) -> Result<(), Denied> {
+    fn admit(&mut self, from: u32, announce: &FileAnnounce, targets: &[u32]) -> Result<(), Denied> {
         if self.files.contains_key(&announce.file_id) {
             return Err(refused(
                 ErrorCode::ProtocolViolation,
@@ -50,7 +51,32 @@ impl RoomActor {
         policy::check_targets(self.settings.send_policy, from, owner, &parties)?;
         check_limits(&self.config.files, &self.usage, announce)?;
         self.check_senders(from)?;
+        self.claim_transfer_slot()?;
         self.reserve_ip_quota(from, announce.size, targets.len())
+    }
+
+    /// A room starting to move data needs one of the relay's transfer slots.
+    /// A slot taken here for a file then refused is given back after this
+    /// command, with every other idle one.
+    fn claim_transfer_slot(&mut self) -> Result<(), Denied> {
+        if self.transfer_slot.is_none() {
+            let slot = self.quotas.transfers.start().map_err(|busy| {
+                let reason = match busy {
+                    Busy::TooManyRooms => "too many rooms transferring",
+                    Busy::BufferFull => "relay buffers are full",
+                };
+                refused(ErrorCode::ServerBusy, reason)
+            })?;
+            self.transfer_slot = Some(slot);
+        }
+        Ok(())
+    }
+
+    /// Gives the slot back once no file in the room is being sent.
+    pub(super) fn release_idle_transfer_slot(&mut self) {
+        if self.transfer_slot.is_some() && !self.files.values().any(|f| f.sending) {
+            self.transfer_slot = None;
+        }
     }
 
     /// Last, since it counts the file against the owner's network.

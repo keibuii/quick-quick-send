@@ -16,6 +16,26 @@ const CONTROL_CAPACITY: usize = 256;
 /// Frame-count bound for the data channel; the real bound is `limit` bytes.
 const DATA_CAPACITY: usize = 4096;
 
+/// Data bytes queued across every connection sharing it, for
+/// `capacity.global_buffer`.
+#[derive(Debug, Default)]
+pub struct BufferGauge(AtomicUsize);
+
+impl BufferGauge {
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.0.load(Ordering::Acquire)
+    }
+
+    fn add(&self, len: usize) {
+        self.0.fetch_add(len, Ordering::AcqRel);
+    }
+
+    fn sub(&self, len: usize) {
+        self.0.fetch_sub(len, Ordering::AcqRel);
+    }
+}
+
 /// Lets the room end a connection that other handles still keep alive.
 #[derive(Debug, Default)]
 struct Shutdown {
@@ -52,6 +72,7 @@ pub struct Outbound {
     control: mpsc::Sender<Bytes>,
     data: mpsc::Sender<Bytes>,
     queued: Arc<AtomicUsize>,
+    gauge: Arc<BufferGauge>,
     drained: Arc<Notify>,
     shutdown: Arc<Shutdown>,
     limit: usize,
@@ -63,6 +84,7 @@ pub struct OutboundRx {
     control: mpsc::Receiver<Bytes>,
     data: mpsc::Receiver<Bytes>,
     queued: Arc<AtomicUsize>,
+    gauge: Arc<BufferGauge>,
     drained: Arc<Notify>,
     shutdown: Arc<Shutdown>,
 }
@@ -83,8 +105,15 @@ pub enum PushError {
 }
 
 /// Creates a queue holding at most `limit` bytes of data frames.
+#[cfg(test)]
 #[must_use]
 pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
+    channel_in(limit, Arc::default())
+}
+
+/// Like [`channel`], with the queued bytes also counted in `gauge`.
+#[must_use]
+pub fn channel_in(limit: usize, gauge: Arc<BufferGauge>) -> (Outbound, OutboundRx) {
     let (control_tx, control_rx) = mpsc::channel(CONTROL_CAPACITY);
     let (data_tx, data_rx) = mpsc::channel(DATA_CAPACITY);
     let queued = Arc::new(AtomicUsize::new(0));
@@ -95,6 +124,7 @@ pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
             control: control_tx,
             data: data_tx,
             queued: queued.clone(),
+            gauge: gauge.clone(),
             drained: drained.clone(),
             shutdown: shutdown.clone(),
             limit,
@@ -103,6 +133,7 @@ pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
             control: control_rx,
             data: data_rx,
             queued,
+            gauge,
             drained,
             shutdown,
         },
@@ -125,8 +156,10 @@ impl Outbound {
             return Err(PushError::Full);
         }
         self.queued.fetch_add(len, Ordering::AcqRel);
+        self.gauge.add(len);
         self.data.try_send(frame).map_err(|e| {
             self.queued.fetch_sub(len, Ordering::AcqRel);
+            self.gauge.sub(len);
             match e {
                 mpsc::error::TrySendError::Full(_) => PushError::Full,
                 mpsc::error::TrySendError::Closed(_) => PushError::Closed,
@@ -202,7 +235,20 @@ impl OutboundRx {
     /// Call after a data frame of `len` bytes has been written.
     pub fn written(&self, len: usize) {
         self.queued.fetch_sub(len, Ordering::AcqRel);
+        self.gauge.sub(len);
         self.drained.notify_waiters();
+    }
+}
+
+/// Data never written leaves the gauge with the connection. Closing first
+/// means nothing more gets in, so what is left can be counted exactly.
+impl Drop for OutboundRx {
+    fn drop(&mut self) {
+        self.data.close();
+        while let Ok(frame) = self.data.try_recv() {
+            self.queued.fetch_sub(frame.len(), Ordering::AcqRel);
+            self.gauge.sub(frame.len());
+        }
     }
 }
 
@@ -237,6 +283,30 @@ mod tests {
         };
         rx.written(b.len());
         assert_eq!(out.try_push_data(Bytes::from_static(&[0; 6])), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn the_gauge_counts_queued_data_until_written_or_dropped() {
+        let gauge = Arc::new(BufferGauge::default());
+        let (a, mut a_rx) = channel_in(100, gauge.clone());
+        let (b, b_rx) = channel_in(100, gauge.clone());
+        a.try_push_data(Bytes::from_static(&[0; 6])).unwrap();
+        b.try_push_data(Bytes::from_static(&[0; 4])).unwrap();
+        a.push_control(Bytes::from_static(b"ctl")).unwrap();
+        assert_eq!(gauge.bytes(), 10, "data only");
+        a_rx.next().await;
+        let Some(Outgoing::Data(sent)) = a_rx.next().await else {
+            panic!("expected data")
+        };
+        a_rx.written(sent.len());
+        assert_eq!(gauge.bytes(), 4);
+        drop(b_rx);
+        assert_eq!(gauge.bytes(), 0, "a closed connection gives its bytes back");
+        assert_eq!(
+            b.try_push_data(Bytes::from_static(&[0; 4])),
+            Err(PushError::Closed)
+        );
+        assert_eq!(gauge.bytes(), 0);
     }
 
     #[tokio::test]

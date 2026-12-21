@@ -48,7 +48,7 @@ pub async fn flush(writer: tokio::task::JoinHandle<()>) {
 /// Creates the outbound queue for a new connection.
 #[must_use]
 pub fn outbound(cfg: &SessionConfig) -> (Outbound, OutboundRx) {
-    outbound::channel(cfg.per_receiver_queue)
+    outbound::channel_in(cfg.per_receiver_queue, cfg.quotas.transfers.gauge())
 }
 
 /// Runs one connection from `client` to completion: `HELLO`, `JOIN_ROOM`,

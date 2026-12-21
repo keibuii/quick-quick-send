@@ -114,7 +114,24 @@ struct Room {
 }
 
 impl Room {
+    /// `seat`, then the file announced and its key given to every member.
     async fn open(relay: &Relay, receivers: usize, plan: FilePlan) -> Self {
+        let mut room = Self::seat(relay, receivers, plan).await;
+        let ids = room.member_ids();
+        room.host
+            .announce(&ids)
+            .await
+            .expect("announce")
+            .expect("announce accepted");
+        room.host.wrap_keys(&ids).await.expect("wrap keys");
+        for member in &mut room.members {
+            member.conn.expect(MsgType::KeyWrap).await.expect("key");
+        }
+        room
+    }
+
+    /// A room created over REST with `receivers` members joined and approved.
+    async fn seat(relay: &Relay, receivers: usize, plan: FilePlan) -> Self {
         let created = create_room(&relay.target()).await.expect("create room");
         let mut conn = relay.connect().await;
         join(
@@ -131,15 +148,7 @@ impl Room {
             let joined = join(&mut conn, &seat).await.expect("member joins");
             members.push(Member { conn, seat, joined });
         }
-        let ids = host.admit(receivers).await.expect("admit");
-        host.announce(&ids)
-            .await
-            .expect("announce")
-            .expect("announce accepted");
-        host.wrap_keys(&ids).await.expect("wrap keys");
-        for member in &mut members {
-            member.conn.expect(MsgType::KeyWrap).await.expect("key");
-        }
+        host.admit(receivers).await.expect("admit");
         Self { host, members }
     }
 

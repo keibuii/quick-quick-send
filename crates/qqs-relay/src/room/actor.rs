@@ -29,7 +29,7 @@ use self::peer::Peer;
 use self::usage::RoomUsage;
 use super::policy::{self, Party};
 use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
-use crate::quota::{OpenRoom, Quotas, RoomPacer};
+use crate::quota::{OpenRoom, Quotas, RoomPacer, TransferSlot};
 use crate::stats::Stats;
 
 /// The host's `peer_id`; members get 2, 3, ... (docs/design/02-room-model.md).
@@ -56,6 +56,8 @@ pub(super) struct RoomActor {
     _open_room: Option<OpenRoom>,
     /// This room's share of the relay's egress rate.
     pacer: RoomPacer,
+    /// Held while a file is being sent, for `max_active_transfer_rooms`.
+    transfer_slot: Option<TransferSlot>,
     peers: HashMap<u32, Peer>,
     /// Registered `invite_id`s not used yet.
     invites: HashSet<String>,
@@ -85,6 +87,7 @@ impl RoomActor {
             closing: None,
             stats,
             pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
+            transfer_slot: None,
             quotas,
             mode: init.mode,
             _open_room: init.open_room,
@@ -107,6 +110,7 @@ impl RoomActor {
                 },
                 () = tokio::time::sleep_until(deadline) => self.expire(Instant::now()),
             }
+            self.release_idle_transfer_slot();
         }
         if let Some(reason) = self.closing {
             self.close(reason);

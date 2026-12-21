@@ -13,7 +13,7 @@ use super::{Member, Relay, Room, plan};
 const MIB: u64 = 1024 * 1024;
 
 /// Runs a receiver to the end; returns it with its connection.
-fn spawn_receiver(member: Member, read_mbps: f64, size: u64) -> JoinHandle<Receiver> {
+pub(super) fn spawn_receiver(member: Member, read_mbps: f64, size: u64) -> JoinHandle<Receiver> {
     tokio::spawn(async move {
         let Member { mut conn, .. } = member;
         let mut receiver = Receiver::new(plan(size), read_mbps);
