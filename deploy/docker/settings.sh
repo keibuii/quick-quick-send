@@ -103,6 +103,7 @@ TEXT
 open_draft() {
   trap 'rm -f .env.new relay.toml.new' EXIT
   if [[ -f .env ]]; then cp .env .env.new; else cp .env.example .env.new; fi
+  chmod 600 .env.new # holds the healthcheck URL; only compose reads it
   [[ ! -f relay.toml ]] || add_new_limits
   if [[ -f relay.toml ]]; then cp relay.toml relay.toml.new; else default_limits > relay.toml.new; fi
   chmod 644 relay.toml.new # read by another user inside the container

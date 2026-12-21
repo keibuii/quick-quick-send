@@ -57,7 +57,7 @@ Two files next to the script; `setup` creates them and updates leave them alone.
 | `healthcheck-url` | `healthcheck-url=https://hc-ping.com/<uuid>` | The relay pings it every minute; see [Health checks](#health-checks). Empty turns it off |
 | `<section>.<key>` | `per_ip.max_open_rooms=5` | Any limit in `relay.toml` |
 
-* `.env`: the domain and how to reach Caddy.
+* `.env`: the domain, how to reach Caddy, and the healthcheck URL. Only its owner can read it (mode 600), since the URL is a secret.
 * `relay.toml`: limits such as file size, people per room, rooms per address and monthly traffic. Every line starts with `#` and shows the default; remove the `#` to change it. `relay.example.toml` is the full reference and is replaced by updates.
 
 The defaults allow 8 TB a month, sized for Oracle Cloud: **lower `monthly_egress` if your provider includes less traffic.**
