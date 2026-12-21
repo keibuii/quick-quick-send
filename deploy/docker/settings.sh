@@ -84,7 +84,7 @@ web-port=$(setting QQS_WEB_PORT)
 traffic=$(limit budget.monthly_egress)
 speed=$(limit bandwidth.global_egress)
 file-size=$(limit file.max_file_size)
-alert-url=$(setting QQS_ALERT_URL)
+healthcheck-url=$(setting QQS_HEALTHCHECK_URL)
 
 Any limit of relay.toml also works by its full name:
 TEXT
@@ -201,9 +201,9 @@ change_setting() {
     traffic) need "$1" "$2" "$TRAFFIC_PATTERN" && set_monthly_traffic "$2" ;;
     speed) need "$1" "$2" "$SPEED_PATTERN" && set_speed "${2%Mbit/s}" ;;
     file-size) need "$1" "$2" "$FILE_SIZE_PATTERN" && set_limit file.max_file_size "${2%GiB}GiB" ;;
-    alert-url) # empty: no alerts
+    healthcheck-url) # empty: no pings
       [[ -z "$2" ]] || need "$1" "$2" "$URL_PATTERN"
-      set_address QQS_ALERT_URL "$2"
+      set_address QQS_HEALTHCHECK_URL "$2"
       ;;
     *)
       [[ "$1" == *.* && -n "$(limit "$1")" ]] ||

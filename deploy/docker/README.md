@@ -37,7 +37,7 @@ Both services listen only on the Caddy container's network, or on `127.0.0.1` wh
 | `./qqs.sh status` | Containers, version, open rooms, data sent today and this month |
 | `./qqs.sh logs` | Follows the logs |
 | `./qqs.sh caddy` | Prints the Caddyfile block again |
-| `./qqs.sh alert` | Sends a message if the server is down or back, or the month's traffic passed 70, 80 or 100 %; see [Alerts](#alerts) |
+| `./qqs.sh healthcheck` | Tells healthchecks.io whether the relay is healthy; see [Health checks](#health-checks) |
 
 `update` downloads while the old version keeps running, so people are cut off only for the few seconds of the switch. If the new version does not become healthy, the old one is started again.
 
@@ -55,7 +55,7 @@ Two files next to the script; `setup` creates them and updates leave them alone.
 | `traffic` | `traffic=500GB` | Per month; also sets the limit per day |
 | `speed` | `speed=200` | Mbit/s; one room gets at most half |
 | `file-size` | `file-size=5` | GiB, 1 to 5 |
-| `alert-url` | `alert-url=https://ntfy.sh/<topic>` | Where `alert` sends its messages; empty turns them off |
+| `healthcheck-url` | `healthcheck-url=https://hc-ping.com/<uuid>` | Ping URL for `healthcheck`; empty turns it off |
 | `<section>.<key>` | `per_ip.max_open_rooms=5` | Any limit in `relay.toml` |
 
 * `.env`: the domain and how to reach Caddy.
@@ -65,19 +65,18 @@ The defaults allow 8 TB a month, sized for Oracle Cloud: **lower `monthly_egress
 
 If something stands in front of Caddy (Cloudflare, a load balancer), set `trusted_proxies` in Caddy for it. Otherwise all visitors count as one address and share one quota.
 
-## Alerts
+## Health checks
 
-`./qqs.sh alert` checks the server and tells you, once per change, when the relay stops answering or answers again, and when this month's traffic passes 70, 80 or 100 % of `traffic`. At 80 % new rooms get the smaller saver limits, and at 100 % new rooms are refused until the budget resets.
+[healthchecks.io](https://healthchecks.io) (free) tells you, by email, Telegram, ntfy or other channels, when the server stops checking in: the relay is down, or the whole machine is. `./qqs.sh healthcheck` pings the check while the relay answers `/healthz`, and sends a failure ping when it does not.
 
-Messages go to an [ntfy](https://ntfy.sh) topic: install the ntfy app, subscribe to a topic name nobody can guess, then:
+1. Create a check on healthchecks.io: period 5 minutes, grace 10 minutes. Copy its ping URL.
+2. On the server:
 
-```bash
-./qqs.sh config alert-url=https://ntfy.sh/<your topic>
-./qqs.sh alert test
-crontab -e   # add: */10 * * * * /path/to/quickquicksend/qqs.sh alert
-```
-
-A self-hosted ntfy works the same way. What was last sent is kept in `.alert-state` next to the script.
+   ```bash
+   ./qqs.sh config healthcheck-url=https://hc-ping.com/<uuid>
+   ./qqs.sh healthcheck   # the check turns green
+   crontab -e             # add: */5 * * * * /path/to/quickquicksend/qqs.sh healthcheck
+   ```
 
 ## Private repository
 
