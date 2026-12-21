@@ -6,13 +6,13 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use bytes::BytesMut;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
-use qqs_protocol::{Frame, FrameDecoder, FrameLimits, MsgType, decode_frame};
+use qqs_protocol::{ControlMessage, Frame, FrameDecoder, FrameLimits, MsgType, Ping, decode_frame};
 use rustls::DigitallySignedStruct;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
@@ -30,6 +30,9 @@ const READ_BUF: usize = 256 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a handshake answer may take before the run fails instead of hanging.
 const EXPECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// The relay closes a connection that sends nothing for `transport.idle_timeout`
+/// (45 s in the sample config); like the web client, ping after 15 s of silence.
+const KEEPALIVE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Transport {
@@ -75,6 +78,7 @@ impl std::fmt::Debug for Writer {
 pub struct Conn {
     writer: Writer,
     inbound: mpsc::Receiver<Frame>,
+    last_sent: Instant,
 }
 
 impl Conn {
@@ -112,11 +116,32 @@ impl Conn {
                 }
             }
         }
+        self.last_sent = Instant::now();
         Ok(())
     }
 
+    /// The next frame, or `None` once the connection is closed. Pings while
+    /// waiting, so a receiver that only listens is not closed as idle.
     pub async fn recv(&mut self) -> Option<Frame> {
-        self.inbound.recv().await
+        loop {
+            let ping_at = self.last_sent + KEEPALIVE;
+            tokio::select! {
+                frame = self.inbound.recv() => return frame,
+                () = tokio::time::sleep_until(ping_at.into()) => {
+                    if self.ping().await.is_err() {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn ping(&mut self) -> anyhow::Result<()> {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        self.send(&Frame::control(0, &ControlMessage::Ping(Ping { ts })))
+            .await
     }
 
     /// Waits at most `wait` for the next frame; `None` on timeout or close.
@@ -173,6 +198,7 @@ async fn connect_ws(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
     Ok(Conn {
         writer: Writer::Ws(sink),
         inbound: rx,
+        last_sent: Instant::now(),
     })
 }
 
@@ -236,6 +262,7 @@ async fn connect_wt(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
             data: None,
         },
         inbound: rx,
+        last_sent: Instant::now(),
     })
 }
 

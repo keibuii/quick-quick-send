@@ -8,7 +8,9 @@
 use std::time::{Duration, Instant};
 
 use anyhow::bail;
-use qqs_protocol::{ControlMessage, FileVerified, Frame, Message, ResumeRequest, TAG_LEN};
+use qqs_protocol::{
+    ChunkAck, ChunkRange, ControlMessage, FileVerified, Frame, Message, ResumeRequest, TAG_LEN,
+};
 
 use crate::client::Conn;
 use crate::payload::{ChunkBook, FilePlan, Sha256Digest};
@@ -19,6 +21,10 @@ const RESUME_QUIET: Duration = Duration::from_millis(500);
 const STALL: Duration = Duration::from_secs(60);
 /// About a minute of asking without getting the gaps filled.
 const MAX_RESUME_REQUESTS: u32 = 120;
+/// `CHUNK_ACK` batching of the wire protocol spec: every ~16 chunks or ~200 ms.
+/// It also tells the owner the file is still moving when the relay paces it.
+const ACK_EVERY: usize = 16;
+const ACK_INTERVAL: Duration = Duration::from_millis(200);
 
 /// When to stop reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +44,9 @@ pub struct Receiver {
     /// Read rate cap in Mbit/s (0 = none), to play a slow device.
     read_mbps: f64,
     first_chunk: Option<Instant>,
+    /// Received since the last `CHUNK_ACK`, in arrival order.
+    unacked: Vec<u32>,
+    last_ack: Instant,
     pub plain_bytes: u64,
     /// When the last missing chunk arrived.
     pub completed: Option<Instant>,
@@ -54,6 +63,8 @@ impl Receiver {
             expected: None,
             read_mbps,
             first_chunk: None,
+            unacked: Vec::new(),
+            last_ack: Instant::now(),
             plain_bytes: 0,
             completed: None,
             resume_requests: 0,
@@ -104,6 +115,8 @@ impl Receiver {
                     self.plain_bytes += (c.sealed.len() - TAG_LEN) as u64;
                     let first = *self.first_chunk.get_or_insert_with(Instant::now);
                     pace(first, self.plain_bytes, self.read_mbps).await;
+                    self.unacked.push(c.chunk_index);
+                    self.ack_if_due(conn).await?;
                 }
                 self.verify_if_complete(conn).await
             }
@@ -136,6 +149,19 @@ impl Receiver {
             );
         }
         self.request_missing(conn).await
+    }
+
+    async fn ack_if_due(&mut self, conn: &mut Conn) -> anyhow::Result<()> {
+        if self.unacked.len() < ACK_EVERY && self.last_ack.elapsed() < ACK_INTERVAL {
+            return Ok(());
+        }
+        let ack = ControlMessage::ChunkAck(ChunkAck {
+            file_id: self.plan.file_id,
+            ranges: ranges(&mut self.unacked),
+        });
+        self.unacked.clear();
+        self.last_ack = Instant::now();
+        conn.send(&Frame::control(0, &ack)).await
     }
 
     /// Asks the owner for every gap; the relay routes it to the owner.
@@ -171,5 +197,32 @@ pub async fn pace(start: Instant, bytes: u64, mbps: f64) {
     if mbps > 0.0 {
         let due = start + Duration::from_secs_f64(bytes as f64 * 8.0 / (mbps * 1e6));
         tokio::time::sleep_until(due.into()).await;
+    }
+}
+
+/// Sorts `indices` and merges them into half-open `[start, end)` ranges.
+fn ranges(indices: &mut [u32]) -> Vec<ChunkRange> {
+    indices.sort_unstable();
+    let mut out: Vec<ChunkRange> = Vec::new();
+    for &i in indices.iter() {
+        match out.last_mut() {
+            Some(last) if last[1] == i => last[1] = i + 1,
+            _ => out.push([i, i + 1]),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ranges;
+
+    #[test]
+    fn merges_indices_into_half_open_ranges() {
+        assert_eq!(
+            ranges(&mut [5, 1, 2, 3, 7, 8]),
+            vec![[1, 4], [5, 6], [7, 9]]
+        );
+        assert!(ranges(&mut []).is_empty());
     }
 }
