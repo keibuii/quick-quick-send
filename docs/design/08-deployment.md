@@ -51,6 +51,9 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
   * Hai container: `qqs-relay` (HTTP thường, `server.tls = false`) và `qqs-web` (file tĩnh + CSP). Web app tách khỏi relay theo TH-13; cùng máy chủ nên chỉ chống được việc relay bị chiếm, không chống được việc cả máy bị chiếm.
   * Caddy chuyển `/api/*`, `/v1/*` tới relay, phần còn lại tới web; chung một origin.
   * Relay lấy IP thật từ `X-Forwarded-For`, chỉ khi kết nối đến từ `server.trusted_proxies`. Vì vậy cổng của relay không được mở ra internet.
+  * Caddy chạy trong container: relay và web **không** vào network chung của Caddy (các container khác trên đó sẽ gọi thẳng được relay và tự khai `X-Forwarded-For`). `qqs.sh` tạo network riêng `quickquicksend-edge`, nối container Caddy vào, và cho relay chỉ tin subnet của network đó. Container Caddy bị tạo lại thì mất network này; `start`, `restart`, `update` nối lại, hoặc thêm `quickquicksend-edge` (external) vào Compose của Caddy.
+  * Caddy chạy trên máy: cổng chỉ mở ở `127.0.0.1`, network của Compose chỉ có hai container của QuickQuickSend.
+  * Base image trong `Dockerfile` được ghim theo digest; Dependabot cập nhật digest hằng tuần.
   * `wt_mode = "off"`: Caddy không chuyển tiếp WebTransport. Muốn bật thì relay cần cổng UDP riêng và chứng chỉ riêng (giai đoạn 3).
   * Nhận `SIGTERM` thì relay ghi lại số egress đã dùng rồi thoát. Phòng nằm trong RAM nên đổi phiên bản là mất phòng đang mở.
 * **Không qua proxy (systemd):** các mục dưới đây.

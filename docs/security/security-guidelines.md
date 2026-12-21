@@ -38,12 +38,13 @@
 ## 3. Bí mật & cấu hình
 * Không commit bí mật (`.env`, khóa TLS, token cloud). `.gitignore` chặn sẵn; bật secret scanning trên repo.
 * Chứng chỉ TLS và `relay.toml` thật chỉ nằm trên server (quyền `600`, user riêng `qqs`).
+* Với Docker ([`deploy/docker`](../../deploy/docker/README.md)): bí mật duy nhất (URL healthcheck) nằm trong `.env` quyền `600`; `relay.toml` chỉ chứa giới hạn nên để `644` cho container đọc được.
 * SSH chỉ bằng khóa, tắt đăng nhập root, giới hạn IP.
 
 ## 4. Vận hành
-* Relay chạy bằng user không đặc quyền; systemd `NoNewPrivileges`, `ProtectSystem=strict`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`.
+* Relay chạy bằng user không đặc quyền; systemd `NoNewPrivileges`, `ProtectSystem=strict`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`. Với Docker: user `10001`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`.
 * Cập nhật OS tự động cho bản vá bảo mật (`unattended-upgrades`).
-* Log giữ 7 ngày; không chứa IP thô (băm có salt xoay vòng hằng ngày) — đủ để điều tra lạm dụng ngắn hạn.
+* Log giữ 7 ngày (Docker: xoay theo dung lượng, 5 × 10 MB mỗi container, thường hết trước 7 ngày); không chứa IP thô (băm có salt xoay vòng hằng ngày) — đủ để điều tra lạm dụng ngắn hạn.
 * Giám sát: tỉ lệ `PROTOCOL_VIOLATION`, `RATE_LIMITED`, PAKE thất bại tăng đột biến → cảnh báo.
 
 ## 5. Xử lý sự cố
@@ -59,6 +60,6 @@
 ## 7. Checklist bảo mật trước release
 * [ ] Toàn bộ test vectors crypto & protocol pass trên Rust và TS.
 * [ ] `cargo audit`, `cargo deny`, `pnpm audit` không còn lỗi mức High trở lên.
-* [ ] CSP & header bảo mật đúng trên môi trường production.
+* [ ] CSP & header bảo mật đúng trên môi trường production (gồm `form-action 'none'`, `Strict-Transport-Security`).
 * [ ] Các mục **Bảo mật** trong [test-plan](../plan/test-plan.md) pass.
 * [ ] Log production không chứa IP thô, token, tên file.
