@@ -29,6 +29,23 @@ const SMALL_FRAMES: [(&str, &str); 3] = [
     ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "256KiB"),
 ];
 
+/// What the kernels on both ends absorb before a slow receiver holds the relay
+/// back. Left to grow, Linux grants a loopback connection several MiB on each
+/// side, more than a test file, so no receiver would ever look slow (macOS
+/// keeps them far smaller). Setting a size also stops the kernel growing it.
+const SEND_BUFFER: u32 = 256 * 1024;
+const RECV_BUFFER: u32 = 256 * 1024;
+
+/// Accepted sockets inherit the listener's send buffer.
+fn loopback_listener() -> tokio::net::TcpListener {
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    socket
+        .set_send_buffer_size(SEND_BUFFER)
+        .expect("send buffer");
+    socket.bind(([127, 0, 0, 1], 0).into()).expect("bind");
+    socket.listen(1024).expect("listen")
+}
+
 /// A relay listening on a loopback port.
 struct Relay {
     addr: SocketAddr,
@@ -43,9 +60,7 @@ impl Relay {
             .map(|&(k, v)| (k.to_owned(), v.to_owned()));
         let config = Config::from_toml(EXAMPLE, env).expect("config");
         let app = http::router(server::build(&config).expect("app").http);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
+        let listener = loopback_listener();
         let addr = listener.local_addr().expect("addr");
         let service = app.into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(axum::serve(listener, service).into_future());
@@ -58,6 +73,7 @@ impl Relay {
             addr: self.addr.to_string(),
             tls: false,
             origin: Some(ORIGIN.into()),
+            recv_buffer: Some(RECV_BUFFER),
         }
     }
 

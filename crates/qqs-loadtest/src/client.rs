@@ -4,6 +4,7 @@
 //! certificate verification is disabled here. Never reuse this code outside
 //! load tests.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use rustls::DigitallySignedStruct;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -46,6 +47,10 @@ pub struct Target {
     pub tls: bool,
     /// Sent as `Origin`, which a relay started with `--config` checks.
     pub origin: Option<String>,
+    /// Caps the TCP receive buffer of WebSocket connections. Over loopback,
+    /// Linux grows it to several MiB, enough to hide a slow receiver from the
+    /// relay; `None` leaves the kernel's default, which a real network needs.
+    pub recv_buffer: Option<u32>,
 }
 
 enum Writer {
@@ -145,8 +150,9 @@ async fn connect_ws(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
         headers.insert("Origin", origin.parse()?);
     }
     let connector = Connector::Rustls(Arc::new(insecure_tls()?));
+    let tcp = connect_tcp(target).await.context("tcp connect")?;
     let (ws, _) =
-        tokio_tungstenite::connect_async_tls_with_config(request, None, true, Some(connector))
+        tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector))
             .await
             .context("websocket connect")?;
     let (sink, mut stream) = ws.split();
@@ -168,6 +174,37 @@ async fn connect_ws(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
         writer: Writer::Ws(sink),
         inbound: rx,
     })
+}
+
+/// Tries each address the name resolves to, as `TcpStream::connect` does:
+/// `localhost` gives `::1` first, which an IPv4-only relay refuses.
+async fn connect_tcp(target: &Target) -> anyhow::Result<TcpStream> {
+    let mut last_error = None;
+    for addr in tokio::net::lookup_host(&target.addr).await? {
+        match connect_tcp_to(addr, target.recv_buffer).await {
+            Ok(tcp) => return Ok(tcp),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(last_error.map_or_else(
+        || anyhow::anyhow!("relay address did not resolve"),
+        Into::into,
+    ))
+}
+
+async fn connect_tcp_to(addr: SocketAddr, recv_buffer: Option<u32>) -> std::io::Result<TcpStream> {
+    let socket = if addr.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    if let Some(size) = recv_buffer {
+        // Before connecting, so the window offered in the handshake already fits it.
+        socket.set_recv_buffer_size(size)?;
+    }
+    let tcp = socket.connect(addr).await?;
+    tcp.set_nodelay(true)?;
+    Ok(tcp)
 }
 
 async fn connect_wt(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn> {
