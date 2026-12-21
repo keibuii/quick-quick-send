@@ -57,3 +57,8 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    # The tags name the line to stay on (rust:1, node:24 LTS, bookworm,
+    # caddy:2): only digests and patch tags move; a new major is a decision.
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
