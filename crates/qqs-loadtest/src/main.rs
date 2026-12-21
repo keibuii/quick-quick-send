@@ -21,7 +21,7 @@ use qqs_loadtest::receiver::{Receiver, Until};
 use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, FileId, FrameLimits, MsgType};
 use report::{Counters, ReceiverReport, fetch_stats, process_cpu_seconds};
 use tokio::sync::{Barrier, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 #[derive(Debug, Parser)]
 #[command(about = "QuickQuickSend relay load generator")]
@@ -126,15 +126,24 @@ async fn main() -> anyhow::Result<()> {
         start_line: Barrier::new(args.rooms + 1),
         args,
     });
-    let rooms: Vec<_> = (0..plan.args.rooms)
-        .map(|i| tokio::spawn(run_room(plan.clone(), i)))
-        .collect();
-    plan.start_line.wait().await;
+    let mut rooms = JoinSet::new();
+    for i in 0..plan.args.rooms {
+        rooms.spawn(run_room(plan.clone(), i));
+    }
+    // A room that fails while setting up never reaches the start line, which
+    // would leave every other room waiting there for ever.
+    tokio::select! {
+        _ = plan.start_line.wait() => {}
+        Some(early) = rooms.join_next() => {
+            early.context("room task")??;
+            bail!("a room ended before the start line");
+        }
+    }
     let t0 = Instant::now();
 
     let (mut receivers, mut resent_chunks) = (Vec::new(), 0);
-    for room in rooms {
-        let result = room.await.context("room task")??;
+    while let Some(room) = rooms.join_next().await {
+        let result = room.context("room task")??;
         receivers.extend(result.receivers);
         resent_chunks += result.resent_chunks;
     }

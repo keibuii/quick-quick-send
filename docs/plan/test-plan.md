@@ -80,7 +80,7 @@
 - [ ] Log production không chứa IP thô, token, tên file.
 
 **Hiệu năng & tài nguyên**
-- [ ] 20 phòng đang truyền × 5 người nhận: RAM trong `global_buffer`, không rò rỉ khi peer ngắt đột ngột.
+- [x] 20 phòng đang truyền × 5 người nhận: RAM trong `global_buffer`, không rò rỉ khi peer ngắt đột ngột. *Đạt trên Mac: [2026-12-21](benchmarks/2026-12-21-load-20x5-mac.md); đo lại trên Oracle A1.*
 - [ ] Bộ nhớ trình duyệt ổn định khi gửi / nhận file 2 GB trên mobile.
 - [ ] Hết quota OPFS → báo lỗi trước khi bắt đầu nhận.
 
