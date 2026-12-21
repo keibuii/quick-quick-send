@@ -22,7 +22,7 @@ services:
       NO_COLOR: "1"
       QQS_SERVER__PUBLIC_HOST: ${QQS_DOMAIN:?run ./qqs.sh setup first}
       QQS_SERVER__ALLOWED_ORIGINS: '["https://${QQS_DOMAIN}"]'
-      QQS_SERVER__WS_LISTEN: 0.0.0.0:8080
+      QQS_SERVER__WS_LISTEN: 0.0.0.0:8480
       QQS_SERVER__TLS: "false"
       # Only containers and this host can reach the port, so private addresses are proxies.
       QQS_SERVER__TRUSTED_PROXIES: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]'
@@ -33,7 +33,7 @@ services:
       - ./relay.toml:/etc/quickquicksend/server.toml:ro
     ulimits: { nofile: 65536 }
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8480/healthz"]
       interval: 30s
       timeout: 5s
       start_period: 20s
@@ -48,7 +48,7 @@ services:
       XDG_DATA_HOME: /tmp # Caddy insists on a writable folder
     tmpfs: [/tmp]
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8481/"]
       interval: 30s
       timeout: 5s
       start_period: 20s

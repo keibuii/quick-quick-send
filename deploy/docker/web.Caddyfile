@@ -5,7 +5,7 @@
 	persist_config off
 }
 
-:8080 {
+:8481 {
 	root * /srv
 	encode
 

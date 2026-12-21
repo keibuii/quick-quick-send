@@ -265,7 +265,7 @@ async fn clients_behind_a_trusted_proxy_have_their_own_quota() {
         ("QQS_PER_IP__MAX_OPEN_ROOMS", "1"),
         ("QQS_SERVER__TRUSTED_PROXIES", r#"["172.16.0.0/12"]"#),
         ("QQS_SERVER__TLS", "false"),
-        ("QQS_SERVER__WS_LISTEN", "0.0.0.0:8080"),
+        ("QQS_SERVER__WS_LISTEN", "0.0.0.0:8480"),
         ("QQS_TRANSPORT__WT_MODE", "off"),
     ]);
     let app = app_from(&config, [172, 18, 0, 2]);

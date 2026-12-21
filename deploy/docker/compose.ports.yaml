@@ -1,6 +1,6 @@
 # Caddy runs on this host. Loopback only: the relay trusts X-Forwarded-For.
 services:
   qqs-relay:
-    ports: ["127.0.0.1:${QQS_RELAY_PORT:-8480}:8080"]
+    ports: ["127.0.0.1:${QQS_RELAY_PORT:-8480}:8480"]
   qqs-web:
-    ports: ["127.0.0.1:${QQS_WEB_PORT:-8481}:8080"]
+    ports: ["127.0.0.1:${QQS_WEB_PORT:-8481}:8481"]

@@ -67,7 +67,7 @@ compose() {
 
 caddy() {
   need_setup
-  local relay=qqs-relay:8080 web=qqs-web:8080
+  local relay=qqs-relay:8480 web=qqs-web:8481
   if [[ -z "$(setting QQS_CADDY_NETWORK)" ]]; then
     relay="127.0.0.1:$(setting QQS_RELAY_PORT)"
     web="127.0.0.1:$(setting QQS_WEB_PORT)"
@@ -88,7 +88,7 @@ TEXT
 # --- running -----------------------------------------------------------------
 
 metric() {
-  compose exec -T qqs-relay curl -fsS http://127.0.0.1:8080/metrics 2>/dev/null |
+  compose exec -T qqs-relay curl -fsS http://127.0.0.1:8480/metrics 2>/dev/null |
     sed -n "s/^$1 //p" || true
 }
 
