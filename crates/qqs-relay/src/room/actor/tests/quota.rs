@@ -206,3 +206,42 @@ async fn paced_room_delivers_everything_at_its_rate() {
         "{elapsed} ms vs {expected} ms"
     );
 }
+
+/// A stopped file stays stopped: a modified owner cannot subscribe its
+/// targets again and keep sending past the quota.
+#[tokio::test]
+async fn a_stopped_file_cannot_be_restarted() {
+    let config = RoomConfig {
+        max_room_egress: 1,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, mut host, mut member) = sending_room(config, Quotas::unlimited()).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert!(stopped_with(&mut host, &mut member).is_some());
+    member.data_frames();
+
+    actor.on_frame(HOST, key_wrap(member.peer_id)).await;
+    assert_eq!(host.error_code(), Some(ErrorCode::ProtocolViolation));
+    assert!(member.received().is_empty(), "no KEY_WRAP is forwarded");
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(member.data_frames(), 0, "no data after the stop");
+    assert_eq!(host.error_code(), Some(ErrorCode::ProtocolViolation));
+}
+
+/// The owner's own `CANCEL` also ends the file for good.
+#[tokio::test]
+async fn a_cancelled_file_cannot_be_restarted() {
+    let (mut actor, mut host, mut member) =
+        sending_room(RoomConfig::for_tests(), Quotas::unlimited()).await;
+    let cancel = ControlMessage::Cancel(qqs_protocol::Cancel {
+        file_id: Some(FILE),
+        reason: "user".into(),
+    });
+    actor.on_frame(HOST, Frame::control(0, &cancel)).await;
+    member.received();
+
+    actor.on_frame(HOST, key_wrap(member.peer_id)).await;
+    actor.on_frame(HOST, data_chunk()).await;
+    assert_eq!(member.data_frames(), 0);
+    assert_eq!(host.error_code(), Some(ErrorCode::ProtocolViolation));
+}

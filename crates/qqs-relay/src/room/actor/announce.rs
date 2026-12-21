@@ -97,6 +97,7 @@ impl RoomActor {
             targets,
             subscribers: Vec::new(),
             sending: true,
+            halted: false,
         };
         self.files.insert(announce.file_id, entry);
     }

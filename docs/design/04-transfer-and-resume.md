@@ -43,7 +43,7 @@ flowchart TD
 ```
 
 ## Fan-out tại relay
-* Relay giữ `subscriptions: file_id → tập peer_id`. Chỉ đích được **chủ file** cấp `KEY_WRAP` mới được thêm vào; `CANCEL` / `KICK` / rời phòng sẽ xóa.
+* Relay giữ `subscriptions: file_id → tập peer_id`. Chỉ đích được **chủ file** cấp `KEY_WRAP` mới được thêm vào; `CANCEL` / `KICK` / rời phòng sẽ xóa. Khi chủ file hủy file, hoặc relay dừng file vì quota, file đó đóng hẳn: relay không nhận thêm `KEY_WRAP` hay `DATA_CHUNK` của nó nữa.
 * Mỗi `DATA_CHUNK` broadcast (`Bytes`, đếm tham chiếu — không copy dữ liệu) được đẩy vào **hàng đợi gửi của từng subscriber**.
 
 ## Backpressure & người nhận chậm

@@ -23,6 +23,9 @@ pub(super) struct FileEntry {
     /// Until `FILE_DONE` or the owner cancels; counts towards
     /// `max_concurrent_senders`.
     pub(super) sending: bool,
+    /// Cancelled by its owner or stopped over a quota: no more `KEY_WRAP`
+    /// or data, so nobody can be subscribed again.
+    pub(super) halted: bool,
 }
 
 /// Where an owner's `DATA_CHUNK` goes.
@@ -40,6 +43,10 @@ pub(super) type Refusal = (ErrorCode, &'static str);
 const UNKNOWN_FILE: Refusal = (ErrorCode::ProtocolViolation, "unknown file_id");
 const NOT_OWNER: Refusal = (ErrorCode::ProtocolViolation, "not the file owner");
 const NOT_A_TARGET: Refusal = (ErrorCode::PolicyViolation, "not a target of this file");
+const HALTED: Refusal = (
+    ErrorCode::ProtocolViolation,
+    "file was cancelled or stopped",
+);
 
 impl RoomActor {
     fn owned_file(&mut self, from: u32, file_id: FileId) -> Result<&mut FileEntry, Refusal> {
@@ -77,6 +84,9 @@ impl RoomActor {
 
     fn subscribe(&mut self, from: u32, file_id: FileId, to: u32) -> Result<(), Refusal> {
         let file = self.owned_file(from, file_id)?;
+        if file.halted {
+            return Err(HALTED);
+        }
         if !file.targets.contains(&to) {
             return Err(NOT_A_TARGET);
         }
@@ -94,6 +104,9 @@ impl RoomActor {
         let file = self.files.get(&chunk.file_id).ok_or(UNKNOWN_FILE)?;
         if file.owner != from {
             return Err(NOT_OWNER);
+        }
+        if file.halted {
+            return Err(HALTED);
         }
         if chunk.chunk_index >= file.total_chunks {
             return Err((ErrorCode::ProtocolViolation, "chunk_index out of range"));
@@ -194,11 +207,12 @@ impl RoomActor {
         }
     }
 
-    /// Stops a file's data for good: it no longer counts as sending and
-    /// nobody is subscribed. Returns its owner and targets.
+    /// Stops a file's data for good: it no longer counts as sending, nobody
+    /// is subscribed and nobody can be again. Returns its owner and targets.
     pub(super) fn halt_file(&mut self, file_id: FileId) -> Option<(u32, Vec<u32>)> {
         let file = self.files.get_mut(&file_id)?;
         file.sending = false;
+        file.halted = true;
         file.subscribers.clear();
         Some((file.owner, file.targets.clone()))
     }
