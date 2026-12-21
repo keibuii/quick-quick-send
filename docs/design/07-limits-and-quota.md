@@ -10,7 +10,7 @@ Giá trị dưới đây được tính cho máy chủ mục tiêu ở [08-deplo
 
 ```toml
 [transport]
-wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: chỉ khi người dùng bật "Mạng yếu: thử QUIC"
+wt_mode = "off"                     # off | opt_in | auto — WebTransport đang hoãn (ADR-0011): giữ "off" tới khi listener WT được gia cố
 idle_timeout = "45s"                # kết nối không gửi gì trong chừng này bị đóng; client PING mỗi 15 s
 
 [runtime]

@@ -15,7 +15,7 @@ allowed_origins   = ["https://quickquicksend.example.com"]   # Origin check for 
 metrics_allow     = ["127.0.0.1/32", "10.0.0.0/16"]        # only these networks may read /metrics
 
 [transport]
-wt_mode = "opt_in"                  # off | opt_in | auto — ADR-0009; opt_in: only when the user enables "poor network: try QUIC"
+wt_mode = "off"                     # off | opt_in | auto — WebTransport is deferred (ADR-0011): keep "off" until its listener is hardened
 idle_timeout = "45s"                # a connection that sends nothing this long is closed; clients PING every 15 s
 
 [runtime]

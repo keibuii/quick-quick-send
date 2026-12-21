@@ -63,7 +63,7 @@ interface Transport {
 }
 ```
 
-* Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md): **WS mặc định**, không chạy đua. Dùng WT chỉ khi `wt_mode` của relay cho phép (`opt_in` → người dùng đã bật "Mạng yếu: thử QUIC"), trình duyệt có `WebTransport`, **không phải iOS/WebKit**, và thiết bị chưa bị ghi nhớ "WT hỏng".
+* Chọn transport theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md): **WS mặc định**, không chạy đua. Hiện WT đang hoãn ([ADR-0011](../adr/0011-defer-webtransport.md)): relay trả `wt_mode = "off"` và không có `endpoints.wt`, nên client chỉ dùng WS. Dùng WT chỉ khi `wt_mode` của relay cho phép (`opt_in` → người dùng đã bật "Mạng yếu: thử QUIC"), trình duyệt có `WebTransport`, **không phải iOS/WebKit**, và thiết bị chưa bị ghi nhớ "WT hỏng".
 * WT không kết nối được trong ~3 s → dùng WS cho phiên đó.
 * Mất kết nối → reconnect với backoff (0,5 s → 8 s, có jitter; kết nối sống ≥ 10 s thì backoff về lại 0,5 s), gửi `JOIN_ROOM` kèm `session_token`.
 * Keepalive: gửi `PING` đều mỗi 15 s, kể cả khi vẫn đang nhận frame (relay đóng kết nối không gửi gì trong `transport.idle_timeout` = 45 s, nên client chỉ nhận cũng phải ping); không nhận được frame nào trong 45 s → tự đóng (mã `4000`) rồi reconnect. Cần thiết vì khi điện thoại đổi Wi-Fi ↔ 4G, socket cũ thường không bao giờ báo `close`.

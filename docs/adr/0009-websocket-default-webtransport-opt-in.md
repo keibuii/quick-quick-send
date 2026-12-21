@@ -3,6 +3,7 @@
 * **Trạng thái:** Accepted
 * **Ngày:** 2026-12-17
 * **Thay thế:** [ADR-0002](0002-webtransport-primary-websocket-fallback.md)
+* **Bổ sung bởi:** [ADR-0011](0011-defer-webtransport.md) (hoãn WT, `wt_mode = "off"` mặc định)
 
 ## Bối cảnh
 
