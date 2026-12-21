@@ -132,7 +132,6 @@ fn validation_reports_every_problem() {
             ("QQS_SERVER__TLS", "false"),
             ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "512KiB"),
             ("QQS_CAPACITY__PER_ROOM_INBOUND", "512KiB"),
-            ("QQS_MONITORING__STUCK_AFTER", "30s"),
             (
                 "QQS_SERVER__ALLOWED_ORIGINS",
                 r#"["https://a.example/path"]"#,
@@ -150,7 +149,6 @@ fn validation_reports_every_problem() {
         "per_receiver_queue",
         "per_room_inbound",
         "allowed_origins",
-        "stuck_after",
     ] {
         assert!(msg.contains(needle), "missing {needle}: {msg}");
     }

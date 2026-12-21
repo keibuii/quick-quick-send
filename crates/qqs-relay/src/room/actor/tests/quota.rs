@@ -252,7 +252,7 @@ async fn file_done_follows_the_owners_held_back_chunks() {
     while let Some(due) = actor.paced.next_due() {
         assert!(!member.msg_types().contains(&MsgType::FileDone));
         tokio::time::sleep_until(due).await;
-        actor.release_paced().await;
+        actor.release_paced();
     }
     assert!(member.msg_types().contains(&MsgType::FileDone));
 }

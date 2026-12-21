@@ -3,6 +3,9 @@
 //! chunk keeps its room in the inbound budget until it is fanned out, so the
 //! owner is still pushed back and the bytes still count in `global_buffer`.
 //!
+//! The queue also holds chunks behind one that still waits for a full
+//! subscriber (a [`Delivery`](super::delivery::Delivery)): they go in order.
+//!
 //! The one control frame kept in order is the owner's `FILE_DONE`: receivers
 //! ask for what they lack shortly after it, which would resend chunks that
 //! are only held back.
@@ -22,7 +25,7 @@ struct Paced {
     /// A `DATA_CHUNK`, or a `FILE_DONE` held behind its owner's chunks.
     frame: Frame,
     send_at: Instant,
-    _held: Option<Held>,
+    held: Option<Held>,
 }
 
 /// In arrival order; send times only grow, since each was reserved after
@@ -31,7 +34,7 @@ struct Paced {
 pub(super) struct PacedQueue(VecDeque<Paced>);
 
 impl PacedQueue {
-    /// When the first waiting chunk may go.
+    /// When the first waiting chunk may go, pacing aside from any delivery.
     pub(super) fn next_due(&self) -> Option<Instant> {
         self.0.front().map(|c| c.send_at)
     }
@@ -61,7 +64,7 @@ impl PacedQueue {
 impl RoomActor {
     /// Checks the chunk and charges its upload now; fans it out now if the
     /// room's rate allows and nothing waits before it, else queues it.
-    pub(super) async fn on_data_chunk(&mut self, from: u32, frame: Frame, held: Option<Held>) {
+    pub(super) fn on_data_chunk(&mut self, from: u32, frame: Frame, held: Option<Held>) {
         let route = match self.chunk_route(from, &frame) {
             Ok(route) => route,
             Err(refusal) => return self.refuse(from, refusal),
@@ -77,51 +80,54 @@ impl RoomActor {
         let wait = self
             .pacer
             .reserve(wire_len * route.receivers.len() as u64, now.into_std());
-        if wait.is_zero() && self.paced.is_empty() {
-            self.deliver(from, frame, route).await;
+        if wait.is_zero() && self.paced.is_empty() && self.delivery.is_none() {
+            self.deliver(from, frame, route, held);
         } else {
             self.paced.0.push_back(Paced {
                 from,
                 frame,
                 send_at: now + wait,
-                _held: held,
+                held,
             });
         }
     }
 
     /// Passes `FILE_DONE` on once its owner's held-back chunks have gone.
     pub(super) fn on_file_done_in_order(&mut self, from: u32, frame: Frame) {
-        match self.paced.last_from(from) {
-            Some(send_at) => self.paced.0.push_back(Paced {
-                from,
-                frame,
-                send_at,
-                _held: None,
-            }),
-            None => self.on_file_done(from, &frame),
-        }
+        let delivering = self.delivery.as_ref().is_some_and(|d| d.from() == from);
+        let send_at = match self.paced.last_from(from) {
+            Some(send_at) => send_at,
+            None if delivering => Instant::now(),
+            None => return self.on_file_done(from, &frame),
+        };
+        self.paced.0.push_back(Paced {
+            from,
+            frame,
+            send_at,
+            held: None,
+        });
     }
 
-    /// Sends every held-back frame whose time has come. A chunk's route is
-    /// looked up again: the file may have stopped, or receivers left, meanwhile.
-    pub(super) async fn release_paced(&mut self) {
-        while let Some(paced) = self.paced.pop_due(Instant::now()) {
+    /// Sends every held-back frame whose time has come, stopping at a chunk
+    /// that waits for a full subscriber. A chunk's route is looked up again:
+    /// the file may have stopped, or receivers left, meanwhile.
+    pub(super) fn release_paced(&mut self) {
+        while self.delivery.is_none()
+            && let Some(paced) = self.paced.pop_due(Instant::now())
+        {
             if paced.frame.msg_type == MsgType::FileDone {
                 self.on_file_done(paced.from, &paced.frame);
             } else if let Ok(route) = self.chunk_route(paced.from, &paced.frame)
                 && !route.receivers.is_empty()
             {
-                self.deliver(paced.from, paced.frame, route).await;
+                self.deliver(paced.from, paced.frame, route, paced.held);
             }
         }
     }
 
-    async fn deliver(&mut self, from: u32, frame: Frame, route: ChunkRoute) {
+    fn deliver(&mut self, from: u32, frame: Frame, route: ChunkRoute, held: Option<Held>) {
         // Rewrite destination → source once; every subscriber shares these bytes.
         let wire = frame.with_peer_id(from).to_bytes();
-        let sent_bytes = self.fan_out(route.receivers, wire).await;
-        if let Err(overrun) = self.charge_egress(from, sent_bytes) {
-            self.stop_file(route.file_id, overrun);
-        }
+        self.fan_out(from, route, wire, held);
     }
 }

@@ -34,21 +34,23 @@ async fn a_subscriber_that_takes_nothing_is_dropped() {
     assert!(start.elapsed() >= RoomConfig::for_tests().stall_timeout);
 }
 
-/// The healthcheck sees how long the actor has waited on that subscriber,
-/// and that it is idle again once the room goes on.
-#[tokio::test(start_paused = true)]
-async fn waiting_on_a_subscriber_shows_in_the_heartbeat() {
+/// A room started with a stuck subscriber and a chunk it waits on.
+async fn waiting_room() -> (
+    Client,
+    Client,
+    mpsc::Sender<RoomCmd>,
+    Arc<super::super::Heartbeat>,
+    tokio::task::JoinHandle<()>,
+) {
     let mut actor = actor();
-    let (host, member) = host_and_member(&mut actor).await;
+    let (host, mut member) = host_and_member(&mut actor).await;
     actor.on_frame(HOST, announce(vec![member.peer_id])).await;
     actor.on_frame(HOST, key_wrap(member.peer_id)).await;
+    member.received();
     stall(&member);
     let beat = actor.heartbeat();
     let (commands, rx) = mpsc::channel(8);
     let room = tokio::spawn(actor.run(rx));
-    assert_eq!(beat.busy_for(Instant::now()), None, "idle until a command");
-
-    let stall_timeout = RoomConfig::for_tests().stall_timeout;
     let chunk = RoomCmd::Frame {
         from: HOST,
         conn: host.conn,
@@ -56,13 +58,64 @@ async fn waiting_on_a_subscriber_shows_in_the_heartbeat() {
         held: None,
     };
     commands.send(chunk).await.expect("room open");
+    (host, member, commands, beat, room)
+}
+
+/// Waiting on a subscriber holds the chunk back, not the actor: the
+/// heartbeat shows it idle, and the stuck connection is still closed after
+/// `stall_timeout`.
+#[tokio::test(start_paused = true)]
+async fn waiting_on_a_subscriber_leaves_the_actor_idle() {
+    let (_host, member, commands, beat, room) = waiting_room().await;
+    let stall_timeout = RoomConfig::for_tests().stall_timeout;
     tokio::time::sleep(stall_timeout / 2).await;
-    let busy = beat.busy_for(Instant::now()).expect("on the chunk");
-    assert!(busy >= stall_timeout / 2, "{busy:?}");
+    assert_eq!(
+        beat.busy_for(Instant::now()),
+        None,
+        "the actor is not stuck"
+    );
+    assert!(!member.out.is_closed());
 
     tokio::time::sleep(stall_timeout).await;
     assert!(member.out.is_closed(), "the stuck connection is closed");
-    assert_eq!(beat.busy_for(Instant::now()), None, "idle again");
+    drop(commands);
+    room.await.expect("room ends");
+}
+
+/// While a chunk waits on a slow subscriber, control frames are answered.
+#[tokio::test(start_paused = true)]
+async fn a_room_waiting_on_a_subscriber_answers_control() {
+    let (_host, mut member, commands, _beat, room) = waiting_room().await;
+    let ping = RoomCmd::Frame {
+        from: member.peer_id,
+        conn: member.conn,
+        frame: Frame::control(0, &ControlMessage::Ping(Ping { ts: 7 })),
+        held: None,
+    };
+    commands.send(ping).await.expect("room open");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(member.msg_types(), [MsgType::Pong]);
+    drop(commands);
+    room.await.expect("room ends");
+}
+
+/// The host can kick a stuck subscriber without waiting for `stall_timeout`.
+#[tokio::test(start_paused = true)]
+async fn kicking_a_stuck_subscriber_takes_effect_at_once() {
+    let (host, member, commands, _beat, room) = waiting_room().await;
+    let kick = ControlMessage::Kick(Kick {
+        peer_id: member.peer_id,
+        reason: None,
+    });
+    let kick = RoomCmd::Frame {
+        from: HOST,
+        conn: host.conn,
+        frame: Frame::control(0, &kick),
+        held: None,
+    };
+    commands.send(kick).await.expect("room open");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(member.out.is_closed(), "kicked at once");
     drop(commands);
     room.await.expect("room ends");
 }

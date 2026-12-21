@@ -1,12 +1,16 @@
 //! Fan-out of `DATA_CHUNK` to subscribers and the lagging policy
-//! (docs/design/04-transfer-and-resume.md, backpressure).
+//! (docs/design/04-transfer-and-resume.md, backpressure). Subscribers whose
+//! queue is full are waited for in a [`Delivery`], never by the actor itself.
 
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 
 use super::RoomActor;
+use super::delivery::{Delivery, Wait};
+use super::files::ChunkRoute;
 use crate::outbound::PushError;
+use crate::room::Held;
 
 /// Fraction of wall time by which a subscriber's hold debt is forgiven: a
 /// subscriber may stall the owner for at most ~10% of the time on average.
@@ -15,9 +19,9 @@ const HOLD_DECAY: f64 = 0.1;
 /// Per-subscriber fan-out state.
 #[derive(Debug)]
 pub(super) struct Flow {
-    lagging: bool,
+    pub(super) lagging: bool,
     /// Time this peer has made the file owner wait, decaying over time.
-    hold_debt: Duration,
+    pub(super) hold_debt: Duration,
     hold_updated: Instant,
 }
 
@@ -33,7 +37,7 @@ impl Default for Flow {
 
 impl Flow {
     /// Current debt after decay.
-    fn debt(&mut self, now: Instant) -> Duration {
+    pub(super) fn debt(&mut self, now: Instant) -> Duration {
         let forgiven = now.duration_since(self.hold_updated).mul_f64(HOLD_DECAY);
         self.hold_debt = self.hold_debt.saturating_sub(forgiven);
         self.hold_updated = now;
@@ -47,23 +51,50 @@ impl RoomActor {
     ///    their queue is below half full, unless the chunk is for them alone
     ///    (a resend after `RESUME_REQUEST`), which nobody else is waiting on.
     /// 2. If nobody could take the chunk, everyone is slow: wait (plain
-    ///    backpressure on the owner), never mark anyone lagging.
+    ///    backpressure on the owner) up to `stall_timeout`, never mark anyone
+    ///    lagging; a subscriber that takes nothing that long is disconnected.
     /// 3. Otherwise wait for each full subscriber only while its hold debt is
     ///    below `lag_timeout`; past that, mark it lagging and skip it.
     ///
-    /// Returns the bytes queued in total.
-    pub(super) async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) -> u64 {
-        let (mut delivered, blocked) = self.queue_where_room(&targets, &wire);
-        let anyone_took_it = delivered > 0;
+    /// Waits become a [`Delivery`] that holds the chunk, and its room in the
+    /// inbound budget, until every full subscriber took it or timed out.
+    pub(super) fn fan_out(
+        &mut self,
+        from: u32,
+        route: ChunkRoute,
+        wire: Bytes,
+        held: Option<Held>,
+    ) {
+        let (delivered, blocked) = self.queue_where_room(&route.receivers, &wire);
+        let now = Instant::now();
+        let started = tokio::time::Instant::now();
+        let mut waits = Vec::new();
         for to in blocked {
-            let taken = if anyone_took_it {
-                self.wait_or_mark_lagging(to, &wire).await
+            if delivered == 0 {
+                waits.push(Wait::stall(to, started + self.config.stall_timeout));
+            } else if let Some(budget) = self.lag_budget(to, now) {
+                waits.push(Wait::lag(to, started + budget));
             } else {
-                self.wait_until_taken(to, &wire).await
-            };
-            delivered += u64::from(taken);
+                self.mark_lagging(to, wire.len());
+            }
         }
-        delivered * wire.len() as u64
+        let delivery = Delivery::new(from, route.file_id, wire, delivered, waits, held);
+        self.continue_delivery(delivery);
+    }
+
+    /// What is left of `to`'s hold budget, if anything.
+    fn lag_budget(&mut self, to: u32, now: Instant) -> Option<Duration> {
+        let peer = self.peers.get_mut(&to)?;
+        let budget = self.config.lag_timeout.saturating_sub(peer.flow.debt(now));
+        (!budget.is_zero()).then_some(budget)
+    }
+
+    pub(super) fn mark_lagging(&mut self, to: u32, len: usize) {
+        if let Some(peer) = self.peers.get_mut(&to) {
+            peer.flow.lagging = true;
+        }
+        self.stats.add_skipped(len);
+        tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
     }
 
     /// Step 1. Returns how many took the chunk, and who was full.
@@ -93,62 +124,6 @@ impl RoomActor {
             }
         }
         (delivered, blocked)
-    }
-
-    /// Step 2. Everyone is slow: wait while the peer stays connected, up to
-    /// `stall_timeout`. A peer that takes nothing for that long is stuck (a
-    /// socket that never reports close, or a client that stopped reading), and
-    /// the room must not stop for it: its connection is closed, and it may
-    /// reconnect and resume.
-    async fn wait_until_taken(&self, to: u32, wire: &Bytes) -> bool {
-        let Some(out) = self.peers.get(&to).map(|p| p.out.clone()) else {
-            return false;
-        };
-        let deadline = tokio::time::Instant::now() + self.config.stall_timeout;
-        while !out.is_closed() {
-            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if left.is_zero() {
-                tracing::info!(room = %self.code, peer = to, "receiver stalled, disconnecting");
-                out.close();
-                break;
-            }
-            if out.wait_for_room(wire.len(), left).await && out.try_push_data(wire.clone()).is_ok()
-            {
-                self.stats.add_out(wire.len());
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Step 3. Others keep up: wait only within this peer's hold budget.
-    async fn wait_or_mark_lagging(&mut self, to: u32, wire: &Bytes) -> bool {
-        let start = Instant::now();
-        let Some(peer) = self.peers.get_mut(&to) else {
-            return false;
-        };
-        let out = peer.out.clone();
-        let budget = self
-            .config
-            .lag_timeout
-            .saturating_sub(peer.flow.debt(start));
-        let pushed = !budget.is_zero()
-            && out.wait_for_room(wire.len(), budget).await
-            && out.try_push_data(wire.clone()).is_ok();
-        let Some(peer) = self.peers.get_mut(&to) else {
-            return pushed;
-        };
-        let now = Instant::now();
-        peer.flow.debt(now);
-        peer.flow.hold_debt += now.duration_since(start);
-        if pushed {
-            self.stats.add_out(wire.len());
-        } else {
-            peer.flow.lagging = true;
-            self.stats.add_skipped(wire.len());
-            tracing::debug!(room = %self.code, peer = to, "subscriber lagging");
-        }
-        pushed
     }
 }
 
