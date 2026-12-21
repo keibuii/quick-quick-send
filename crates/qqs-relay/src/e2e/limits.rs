@@ -1,9 +1,12 @@
 //! Limits seen from a client: the relay answers with the documented codes.
 
+use std::time::Duration;
+
+use qqs_loadtest::client::Conn;
 use qqs_loadtest::host::Host;
 use qqs_loadtest::payload::FilePlan;
 use qqs_loadtest::peer::{Seat, join};
-use qqs_protocol::{ErrorCode, FileId};
+use qqs_protocol::{DEFAULT_CONTROL_FRAME_MAX, ErrorCode, FileId, FrameLimits};
 
 use super::{CHUNK, Relay, Room, plan};
 
@@ -32,4 +35,27 @@ async fn a_file_over_the_size_limit_is_refused_at_announce() {
     let mut big = Host::new(room.host.conn, big_file);
     let refused = big.announce(&ids).await.expect("ack");
     assert_eq!(refused, Err(ErrorCode::FileTooLarge));
+}
+
+#[tokio::test]
+async fn one_network_cannot_open_more_than_its_connections() {
+    let relay = Relay::start(&[("QQS_PER_IP__MAX_CONNECTIONS", "2")]).await;
+    let limits = FrameLimits::new(CHUNK, DEFAULT_CONTROL_FRAME_MAX);
+    let first = relay.connect().await;
+    let _second = relay.connect().await;
+    let refused = Conn::connect(&relay.target(), limits).await;
+    assert!(refused.is_err(), "a third connection is refused");
+    assert_eq!(relay.metric("qqs_connections").await, 2);
+
+    // Neither sends HELLO, so the relay ends both after its 5 s handshake
+    // timeout, which frees their places.
+    drop(first);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while Conn::connect(&relay.target(), limits).await.is_err() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "an ended connection frees its place"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

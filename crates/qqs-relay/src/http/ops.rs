@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use qqs_protocol::BudgetMode;
 
 use crate::config::IpNet;
-use crate::quota::BudgetManager;
+use crate::quota::{BudgetManager, ConnectionGate};
 use crate::room::Registry;
 use crate::stats::Stats;
 
@@ -22,6 +22,7 @@ pub struct OpsState {
     pub registry: Registry,
     pub stats: Arc<Stats>,
     pub budget: Arc<BudgetManager>,
+    pub connections: Arc<ConnectionGate>,
     pub metrics_allow: Arc<[IpNet]>,
 }
 
@@ -60,11 +61,18 @@ fn samples(state: &OpsState) -> Vec<Sample> {
     samples
 }
 
-fn traffic_samples(state: &OpsState) -> [Sample; 4] {
+fn traffic_samples(state: &OpsState) -> [Sample; 5] {
     let totals = state.stats.totals();
     let rooms = state.registry.len() as u64;
+    let connections = u64::from(state.connections.open());
     [
         ("qqs_rooms", "gauge", "Open rooms.", rooms),
+        (
+            "qqs_connections",
+            "gauge",
+            "Open WS and WT connections.",
+            connections,
+        ),
         (
             "qqs_bytes_in_total",
             "counter",

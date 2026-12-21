@@ -4,13 +4,14 @@ use std::net::SocketAddr;
 
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use qqs_protocol::{FrameLimits, decode_frame};
 use tokio::sync::mpsc;
 
+use crate::http::ApiError;
 use crate::outbound::Outgoing;
-use crate::quota::IpPrefix;
+use crate::quota::{ConnectionPermit, IpPrefix};
 use crate::session::{self, INBOUND_CHANNEL, SessionConfig};
 
 #[derive(Debug, Clone)]
@@ -23,16 +24,21 @@ pub async fn upgrade(
     ws: WebSocketUpgrade,
     State(state): State<WsState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-) -> impl IntoResponse {
+) -> Response {
     let client = IpPrefix::from(peer.ip());
+    let Some(permit) = state.session.quotas.connections.admit(client) else {
+        return ApiError::server_busy("Too many connections").into_response();
+    };
     let max = state.frame_limits.chunk_size as usize + 1024;
     ws.protocols(["qqs.v1"])
         .max_message_size(max)
         .max_frame_size(max)
-        .on_upgrade(move |socket| handle(socket, state, client))
+        .on_upgrade(move |socket| handle(socket, state, client, permit))
+        .into_response()
 }
 
-async fn handle(socket: WebSocket, state: WsState, client: IpPrefix) {
+/// Holds `_permit` until the connection ends.
+async fn handle(socket: WebSocket, state: WsState, client: IpPrefix, _permit: ConnectionPermit) {
     let (mut sink, mut stream) = socket.split();
     let (out, mut out_rx) = session::outbound(&state.session);
     let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);

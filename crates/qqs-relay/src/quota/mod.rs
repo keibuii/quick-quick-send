@@ -3,6 +3,7 @@
 //! time in, so every rule is testable without sockets or a real clock.
 
 mod budget;
+mod connections;
 mod ip;
 mod pacer;
 mod period;
@@ -10,6 +11,7 @@ mod rate;
 mod store;
 
 pub use budget::{BudgetLimits, BudgetManager};
+pub use connections::{ConnectionGate, ConnectionPermit};
 pub use ip::{IpLimits, OpenRoom, QuotaManager};
 pub use pacer::{EgressPacer, RoomPacer};
 pub use rate::RatePolicy;
@@ -91,6 +93,7 @@ pub struct Quotas {
     pub per_ip: Arc<QuotaManager>,
     pub budget: Arc<BudgetManager>,
     pub egress: Arc<EgressPacer>,
+    pub connections: Arc<ConnectionGate>,
 }
 
 impl Quotas {
@@ -101,6 +104,7 @@ impl Quotas {
             per_ip: Arc::new(QuotaManager::new(IpLimits::unlimited())),
             budget: Arc::new(BudgetManager::new(BudgetLimits::unlimited())),
             egress: Arc::new(EgressPacer::unlimited()),
+            connections: Arc::new(ConnectionGate::unlimited()),
         }
     }
 

@@ -36,7 +36,7 @@
 | TH-05 | Sửa / tráo / phát lại chunk | T1, T2 | AES-GCM tag + AAD (`file_id`, `chunk_index`, `total_chunks`); SHA-256 toàn file | — |
 | TH-06 | Người bị kick tiếp tục nhận file mới | T4 | Relay xóa subscription; host không cấp `file_key` mới | Giữ được file / khóa đã nhận trước đó (không tránh được) |
 | TH-07 | Người nhận phát tán file sau khi nhận | T4 | Ngoài phạm vi kỹ thuật | Chấp nhận |
-| TH-08 | Cạn RAM relay (frame lớn, hàng đợi phình) | T5 | Kiểm tra `length` trước khi đọc payload; hàng đợi theo byte; `global_buffer` | — |
+| TH-08 | Cạn RAM relay (frame lớn, hàng đợi phình, mở hàng loạt kết nối) | T5 | Kiểm tra `length` trước khi đọc payload; hàng đợi theo byte; `global_buffer`; `max_connections` cho cả relay và từng mạng; timeout 5 s mỗi bước bắt tay | Botnet nhiều IP vẫn chiếm được `capacity.max_connections` |
 | TH-09 | Đốt ngân sách egress / phát sinh chi phí | T5 | `max_file_size`, quota IP, `daily_egress` / `monthly_egress`, chế độ tiết kiệm / tạm dừng | Kẻ tấn công nhiều IP có thể đẩy server vào chế độ tạm dừng (DoS dịch vụ, không tốn tiền) |
 | TH-10 | Dùng relay như kho / CDN phát tán nội dung | T5 | Relay không lưu file; phòng có `max_room_lifetime`; giới hạn người nhận | Không kiểm duyệt được nội dung (do E2EE) → cần điều khoản sử dụng |
 | TH-11 | File chứa mã độc, tên đánh lừa (`invoice.pdf.exe`) | T6 | UI hiển thị **phần mở rộng thật**, cảnh báo loại file thực thi; không tự mở file | Người dùng vẫn mở file |

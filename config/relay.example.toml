@@ -71,6 +71,7 @@ saver_max_room_upload = "1GiB"
 
 [per_ip]
 max_open_rooms       = 2
+max_connections      = 30           # open WS/WT connections from one network: a full room on one Wi-Fi is 6, with room for reconnects and a second room
 daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # ~10 heavy users are needed to exhaust a day's budget
 room_create_rate     = "10/hour"

@@ -14,7 +14,8 @@ use crate::config::{Config, Rate, WtMode};
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
 use crate::quota::{
-    BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager, Quotas, RatePolicy,
+    BudgetLimits, BudgetManager, ConnectionGate, EgressPacer, IpLimits, QuotaManager, Quotas,
+    RatePolicy,
 };
 use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
 use crate::session::SessionConfig;
@@ -53,6 +54,7 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
             registry,
             stats,
             budget: quotas.budget.clone(),
+            connections: quotas.connections.clone(),
             metrics_allow: config.server.metrics_allow.clone().into(),
         },
         ws: WsState {
@@ -191,6 +193,10 @@ fn quotas(config: &Config) -> anyhow::Result<Quotas> {
         egress: Arc::new(EgressPacer::new(
             config.bandwidth.global_egress.bytes_per_sec(),
             config.bandwidth.room_egress_max.bytes_per_sec(),
+        )),
+        connections: Arc::new(ConnectionGate::new(
+            config.capacity.max_connections,
+            ip.max_connections,
         )),
     })
 }
