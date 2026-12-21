@@ -78,6 +78,10 @@ daily_egress         = "40GiB"      # ~10 heavy users are needed to exhaust a da
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
 
+[monitoring]
+healthcheck_url      = ""           # pinged every healthcheck_interval while the relay runs, e.g. https://hc-ping.com/<uuid>; a secret: set it with QQS_MONITORING__HEALTHCHECK_URL; empty: off
+healthcheck_interval = "1m"
+
 [transport.quic]
 receive_window       = "4MiB"       # per connection
 send_window          = "4MiB"

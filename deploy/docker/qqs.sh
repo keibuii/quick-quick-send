@@ -23,8 +23,6 @@ Run
   restart          restart the server, applying changes to .env and relay.toml
   status           containers, version, open rooms and data sent
   logs             follow the logs (add qqs-relay or qqs-web for one of them)
-  healthcheck      tell healthcheck-url (healthchecks.io) whether the relay is
-                   healthy; run it from cron every few minutes
 
 Change settings
   config                     ask the setup questions again
@@ -160,26 +158,6 @@ gigabytes() {
   awk '{ printf "%.2f GB\n", $1 / 1e9 }'
 }
 
-# --- healthcheck -------------------------------------------------------------
-
-# healthchecks.io alerts when the pings stop, so it notices this whole
-# machine going down too, which nothing running on it could report.
-healthcheck() {
-  local url
-  url="$(setting QQS_HEALTHCHECK_URL)"
-  [[ -n "$url" ]] ||
-    die "no healthcheck address; set one: ./qqs.sh config healthcheck-url=https://hc-ping.com/<uuid>"
-  if relay_healthy; then
-    curl -fsS -m 10 --retry 3 "$url" >/dev/null
-  else
-    curl -fsS -m 10 --retry 3 "$url/fail" >/dev/null
-  fi
-}
-
-relay_healthy() {
-  compose exec -T qqs-relay curl -fsS http://127.0.0.1:8480/healthz >/dev/null 2>&1
-}
-
 # --- versions ----------------------------------------------------------------
 
 is_installed() {
@@ -271,7 +249,6 @@ main() {
     start) need_setup && start ;;
     config) need_setup && config "${args[@]:1}" ;;
     stop | restart | status | rollback) need_setup && "$command" ;;
-    healthcheck) need_setup && healthcheck ;;
     update)
       need_setup
       fetch

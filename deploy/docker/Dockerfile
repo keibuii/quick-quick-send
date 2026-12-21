@@ -42,7 +42,7 @@ RUN sed -i "s|^QQS_IMAGE=.*|QQS_IMAGE=${QQS_IMAGE:?}|" .env.example
 FROM debian:bookworm-slim AS relay
 LABEL app=quickquicksend
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 qqs \
  && install -d -o qqs /var/lib/quickquicksend

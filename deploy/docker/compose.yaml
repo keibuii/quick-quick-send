@@ -28,6 +28,8 @@ services:
       QQS_SERVER__TRUSTED_PROXIES: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]'
       QQS_SERVER__METRICS_ALLOW: '["127.0.0.1/32"]'
       QQS_TRANSPORT__WT_MODE: "off"
+      # A secret, so it stays in .env rather than relay.toml.
+      QQS_MONITORING__HEALTHCHECK_URL: ${QQS_HEALTHCHECK_URL:-}
     volumes:
       - state:/var/lib/quickquicksend
       - ./relay.toml:/etc/quickquicksend/server.toml:ro
