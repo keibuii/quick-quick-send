@@ -8,7 +8,7 @@
 mod report;
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use clap::Parser;
@@ -65,6 +65,10 @@ struct Args {
     /// Send random content and check every receiver's SHA-256 (costs client CPU).
     #[arg(long)]
     verify: bool,
+    /// Every receiver also pings this often (ms; 0 = off), to time control
+    /// frames through the room while data flows.
+    #[arg(long, default_value_t = 0)]
+    probe_ms: u64,
     /// Free-form label copied into the JSON output.
     #[arg(long, default_value = "")]
     label: String,
@@ -82,6 +86,7 @@ impl Args {
             tls: true,
             origin: self.origin.clone(),
             recv_buffer: None,
+            probe_every: (self.probe_ms > 0).then(|| Duration::from_millis(self.probe_ms)),
         }
     }
 
@@ -242,6 +247,7 @@ async fn spawn_receiver(
             missing_chunks: receiver.missing_chunks(),
             resume_requests: receiver.resume_requests,
             verified: receiver.verified,
+            control_rtts_ms: conn.control_rtts().to_vec(),
         })
     });
     Ok((task, key_received))

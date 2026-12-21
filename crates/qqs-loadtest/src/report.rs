@@ -16,6 +16,8 @@ pub struct ReceiverReport {
     pub missing_chunks: u32,
     pub resume_requests: u32,
     pub verified: Option<bool>,
+    /// `PING` → `PONG` round trips through the room, in ms.
+    pub control_rtts_ms: Vec<u32>,
 }
 
 /// Relay and client counters taken before and after the run.
@@ -35,6 +37,7 @@ pub fn render(
     counters: &Counters,
 ) -> Value {
     let mbps = receiver_mbps(receivers, t0);
+    let rtts = sorted_rtts(receivers);
     let delta = |k: &str| match (&counters.relay_before, &counters.relay_after) {
         (Some(b), Some(a)) => a[k].as_f64().unwrap_or(0.0) - b[k].as_f64().unwrap_or(0.0),
         _ => f64::NAN,
@@ -69,7 +72,26 @@ pub fn render(
         "resume_requests": receivers.iter().map(|r| r.resume_requests).sum::<u32>(),
         "verify_failures": receivers.iter().filter(|r| r.verified != Some(true)).count(),
         "client_cpu_pct": round(counters.client_cpu_pct),
+        "control_rtt_count": rtts.len(),
+        "control_rtt_ms_p50": percentile(&rtts, 0.50),
+        "control_rtt_ms_p99": percentile(&rtts, 0.99),
+        "control_rtt_ms_max": rtts.last(),
     })
+}
+
+fn sorted_rtts(receivers: &[ReceiverReport]) -> Vec<u32> {
+    let mut all: Vec<u32> = receivers
+        .iter()
+        .flat_map(|r| r.control_rtts_ms.iter().copied())
+        .collect();
+    all.sort_unstable();
+    all
+}
+
+/// Nearest-rank percentile of sorted `values`; `None` when there are none.
+fn percentile(values: &[u32], p: f64) -> Option<u32> {
+    let rank = (p * values.len() as f64).ceil() as usize;
+    values.get(rank.saturating_sub(1)).copied()
 }
 
 /// Each finished receiver's rate since the start line.
@@ -105,4 +127,18 @@ pub fn process_cpu_seconds() -> Option<f64> {
 
 fn round(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percentile;
+
+    #[test]
+    fn nearest_rank_percentiles() {
+        let values: Vec<u32> = (1..=100).collect();
+        assert_eq!(percentile(&values, 0.50), Some(50));
+        assert_eq!(percentile(&values, 0.99), Some(99));
+        assert_eq!(percentile(&[7], 0.99), Some(7));
+        assert_eq!(percentile(&[], 0.5), None);
+    }
 }

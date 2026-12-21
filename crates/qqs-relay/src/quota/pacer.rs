@@ -1,7 +1,7 @@
 //! Egress pacing (docs/design/07-limits-and-quota.md, `[bandwidth]`): every
 //! room that is sending data gets an equal share of `global_egress`, capped
-//! at `room_egress_max`. A room over its rate waits before fanning out, which
-//! pushes back on the file owner instead of dropping data.
+//! at `room_egress_max`. A room over its rate holds its chunks back until
+//! their turn, which pushes back on the file owner instead of dropping data.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -55,7 +55,8 @@ pub struct RoomPacer {
     shared: Arc<EgressPacer>,
     credit_bytes: f64,
     updated: Instant,
-    /// Set while the room counts as active: the time of its last send.
+    /// Set while the room counts as active: when its last reserved bytes
+    /// go out, which is later than `now` for chunks held back.
     last_sent: Option<Instant>,
 }
 
@@ -70,7 +71,7 @@ impl RoomPacer {
         }
     }
 
-    /// Charges `bytes` about to be sent and says how long to wait first.
+    /// Charges `bytes` to be sent and says how long they must wait.
     pub fn reserve(&mut self, bytes: u64, now: Instant) -> Duration {
         if self.shared.is_unlimited() {
             return Duration::ZERO;
@@ -78,17 +79,18 @@ impl RoomPacer {
         if self.last_sent.is_none() {
             self.shared.active_rooms.fetch_add(1, Ordering::Relaxed);
         }
-        self.last_sent = Some(now);
         let rate = self.shared.share();
         let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
         let cap = rate * BURST.as_secs_f64();
         self.credit_bytes = (self.credit_bytes + elapsed * rate).min(cap) - bytes as f64;
         self.updated = now;
-        if self.credit_bytes >= 0.0 {
+        let wait = if self.credit_bytes >= 0.0 {
             Duration::ZERO
         } else {
             Duration::from_secs_f64(-self.credit_bytes / rate)
-        }
+        };
+        self.last_sent = Some(now + wait);
+        wait
     }
 
     /// When the room stops counting as active, if it is.
@@ -163,13 +165,26 @@ mod tests {
         let shared = pacer(50 * MB, 50 * MB);
         let start = Instant::now();
         let mut room = RoomPacer::new(shared.clone(), start);
-        room.reserve(1, start);
+        let sent = start + room.reserve(1, start);
         assert_eq!(shared.active_rooms.load(Ordering::Relaxed), 1);
-        room.expire(start + Duration::from_millis(999));
+        room.expire(sent + Duration::from_millis(999));
         assert_eq!(shared.active_rooms.load(Ordering::Relaxed), 1);
-        room.expire(start + IDLE_AFTER);
+        room.expire(sent + IDLE_AFTER);
         assert_eq!(shared.active_rooms.load(Ordering::Relaxed), 0);
         assert_eq!(room.idle_deadline(), None);
+    }
+
+    #[test]
+    fn a_room_with_chunks_held_back_keeps_its_share_until_they_go() {
+        let shared = pacer(50 * MB, 50 * MB);
+        let start = Instant::now();
+        let mut room = RoomPacer::new(shared.clone(), start);
+        let wait = room.reserve(100 * MB, start);
+        assert_close(wait, 2000);
+        room.expire(start + IDLE_AFTER);
+        assert_eq!(shared.active_rooms.load(Ordering::Relaxed), 1);
+        room.expire(start + wait + IDLE_AFTER);
+        assert_eq!(shared.active_rooms.load(Ordering::Relaxed), 0);
     }
 
     #[test]

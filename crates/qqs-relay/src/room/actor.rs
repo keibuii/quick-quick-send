@@ -8,6 +8,7 @@ mod fanout;
 mod files;
 mod invites;
 mod membership;
+mod paced;
 mod peer;
 mod presence;
 #[cfg(test)]
@@ -25,11 +26,12 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use self::files::FileEntry;
+use self::paced::PacedQueue;
 use self::peer::Peer;
 use self::usage::RoomUsage;
 use super::heartbeat::Heartbeat;
 use super::policy::{self, Party};
-use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
+use super::{ConnId, Held, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
 use crate::quota::{IpPrefix, OpenRoom, Quotas, RoomPacer, TransferSlot};
 use crate::stats::Stats;
 
@@ -59,6 +61,8 @@ pub(super) struct RoomActor {
     _open_room: Option<OpenRoom>,
     /// This room's share of the relay's egress rate.
     pacer: RoomPacer,
+    /// Chunks held back until the room's rate allows them.
+    paced: PacedQueue,
     /// Held while a file is being sent, for `max_active_transfer_rooms`.
     transfer_slot: Option<TransferSlot>,
     peers: HashMap<u32, Peer>,
@@ -91,6 +95,7 @@ impl RoomActor {
             stats,
             heartbeat: Arc::new(Heartbeat::new()),
             pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
+            paced: PacedQueue::default(),
             transfer_slot: None,
             quotas,
             mode: init.mode,
@@ -122,6 +127,7 @@ impl RoomActor {
                 },
                 () = tokio::time::sleep_until(deadline) => {
                     self.heartbeat.busy();
+                    self.release_paced().await;
                     self.expire(Instant::now());
                 }
             }
@@ -147,10 +153,10 @@ impl RoomActor {
                 from,
                 conn,
                 frame,
-                held: _held,
+                held,
             } => {
                 if self.is_current(from, conn) {
-                    self.on_frame(from, frame).await;
+                    self.receive(from, frame, held).await;
                 }
             }
             RoomCmd::CheckSeat {
@@ -175,19 +181,21 @@ impl RoomActor {
             .is_some_and(|p| p.conn == conn && p.is_connected())
     }
 
-    /// The earliest timer: idle room, room lifetime, or a peer's grace
-    /// period or approval deadline.
+    /// The earliest timer: a paced chunk due, idle room, room lifetime, or a
+    /// peer's grace period or approval deadline.
     fn next_deadline(&self) -> Instant {
         self.peers
             .values()
             .flat_map(|p| [p.grace_deadline, p.approval_deadline])
             .flatten()
+            .chain(self.paced.next_due())
             .chain(self.idle_deadline)
             .chain(self.pacer.idle_deadline().map(Instant::from_std))
             .fold(self.lifetime_deadline, Instant::min)
     }
 
-    async fn on_frame(&mut self, from: u32, frame: Frame) {
+    /// A frame from `from`; `held` is a `DATA_CHUNK`'s room in the inbound budget.
+    async fn receive(&mut self, from: u32, frame: Frame, held: Option<Held>) {
         let Some(sender) = self.party(from) else {
             return;
         };
@@ -202,10 +210,10 @@ impl RoomActor {
         if let Err(denied) = policy::check(send_policy, sender, frame.msg_type, to) {
             return self.send_error(from, denied.code, denied.reason);
         }
-        self.dispatch(from, frame).await;
+        self.dispatch(from, frame, held).await;
     }
 
-    async fn dispatch(&mut self, from: u32, frame: Frame) {
+    async fn dispatch(&mut self, from: u32, frame: Frame, held: Option<Held>) {
         match frame.msg_type {
             MsgType::Ping => self.on_ping(from, &frame),
             MsgType::PeerApprove => self.on_approve(&frame),
@@ -217,8 +225,8 @@ impl RoomActor {
             MsgType::FileAnnounce => self.on_announce(from, &frame),
             MsgType::Manifest => self.on_manifest(from, &frame),
             MsgType::KeyWrap => self.on_key_wrap(from, &frame),
-            MsgType::DataChunk => self.on_data_chunk(from, frame).await,
-            MsgType::FileDone => self.on_file_done(from, &frame),
+            MsgType::DataChunk => self.on_data_chunk(from, frame, held).await,
+            MsgType::FileDone => self.on_file_done_in_order(from, frame),
             MsgType::FileAccept
             | MsgType::FileReject
             | MsgType::ChunkAck
