@@ -61,3 +61,9 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
 To try the app locally, copy `config/relay.example.toml` into the git-ignored `local/` folder, set `ws_listen` and `wt_listen` to `127.0.0.1:8443`, `state_dir` to a writable folder and `allowed_origins` to `["http://localhost:5173"]`, then start the relay with `--config <that file> --dev-self-signed` next to `pnpm dev`. Browsers allow the crypto and storage the app needs only on `localhost` or HTTPS, so a phone needs the app served over HTTPS.
+
+## License
+
+© 2026 Kei Bui. All rights reserved.
+
+No license is granted yet: the source is public to read, but it may not be used, copied, modified or distributed, and no builds or services may be released from it, without written permission. An open-source license is planned for later.
