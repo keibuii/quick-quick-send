@@ -1,6 +1,6 @@
 # QuickQuickSend
 
-> *Send original photos and files at QUIC speed.*
+> *Send original photos and files, quick quick.*
 
 A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** over WebSocket (WebTransport is built in but deferred and off by default, see [ADR-0011](docs/adr/0011-defer-webtransport.md)).
 
