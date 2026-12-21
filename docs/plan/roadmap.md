@@ -103,7 +103,7 @@
 **Việc**
 - [x] Wake Lock, cảnh báo chuyển app, thông báo lỗi bằng lời cho người dùng.
 - [ ] Thử giao diện trên máy thật: iPhone (Safari, PWA), Android (Chrome), trình duyệt trong Zalo / Messenger.
-- [ ] Load test 20 phòng × 5 người nhận; tinh chỉnh hàng đợi, giới hạn, quota.
+- [ ] Load test 20 phòng × 5 người nhận; tinh chỉnh hàng đợi, giới hạn, quota. *Trên Mac đã đạt, kèm `per_room_inbound`: [2026-12-21](benchmarks/2026-12-21-load-20x5-mac.md); còn đo trên Oracle A1 và p99 độ trễ frame điều khiển.*
 - [ ] Nâng cả bộ RustCrypto lên `digest` 0.11 (`sha2` 0.11, `hmac` 0.13, `hkdf` 0.13) trong một PR khi có `spake2` 0.5 bản ổn định, chạy lại test vectors crypto; tới lúc đó Dependabot bỏ qua các bản major của chúng (`.github/dependabot.yml`), vẫn nhận bản vá bảo mật.
 - [ ] Rà soát bảo mật theo [security-guidelines §7](../security/security-guidelines.md#7-checklist-bảo-mật-trước-release).
 - [ ] Tài liệu người dùng ngắn (cách gửi / nhận, giới hạn).

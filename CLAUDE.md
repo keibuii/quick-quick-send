@@ -25,6 +25,7 @@ cargo deny check && cargo audit
 cargo run -p qqs-relay -- --config config/relay.example.toml --dev-self-signed   # relay from relay.toml; without --config: benchmark build (--help)
 deploy/docker/qqs.sh help                      # run in production: Docker behind an existing Caddy
 deploy/bench/run.sh                            # Docker benchmark matrix (relay pinned to 1 CPU)
+deploy/bench/rooms.sh                          # 20 rooms × 5 receivers on the --config relay, with an abrupt disconnect
 
 # Web (web/, pnpm)
 pnpm install && pnpm wasm && pnpm dev           # proxies /api and /v1/ws to QQS_DEV_RELAY (default https://localhost:8443); `pnpm wasm` builds SPAKE2 into src/core/crypto/wasm/ (git-ignored)
