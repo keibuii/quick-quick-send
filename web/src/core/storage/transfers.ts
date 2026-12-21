@@ -103,8 +103,17 @@ export function markSaved(
 }
 
 export function deleteTransfer(db: IDBDatabase, roomCode: string, fileId: FileId): Promise<void> {
-  return inTransaction(db, STORES.transfers, 'readwrite', async (tx) => {
-    await settle(tx.objectStore(STORES.transfers).delete([roomCode, fileId]));
+  const stores = [STORES.transfers, STORES.chunkHashes];
+  return inTransaction(db, stores, 'readwrite', async (tx) => {
+    const transfers = tx.objectStore(STORES.transfers);
+    const record = (await settle(transfers.get([roomCode, fileId]))) as TransferRecord | undefined;
+    await settle(transfers.delete([roomCode, fileId]));
+    if (record?.direction === 'out') {
+      const hashes = tx.objectStore(STORES.chunkHashes);
+      for (let index = 0; index < record.total_chunks; index += 1) {
+        hashes.delete([fileId, index]);
+      }
+    }
   });
 }
 

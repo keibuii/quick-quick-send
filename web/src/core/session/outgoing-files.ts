@@ -3,9 +3,10 @@
 
 import { generateFileKey, openFileKeyFromStorage, sealFileKeyForStorage } from '../crypto';
 import type { ControlBody, FileId, Message } from '../protocol';
+import { ChunkHashes, SourceChangedError } from '../storage/chunk-hashes';
 import { storageKey } from '../storage/sessions';
 import { deleteTransfer, type OutgoingTransfer } from '../storage/transfers';
-import { chunkCount } from '../transfer/chunker';
+import { blobChunkSource, chunkCount } from '../transfer/chunker';
 import { frameFor } from '../transfer/ports';
 import { TransportClosedError } from '../transport';
 import { Announcer } from './announcer';
@@ -87,13 +88,16 @@ export class OutgoingFiles {
   /**
    * The user picked a file again after a reload. `false` if it is not the same
    * one: encrypting other bytes with the old key is never allowed (crypto-spec §5).
+   * Every chunk is checked again as it is read; the first one here already, so
+   * a wrong pick is refused at once rather than failing on the way.
    */
   async reattach(fileId: FileId, file: File): Promise<boolean> {
     const record = this.detached.get(fileId);
     if (
       record?.name !== safeFileName(file.name) ||
       file.size !== record.size ||
-      file.lastModified !== record.last_modified
+      file.lastModified !== record.last_modified ||
+      !(await sameFirstChunk(this.deps.db, record, file))
     ) {
       return false;
     }
@@ -294,4 +298,20 @@ export class OutgoingFiles {
   private reliably(peerId: number, message: Message): Promise<void> {
     return this.deps.port.sendControl(frameFor(peerId, message)).catch(() => undefined);
   }
+}
+
+async function sameFirstChunk(db: IDBDatabase, record: OutgoingTransfer, file: File) {
+  if (record.total_chunks === 0) {
+    return true;
+  }
+  const first = await blobChunkSource(file, record.chunk_size).read(0);
+  return new ChunkHashes(db, record.file_id).check(0, first).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof SourceChangedError) {
+        return false;
+      }
+      throw error;
+    },
+  );
 }

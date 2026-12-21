@@ -1,7 +1,7 @@
 // A minimal promise layer over IndexedDB (docs/design/06-web-client.md §5).
 
 const DB_NAME = 'qqs';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   /** One record per room: session token and pair keys. */
@@ -10,6 +10,8 @@ export const STORES = {
   transfers: 'transfers',
   /** Device-wide values, such as the storage key. */
   settings: 'settings',
+  /** SHA-256 of each chunk an owner has encrypted, keyed `[file_id, index]`. */
+  chunkHashes: 'chunk_hashes',
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
@@ -19,12 +21,19 @@ export function openDatabase(
   name = DB_NAME,
 ): Promise<IDBDatabase> {
   const request = factory.open(name, DB_VERSION);
-  request.onupgradeneeded = () => {
+  request.onupgradeneeded = (event) => {
     const db = request.result;
-    db.createObjectStore(STORES.sessions, { keyPath: 'room_code' });
-    const transfers = db.createObjectStore(STORES.transfers, { keyPath: ['room_code', 'file_id'] });
-    transfers.createIndex('room_code', 'room_code');
-    db.createObjectStore(STORES.settings);
+    if (event.oldVersion < 1) {
+      db.createObjectStore(STORES.sessions, { keyPath: 'room_code' });
+      const transfers = db.createObjectStore(STORES.transfers, {
+        keyPath: ['room_code', 'file_id'],
+      });
+      transfers.createIndex('room_code', 'room_code');
+      db.createObjectStore(STORES.settings);
+    }
+    if (event.oldVersion < 2) {
+      db.createObjectStore(STORES.chunkHashes);
+    }
   };
   return settle(request);
 }

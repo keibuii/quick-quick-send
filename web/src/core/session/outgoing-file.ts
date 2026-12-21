@@ -1,8 +1,9 @@
 // One file this device sends: its engine, saved progress and end.
 
 import { Coalescer } from '../../lib/coalesce';
+import { ChunkHashes } from '../storage/chunk-hashes';
 import { deleteTransfer, saveTransfer, type OutgoingTransfer } from '../storage/transfers';
-import { blobChunkSource } from '../transfer/chunker';
+import { blobChunkSource, type ChunkSource } from '../transfer/chunker';
 import type { FramePort } from '../transfer/ports';
 import { SenderEngine, type SenderProgress } from '../transfer/sender';
 import { ACCEPT_WAIT_MS } from '../transfer/tuning';
@@ -59,7 +60,10 @@ export class OutgoingFile {
         totalChunks: record.total_chunks,
         targets: [...record.targets.keys()],
       },
-      source: blobChunkSource(file, record.chunk_size),
+      source: checkedSource(
+        blobChunkSource(file, record.chunk_size),
+        new ChunkHashes(deps.db, record.file_id),
+      ),
       port: deps.port,
       fileKey,
       ownerPeerId: deps.ownPeerId,
@@ -127,6 +131,17 @@ export class OutgoingFile {
     }
     return Promise.resolve();
   }
+}
+
+/** Reads that a nonce has never covered, or that match what it covered. */
+function checkedSource(source: ChunkSource, hashes: ChunkHashes): ChunkSource {
+  return {
+    async read(index) {
+      const plaintext = await source.read(index);
+      await hashes.check(index, plaintext);
+      return plaintext;
+    },
+  };
 }
 
 export function manifestEntry(record: OutgoingTransfer): ManifestEntry {

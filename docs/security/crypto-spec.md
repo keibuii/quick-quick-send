@@ -99,7 +99,11 @@ ct||tag = AES-256-GCM(file_key, nonce, chunk_plaintext, AAD)
 ```
 
 * Nonce tất định là an toàn vì: mỗi `file_key` chỉ dùng cho 1 file; mỗi `chunk_index` ứng với đúng 1 plaintext; gửi lại tạo ciphertext **giống hệt**.
-* Bắt buộc: không bao giờ mã hóa 2 plaintext khác nhau với cùng (`file_key`, `chunk_index`) — chủ file phải xác minh file chọn lại khi resume (`name`, `size`, `last_modified`) và **sinh `file_key` mới** nếu nghi ngờ file đã thay đổi.
+* Bắt buộc: không bao giờ mã hóa 2 plaintext khác nhau với cùng (`file_key`, `chunk_index`). `name`, `size`, `last_modified` giống nhau **không** chứng minh file chọn lại sau reload có cùng nội dung, nên chủ file làm như sau:
+  * Trước khi mã hóa chunk `i` lần đầu, lưu `SHA-256(chunk_plaintext)` vào IndexedDB `chunk_hashes` (khóa `[file_id, i]`), và chỉ gửi sau khi đã ghi xong. Nhờ vậy reload ở bất kỳ lúc nào cũng không làm mất hash của một chunk đã gửi.
+  * Mỗi lần đọc lại chunk `i` (gửi lại, resume, chọn lại file), hash phải khớp hash đã lưu. Không khớp thì **dừng file**: không mã hóa, gửi `CANCEL(unreadable)`. Chunk chưa từng được mã hóa thì không có gì để so.
+  * Khi chọn lại file, chunk 0 được kiểm tra ngay, nên chọn nhầm file bị từ chối tức thì.
+  * Hash bị xóa cùng bản ghi `transfers` của file.
 * Giới hạn: `total_chunks < 2³²`; với chunk 1 MiB và file ≤ 2 GiB → ≤ 2048 chunk, rất xa giới hạn an toàn của AES-GCM.
 * `FILE_DONE` payload: `file_id (16) || AES-GCM(file_key, nonce = 0xFFFFFFFF || 0x00000000_00000000, sha256, AAD = "qqs/v1/file-done" || file_id)` (nonce dành riêng, không trùng nonce chunk).
 

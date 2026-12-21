@@ -388,9 +388,33 @@ describe('resume', () => {
     await r.host.next('file_needs_source');
     const other = new File([r.data.slice(1)], r.file.name, { lastModified: r.file.lastModified });
     expect(await r.host.session.reattachFile(r.fileId, other)).toBe(false);
+    // Same name, size and time, other bytes: the old key must not encrypt them.
+    const edited = r.data.slice();
+    edited[0] = (edited[0] ?? 0) ^ 0xff;
+    const lookalike = new File([edited], r.file.name, { lastModified: r.file.lastModified });
+    expect(await r.host.session.reattachFile(r.fileId, lookalike)).toBe(false);
     expect(await r.host.session.reattachFile(r.fileId, r.file)).toBe(true);
     await r.member.next('file_received');
     expect(await received(r.member, r.fileId)).toEqual(r.data);
+  });
+
+  it('stops sending a picked-again file whose later chunks changed', async () => {
+    const r = await transferring(10, ({ host }) => {
+      void host.shut().then(() => host.open());
+    });
+    await r.host.next('file_needs_source');
+    // The first chunk matches; chunk 5, sent before the reload, does not.
+    const edited = r.data.slice();
+    const changed = 5 * 1024 + 3;
+    edited[changed] = (edited[changed] ?? 0) ^ 0xff;
+    const lookalike = new File([edited], r.file.name, { lastModified: r.file.lastModified });
+    expect(await r.host.session.reattachFile(r.fileId, lookalike)).toBe(true);
+    expect(await r.host.next('file_failed')).toMatchObject({
+      fileId: r.fileId,
+      reason: 'unreadable',
+    });
+    expect(await r.member.next('file_cancelled')).toMatchObject({ reason: 'unreadable' });
+    expect(r.member.all('file_received')).toEqual([]);
   });
 
   it('forgets keys and unfinished files when the room closes, keeps received ones', async () => {
