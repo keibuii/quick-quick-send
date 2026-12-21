@@ -120,6 +120,7 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 | :--- | :--- | :--- |
 | Chunk đã nhận | OPFS `/{room}/{file_id}.part` | Người dùng xóa / hủy / quá 1 ngày từ lần bấm lưu cuối (chưa lưu: quá 7 ngày), kiểm tra lúc mở app; file nhận dở: phòng đóng hoặc phiên quá 24 h |
 | Bitmap, `MANIFEST`, tiến độ | IndexedDB `transfers` | Như trên |
+| SHA-256 từng chunk chủ file đã mã hóa ([crypto-spec §5](../security/crypto-spec.md#5-mã-hóa-chunk)) | IndexedDB `chunk_hashes` | Cùng bản ghi `transfers` của file |
 | `session_token`, `host_token`, khóa (non-extractable `CryptoKey`) | IndexedDB `sessions` | Phòng đóng / 24 h |
 | Transport ưu tiên | localStorage | 24 h |
 | Cài đặt (tên máy, ngôn ngữ, giữ màn hình sáng) | localStorage | Không tự xóa |
