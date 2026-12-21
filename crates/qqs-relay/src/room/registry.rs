@@ -2,6 +2,7 @@
 //! map is never locked across `.await`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry;
@@ -148,6 +149,20 @@ impl Registry {
         opens.then(|| self.open_for_benchmark(code))
     }
 
+    /// Rooms whose actor has been on one command for longer than `after`.
+    #[must_use]
+    pub fn stuck_rooms(&self, after: Duration) -> usize {
+        let now = Instant::now();
+        self.rooms
+            .iter()
+            .filter(|room| {
+                room.heartbeat
+                    .busy_for(now)
+                    .is_some_and(|busy| busy > after)
+            })
+            .count()
+    }
+
     /// What became of the seat in room `code` that `session_token` was issued for.
     pub async fn seat(&self, code: &str, session_token: String) -> SeatState {
         // Cloned out, so the map is not locked while waiting for the room.
@@ -192,12 +207,17 @@ impl Registry {
         let config = self.room_config(init.mode);
         let (stats, quotas) = (self.stats.clone(), self.quotas.clone());
         let actor = RoomActor::new(code.clone(), config, stats, quotas, init);
+        let heartbeat = actor.heartbeat();
         let rooms = self.rooms.clone();
+        // A panic skips the removal, so the room stays listed as stuck.
         tokio::spawn(async move {
             actor.run(rx).await;
             rooms.remove(&code);
         });
-        RoomHandle(tx)
+        RoomHandle {
+            commands: tx,
+            heartbeat,
+        }
     }
 }
 
@@ -308,5 +328,13 @@ mod tests {
         let reg = registry(10, Admission::Created);
         assert_eq!(reg.limits(BudgetMode::Saver).max_receivers, 1);
         assert_eq!(reg.limits(BudgetMode::Normal).max_receivers, 5);
+    }
+
+    #[tokio::test]
+    async fn an_idle_room_is_not_stuck() {
+        let reg = registry(4, Admission::Created);
+        create(&reg).expect("room");
+        assert_eq!(reg.len(), 1);
+        assert_eq!(reg.stuck_rooms(Duration::ZERO), 0);
     }
 }

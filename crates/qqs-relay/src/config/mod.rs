@@ -219,6 +219,8 @@ pub struct Monitoring {
     /// fake the relay's health, so it is never printed.
     pub healthcheck_url: String,
     pub healthcheck_interval: Dur,
+    /// A room actor on one command for longer than this is stuck.
+    pub stuck_after: Dur,
 }
 
 impl std::fmt::Debug for Monitoring {
@@ -226,6 +228,7 @@ impl std::fmt::Debug for Monitoring {
         f.debug_struct("Monitoring")
             .field("healthcheck_url", &"<redacted>")
             .field("healthcheck_interval", &self.healthcheck_interval)
+            .field("stuck_after", &self.stuck_after)
             .finish()
     }
 }

@@ -103,6 +103,7 @@ TEXT
 open_draft() {
   trap 'rm -f .env.new relay.toml.new' EXIT
   if [[ -f .env ]]; then cp .env .env.new; else cp .env.example .env.new; fi
+  [[ ! -f relay.toml ]] || add_new_limits
   if [[ -f relay.toml ]]; then cp relay.toml relay.toml.new; else default_limits > relay.toml.new; fi
   chmod 644 relay.toml.new # read by another user inside the container
 }
@@ -237,7 +238,9 @@ default_limits() {
   echo "# Limits of this server. Remove the # in front of a line to change it,"
   echo "# then run ./qqs.sh restart. Lines with # show the default."
   echo
-  awk '/^\[/ { shown = !/^\[(server|transport|runtime|monitoring)/ }
+  # healthcheck_url is a secret: it is set in .env.
+  awk '/^\[/ { shown = !/^\[(server|transport|runtime)/ }
+    /^healthcheck_url/ { next }
     shown && /^[a-z]/ { $0 = "# " $0 }
     shown' relay.example.toml
 }
@@ -248,6 +251,52 @@ limit() {
 }
 
 # The same key can exist in two sections. Quotes stay as they are in the file.
+# Lists the limits an update brought in relay.toml, as commented-out defaults,
+# so `config <name>=<value>` finds them. Only comments are added: what the
+# relay runs with does not change.
+add_new_limits() {
+  local merged
+  merged="$(awk "$MERGE_LIMITS" <(default_limits) relay.toml)"
+  [[ "$merged" == "$(cat relay.toml)" ]] || echo "$merged" > relay.toml
+}
+
+# awk over the defaults, then relay.toml: prints relay.toml with the default
+# lines of keys it lacks, at the end of their section, and whole sections it
+# lacks at the end.
+# shellcheck disable=SC2016 # awk code, not shell
+readonly MERGE_LIMITS='
+function section(text) { match(text, /^\[[a-z_.]+\]/); return substr(text, 1, RLENGTH) }
+function key(text) { sub(/^# /, "", text); sub(/ *=.*/, "", text); return text }
+function finish(   i, k) {
+  for (i = 1; i <= count[current]; i++) {
+    k = keys[current, i]
+    if (!((current, k) in seen)) print lines[current, k]
+  }
+  for (; blanks > 0; blanks--) print ""
+}
+FNR == NR {
+  if (/^\[/) { s = section($0); order[++sections] = s; header[s] = $0 }
+  else if (/^(# )?[a-z_]+ *=/) { k = key($0); keys[s, ++count[s]] = k; lines[s, k] = $0 }
+  next
+}
+/^\[/ { finish(); current = section($0); present[current] = 1; print; next }
+/^$/ { blanks++; next }
+{
+  for (; blanks > 0; blanks--) print ""
+  if (current != "" && /^(# )?[a-z_]+ *=/) seen[current, key($0)] = 1
+  print
+}
+END {
+  finish()
+  for (i = 1; i <= sections; i++) {
+    s = order[i]
+    if (s in present) continue
+    print ""
+    print header[s]
+    for (j = 1; j <= count[s]; j++) print lines[s, keys[s, j]]
+  }
+}'
+
 set_limit() {
   [[ "$(limit "$1")" != "$2" ]] || return 0
   local changed line="^(# )?(${1#*.} *= )"
