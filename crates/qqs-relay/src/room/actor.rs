@@ -29,7 +29,7 @@ use self::peer::Peer;
 use self::usage::RoomUsage;
 use super::policy::{self, Party};
 use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
-use crate::quota::{OpenRoom, Quotas, RoomPacer, TransferSlot};
+use crate::quota::{IpPrefix, OpenRoom, Quotas, RoomPacer, TransferSlot};
 use crate::stats::Stats;
 
 /// The host's `peer_id`; members get 2, 3, ... (docs/design/02-room-model.md).
@@ -45,7 +45,8 @@ pub(super) struct RoomActor {
     idle_deadline: Option<Instant>,
     lifetime_deadline: Instant,
     locked: bool,
-    pake_failures: u32,
+    /// Networks whose pairing the host turned down since the last unlock.
+    failed_networks: HashSet<IpPrefix>,
     /// Set when the room must close; the loop ends after the current command.
     closing: Option<RoomClosedReason>,
     stats: Arc<Stats>,
@@ -83,7 +84,7 @@ impl RoomActor {
             idle_deadline: init.idle_deadline,
             lifetime_deadline: Instant::now() + config.max_lifetime,
             locked: false,
-            pake_failures: 0,
+            failed_networks: HashSet::new(),
             closing: None,
             stats,
             pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
@@ -154,11 +155,13 @@ impl RoomActor {
             .is_some_and(|p| p.conn == conn && p.is_connected())
     }
 
-    /// The earliest timer: idle room, room lifetime or a peer's grace period.
+    /// The earliest timer: idle room, room lifetime, or a peer's grace
+    /// period or approval deadline.
     fn next_deadline(&self) -> Instant {
         self.peers
             .values()
-            .filter_map(|p| p.grace_deadline)
+            .flat_map(|p| [p.grace_deadline, p.approval_deadline])
+            .flatten()
             .chain(self.idle_deadline)
             .chain(self.pacer.idle_deadline().map(Instant::from_std))
             .fold(self.lifetime_deadline, Instant::min)

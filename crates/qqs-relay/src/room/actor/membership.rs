@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use super::peer::Peer;
 use super::{HOST, RoomActor};
 use crate::outbound::Outbound;
+use crate::quota::IpPrefix;
 use crate::room::limits::whole_seconds;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
@@ -85,6 +86,9 @@ impl RoomActor {
         let peer_id = self.next_peer;
         self.next_peer += 1;
         let joined = self.seat(peer_id, request, out)?;
+        if let Some(peer) = self.peers.get_mut(&peer_id) {
+            peer.approval_deadline = Some(Instant::now() + self.config.approval_timeout);
+        }
         self.idle_deadline = None;
         self.tell_joined(HOST, peer_id, false);
         Ok(joined)
@@ -170,12 +174,16 @@ impl RoomActor {
         }
     }
 
-    /// The connection dropped: keep the seat for `disconnect_grace`.
+    /// The connection dropped: keep the seat for `disconnect_grace`, unless
+    /// the host never approved the member (it pairs again from the start).
     pub(super) fn disconnect(&mut self, peer_id: u32) {
         let grace = self.config.disconnect_grace;
         let Some(peer) = self.peers.get_mut(&peer_id) else {
             return;
         };
+        if !peer.approved {
+            return self.remove_member(peer_id, Some(PeerLeftReason::Disconnected));
+        }
         peer.grace_deadline = Some(Instant::now() + grace);
         // Ends the writer now; the seat would otherwise keep the dead socket open.
         peer.out.close();
@@ -195,14 +203,16 @@ impl RoomActor {
             return;
         }
         let was_pending = !peer.approved;
+        let client = peer.client;
         peer.approved = approve.approved;
+        peer.approval_deadline = None;
         self.forward(HOST, frame);
         if approve.approved {
             self.use_invite(member);
         } else {
             self.remove_member(member, None);
             if was_pending {
-                self.record_pairing_failure();
+                self.record_pairing_failure(client);
             }
         }
     }
@@ -220,24 +230,33 @@ impl RoomActor {
             return;
         }
         let was_pending = !peer.approved;
+        let client = peer.client;
         self.send_control(member, &frame.with_peer_id(HOST));
         self.remove_member(member, Some(PeerLeftReason::Kicked));
         if was_pending {
-            self.record_pairing_failure();
+            self.record_pairing_failure(client);
         }
     }
 
+    /// Unlocking also forgives past failures, so the next one does not lock
+    /// the room again at once.
     pub(super) fn on_lock(&mut self, frame: &Frame) {
         if let Ok(Message::Control(ControlMessage::LockRoom(lock))) = frame.message() {
             self.locked = lock.locked;
+            if !lock.locked {
+                self.failed_networks.clear();
+            }
         }
     }
 
     /// A member that never got approved was turned away: likely a wrong PIN.
-    /// Past `max_pake_failures` the room stops admitting anyone new.
-    fn record_pairing_failure(&mut self) {
-        self.pake_failures += 1;
-        if self.pake_failures >= self.config.max_pake_failures && !self.locked {
+    /// Once `max_pake_failures` networks were turned away the room stops
+    /// admitting anyone new. Counting networks, not attempts, keeps one
+    /// stranger who knows the room code from locking everyone out.
+    fn record_pairing_failure(&mut self, client: IpPrefix) {
+        self.failed_networks.insert(client);
+        let failures = self.failed_networks.len();
+        if failures >= self.config.max_pake_failures as usize && !self.locked {
             self.locked = true;
             tracing::info!(room = %self.code, "room locked after failed pairings");
         }
@@ -254,7 +273,8 @@ impl RoomActor {
         }
     }
 
-    /// Timers: idle room, room lifetime, and peers whose grace ran out.
+    /// Timers: idle room, room lifetime, and peers whose grace or approval
+    /// deadline ran out.
     pub(super) fn expire(&mut self, now: Instant) {
         self.pacer.expire(now.into_std());
         let idle = self.idle_deadline.is_some_and(|d| d <= now);
@@ -262,10 +282,11 @@ impl RoomActor {
             self.closing = Some(RoomClosedReason::Expired);
             return;
         }
+        let past = |d: Option<Instant>| d.is_some_and(|d| d <= now);
         let gone: Vec<u32> = self
             .peers
             .iter()
-            .filter(|(_, p)| p.grace_deadline.is_some_and(|d| d <= now))
+            .filter(|(_, p)| past(p.grace_deadline) || past(p.approval_deadline))
             .map(|(&id, _)| id)
             .collect();
         for peer_id in gone {

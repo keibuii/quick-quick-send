@@ -50,7 +50,11 @@ export class MemoryRelay {
     };
     void transport.closed.then(() => {
       const seat = this.seats.get(peerId);
-      if (seat?.transport === transport) {
+      if (seat?.transport === transport && !seat.approved) {
+        // Like the relay: a member not approved yet loses its seat at once.
+        this.seats.delete(peerId);
+        this.tellLeft(HOST, peerId, 'disconnected', 0);
+      } else if (seat?.transport === transport) {
         seat.connected = false;
         for (const to of peerId === HOST ? this.members() : [HOST]) {
           this.tellLeft(to, peerId, 'disconnected', GRACE_SECONDS);
@@ -60,7 +64,7 @@ export class MemoryRelay {
     return transport;
   }
 
-  /** The network drops `peerId`; its seat stays. */
+  /** The network drops `peerId`; its seat stays if it was approved. */
   drop(peerId: number): void {
     this.seats.get(peerId)?.transport.drop();
   }

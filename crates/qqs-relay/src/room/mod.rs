@@ -40,6 +40,8 @@ pub struct RoomConfig {
     pub idle_ttl: Duration,
     /// A disconnected peer keeps its seat this long, to reconnect.
     pub disconnect_grace: Duration,
+    /// A member the host has not approved within this time is let go.
+    pub approval_timeout: Duration,
     /// The room closes this long after it was created, whatever happens.
     pub max_lifetime: Duration,
     pub max_receivers: u32,
@@ -188,6 +190,7 @@ impl RoomConfig {
             stall_timeout: Duration::from_secs(1),
             idle_ttl: Duration::from_secs(60),
             disconnect_grace: Duration::from_secs(60),
+            approval_timeout: Duration::from_secs(30),
             max_lifetime: Duration::from_secs(3 * 3600),
             max_receivers: 5,
             max_pake_failures: 3,

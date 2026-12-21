@@ -149,6 +149,8 @@ pub struct Room {
     pub idle_ttl: Dur,
     /// A disconnected peer keeps its seat this long, to resume.
     pub disconnect_grace: Dur,
+    /// A member the host has not approved within this time is let go.
+    pub approval_timeout: Dur,
     /// After this many failed pairings the room stops admitting new peers.
     pub max_pake_failures: u32,
     pub max_concurrent_senders: u32,
@@ -271,6 +273,7 @@ mod tests {
         assert_eq!(c.room.max_room_lifetime, Dur(Duration::from_secs(3 * 3600)));
         assert_eq!(c.capacity.lag_timeout, Dur(Duration::from_secs(2)));
         assert_eq!(c.capacity.stall_timeout, Dur(Duration::from_secs(30)));
+        assert_eq!(c.room.approval_timeout, Dur(Duration::from_secs(120)));
         assert_eq!(c.transport.idle_timeout, Dur(Duration::from_secs(45)));
         assert_eq!(c.bandwidth.global_egress, Bitrate(400_000_000));
         assert_eq!(c.bandwidth.global_egress.bytes_per_sec(), 50_000_000);
