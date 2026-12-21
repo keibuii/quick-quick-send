@@ -11,7 +11,7 @@ use wtransport::endpoint::{IncomingSession, SessionRequest};
 use wtransport::{Connection, Endpoint, RecvStream, SendStream};
 
 use crate::origin::OriginPolicy;
-use crate::outbound::{OutboundRx, Outgoing};
+use crate::outbound::{Outbound, OutboundRx, Outgoing};
 use crate::quota::IpPrefix;
 use crate::session::{self, HANDSHAKE_TIMEOUT, INBOUND_CHANNEL, SessionConfig};
 
@@ -58,13 +58,22 @@ async fn handle(
 
     let control_reader = tokio::spawn(read_frames(ctl_recv, in_tx.clone(), limits));
     let uni_acceptor = tokio::spawn(accept_data_streams(conn.clone(), in_tx, limits));
+    // A dead connection ends the session at once, even while it waits for a
+    // room: the readers cannot see the end while their frame waits.
+    let watcher = tokio::spawn(close_when_gone(conn.clone(), out.clone()));
     let writer = tokio::spawn(write_frames(conn, ctl_send, out_rx));
 
     session::run(cfg, client, in_rx, out).await;
     control_reader.abort();
     uni_acceptor.abort();
+    watcher.abort();
     session::flush(writer).await;
     Ok(())
+}
+
+async fn close_when_gone(conn: Connection, out: Outbound) {
+    conn.closed().await;
+    out.close();
 }
 
 /// Refuses wrong paths (404) and, with `origins`, foreign origins (403).

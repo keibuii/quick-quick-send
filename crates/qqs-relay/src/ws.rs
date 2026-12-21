@@ -42,6 +42,9 @@ async fn handle(socket: WebSocket, state: WsState, client: IpPrefix, _permit: Co
     let (mut sink, mut stream) = socket.split();
     let (out, mut out_rx) = session::outbound(&state.session);
     let (in_tx, in_rx) = mpsc::channel(INBOUND_CHANNEL);
+    // Either half failing ends the session at once, even while it waits for
+    // a room: the reader cannot see the socket end while its frame waits.
+    let (writer_out, reader_out) = (out.clone(), out.clone());
 
     let writer = tokio::spawn(async move {
         while let Some(item) = out_rx.next().await {
@@ -59,6 +62,7 @@ async fn handle(socket: WebSocket, state: WsState, client: IpPrefix, _permit: Co
                 out_rx.written(n);
             }
         }
+        writer_out.close();
     });
 
     let limits = state.frame_limits;
@@ -74,6 +78,7 @@ async fn handle(socket: WebSocket, state: WsState, client: IpPrefix, _permit: Co
                 break;
             }
         }
+        reader_out.close();
     });
 
     session::run(state.session, client, in_rx, out).await;
