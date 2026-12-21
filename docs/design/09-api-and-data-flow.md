@@ -73,10 +73,9 @@ Response `201 Created`:
   "host_token": "b64url-32-bytes",
   "expires_at": "2026-12-17T10:15:00Z",
   "endpoints": {
-    "wt": "https://relay.example.com/v1/wt",
     "ws": "wss://relay.example.com/v1/ws"
   },
-  "wt_mode": "opt_in",
+  "wt_mode": "off",
   "send_policy": "host_and_members",
   "limits": { "mode": "normal", "max_file_size": 2147483648, "max_files_per_room": 200, "max_room_upload": 5368709120, "max_receivers": 5, "chunk_size": 1048576, "idle_ttl_seconds": 900, "disconnect_grace_seconds": 600 }
 }

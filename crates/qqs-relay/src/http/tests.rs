@@ -144,16 +144,19 @@ async fn create_room_returns_code_token_and_endpoints() {
             .ends_with('Z')
     );
     assert_eq!(body["send_policy"], "host_and_members");
-    assert_eq!(body["wt_mode"], "opt_in");
+    assert_eq!(
+        body["wt_mode"], "off",
+        "WebTransport is deferred (ADR-0011)"
+    );
     assert_eq!(body["endpoints"]["ws"], "wss://relay.example.com/v1/ws");
-    assert_eq!(body["endpoints"]["wt"], "https://relay.example.com/v1/wt");
+    assert!(body["endpoints"].get("wt").is_none(), "{body}");
     assert_eq!(body["limits"]["chunk_size"], 1_048_576);
 }
 
 #[tokio::test]
 async fn create_room_honours_request_and_wt_mode() {
     let config = config(&[
-        ("QQS_TRANSPORT__WT_MODE", "off"),
+        ("QQS_TRANSPORT__WT_MODE", "opt_in"),
         ("QQS_SERVER__WS_LISTEN", "0.0.0.0:8443"),
     ]);
     let body = r#"{"send_policy": "host_only", "shared_code": false, "device_name": "ignored"}"#;
@@ -165,7 +168,8 @@ async fn create_room_honours_request_and_wt_mode() {
         body["endpoints"]["ws"],
         "wss://relay.example.com:8443/v1/ws"
     );
-    assert!(body["endpoints"].get("wt").is_none(), "{body}");
+    assert_eq!(body["wt_mode"], "opt_in");
+    assert_eq!(body["endpoints"]["wt"], "https://relay.example.com/v1/wt");
 }
 
 #[tokio::test]

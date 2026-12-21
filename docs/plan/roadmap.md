@@ -88,9 +88,10 @@
 ## Giai đoạn 3 — WebTransport, Resume & Deploy (1–2 tuần)
 
 **Việc**
-- [ ] `transport/wt.rs` trong relay; chuyển đổi WT ↔ WS; `transport.wt_mode`.
-- [ ] `WebTransportConn` theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) (WS mặc định, WT có điều kiện, không race) + ghi nhớ "WT hỏng".
-- [ ] Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
+- [ ] *(Hoãn, [ADR-0011](../adr/0011-defer-webtransport.md))* WebTransport. Trước khi bật lại `wt_mode`: hủy task đọc từng uni stream cùng session; áp `transport.quic.receive_window` / `send_window`; giới hạn số uni stream đồng thời và chỉ nhận uni stream sau `ROOM_JOINED`; một bộ đệm đọc cho cả kết nối.
+- [ ] *(Hoãn)* `transport/wt.rs` trong relay; chuyển đổi WT ↔ WS; `transport.wt_mode`.
+- [ ] *(Hoãn)* `WebTransportConn` theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) (WS mặc định, WT có điều kiện, không race) + ghi nhớ "WT hỏng".
+- [ ] *(Hoãn)* Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
 - [ ] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file.
 - [x] Bộ lệnh triển khai Docker sau Caddy ([`deploy/docker/`](../../deploy/docker/README.md)): cài đặt, start / stop, update có tự lùi bản, rollback.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.

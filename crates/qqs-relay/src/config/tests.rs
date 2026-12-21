@@ -20,7 +20,7 @@ fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn example_config_is_valid() {
     let c = Config::from_toml(EXAMPLE, no_env()).expect("example config");
-    assert_eq!(c.transport.wt_mode, WtMode::OptIn);
+    assert_eq!(c.transport.wt_mode, WtMode::Off);
     assert_eq!(c.frame.chunk_size_max, ByteSize(1 << 20));
     assert_eq!(c.file.max_file_size, ByteSize(2 << 30));
     assert_eq!(c.budget.monthly_egress, ByteSize(8_000_000_000_000));
@@ -55,7 +55,7 @@ fn env_overrides_values() {
             ("QQS_BUDGET__MONTHLY_EGRESS", "6TB"),
             ("QQS_ROOM__MAX_RECEIVERS", "3"),
             ("QQS_BUDGET__SOFT_THRESHOLD", "0.7"),
-            ("QQS_TRANSPORT__WT_MODE", "off"),
+            ("QQS_TRANSPORT__WT_MODE", "opt_in"),
             ("QQS_TRANSPORT__QUIC__KEEP_ALIVE", "5s"),
             ("QQS_SERVER__PUBLIC_HOST", "1234"),
             (
@@ -71,7 +71,7 @@ fn env_overrides_values() {
     assert_eq!(c.budget.monthly_egress, ByteSize(6_000_000_000_000));
     assert_eq!(c.room.max_receivers, 3);
     assert!((c.budget.soft_threshold - 0.7).abs() < f64::EPSILON);
-    assert_eq!(c.transport.wt_mode, WtMode::Off);
+    assert_eq!(c.transport.wt_mode, WtMode::OptIn);
     assert_eq!(c.transport.quic.keep_alive, Dur(Duration::from_secs(5)));
     assert_eq!(c.server.public_host, "1234");
     assert_eq!(c.server.allowed_origins.len(), 2);
@@ -130,6 +130,7 @@ fn validation_reports_every_problem() {
             ("QQS_BUDGET__SOFT_THRESHOLD", "1.0"),
             ("QQS_BUDGET__BILLING_CYCLE_DAY", "31"),
             ("QQS_SERVER__TLS", "false"),
+            ("QQS_TRANSPORT__WT_MODE", "opt_in"),
             ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "512KiB"),
             ("QQS_CAPACITY__PER_ROOM_INBOUND", "512KiB"),
             (
