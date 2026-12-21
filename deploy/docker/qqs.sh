@@ -5,6 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 readonly IMAGES=(quickquicksend-relay quickquicksend-web)
+readonly EDGE_NETWORK=quickquicksend-edge
 assume_yes=false
 # shellcheck source=deploy/docker/settings.sh
 source ./settings.sh
@@ -63,8 +64,32 @@ need_setup() {
 
 compose() {
   local placement=compose.ports.yaml
-  [[ -z "$(setting QQS_CADDY_NETWORK)" ]] || placement=compose.network.yaml
+  if [[ -n "$(setting QQS_CADDY_NETWORK)" ]]; then
+    placement=compose.network.yaml
+    connect_edge
+  fi
   docker compose -f compose.yaml -f "$placement" "$@"
+}
+
+# The relay believes X-Forwarded-For from this network only, so nothing but
+# Caddy and our two containers may be on it.
+connect_edge() {
+  docker network inspect "$EDGE_NETWORK" >/dev/null 2>&1 ||
+    docker network create "$EDGE_NETWORK" >/dev/null
+  local caddy
+  caddy="$(caddy_container "$(setting QQS_CADDY_NETWORK)")"
+  if [[ -z "$caddy" ]]; then
+    echo "Note: no Caddy container runs on network $(setting QQS_CADDY_NETWORK);" \
+      "start it, then run ./qqs.sh restart." >&2
+  elif ! grep -q "\"$EDGE_NETWORK\"" \
+    <<<"$(docker inspect -f '{{json .NetworkSettings.Networks}}' "$caddy")"; then
+    # Lost when Caddy's container is recreated: README, "Caddy in a container".
+    docker network connect "$EDGE_NETWORK" "$caddy"
+  fi
+  local subnet
+  subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$EDGE_NETWORK")"
+  # A TOML array, read by the relay; the quotes are part of the value.
+  export QQS_TRUSTED_PROXIES="[\"$subnet\"]"
 }
 
 caddy() {

@@ -3,8 +3,9 @@
 # switched on in the repository settings. Major versions get their own PR,
 # since they usually need code changes.
 #
-# The Docker base images are not listed: they use moving tags (rust:1,
-# node:24, caddy:2) that every release build fetches anew.
+# The Docker base images are pinned by digest, so a build uses exactly what
+# was reviewed; Dependabot moves the digests (and so the security fixes of
+# the images) forward weekly.
 version: 2
 
 updates:
@@ -46,4 +47,13 @@ updates:
     commit-message: { prefix: ci }
     groups:
       actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    schedule: { interval: weekly, day: monday, time: "04:00", timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 2
+    commit-message: { prefix: build }
+    groups:
+      docker:
         patterns: ["*"]

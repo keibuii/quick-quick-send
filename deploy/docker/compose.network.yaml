@@ -1,11 +1,13 @@
-# Caddy runs in a container: join its network, publish no port.
+# Caddy runs in a container: it reaches the relay through a network of its
+# own, which qqs.sh creates and connects Caddy to. Other containers on Caddy's
+# network cannot reach the relay, so only Caddy's X-Forwarded-For is believed.
 services:
   qqs-relay:
-    networks: [default, caddy]
+    networks: [default, edge]
   qqs-web:
-    networks: [default, caddy]
+    networks: [default, edge]
 
 networks:
-  caddy:
+  edge:
     external: true
-    name: ${QQS_CADDY_NETWORK}
+    name: quickquicksend-edge

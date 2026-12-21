@@ -177,6 +177,12 @@ network_exists() {
   docker network inspect "$1" >/dev/null 2>&1
 }
 
+# The Caddy container on network $1; nothing if there is none.
+caddy_container() {
+  docker ps --filter "network=$1" --format '{{.ID}} {{.Image}} {{.Names}}' |
+    grep -v quickquicksend | grep -i caddy | head -n 1 | cut -d' ' -f1 || true
+}
+
 # The network of a running Caddy container; nothing if Caddy is on the host.
 find_caddy_network() {
   local id

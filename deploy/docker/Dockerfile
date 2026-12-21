@@ -4,14 +4,14 @@
 
 # The bookworm image brings its own stable toolchain; rust-toolchain.toml is
 # left out because it would download a second one.
-FROM rust:1-bookworm AS relay-build
+FROM rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS relay-build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN cargo build --release --locked -p qqs-relay
 
 # The web app is the same for every CPU, so it is built once, on the builder's own.
-FROM --platform=$BUILDPLATFORM rust:1-bookworm AS wasm-build
+FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS wasm-build
 WORKDIR /src
 RUN rustup target add wasm32-unknown-unknown
 COPY Cargo.toml Cargo.lock ./
@@ -22,7 +22,7 @@ COPY crates crates
 COPY web/scripts web/scripts
 RUN web/scripts/build-wasm.sh
 
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web-build
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -39,7 +39,7 @@ ARG QQS_IMAGE
 COPY deploy/docker/qqs.sh deploy/docker/settings.sh deploy/docker/compose*.yaml deploy/docker/.env.example config/relay.example.toml ./
 RUN sed -i "s|^QQS_IMAGE=.*|QQS_IMAGE=${QQS_IMAGE:?}|" .env.example
 
-FROM debian:bookworm-slim AS relay
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS relay
 LABEL app=quickquicksend
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -52,7 +52,7 @@ USER qqs
 ENTRYPOINT ["qqs-relay", "--config", "/etc/quickquicksend/relay.toml"]
 
 # No RUN here: it would need emulation for the other CPU.
-FROM caddy:2-alpine AS web
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS web
 LABEL app=quickquicksend
 COPY deploy/docker/web.Caddyfile /etc/caddy/Caddyfile
 COPY --from=web-build /src/web/dist /srv

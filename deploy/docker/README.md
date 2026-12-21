@@ -20,7 +20,20 @@ Needs Docker with the Compose plugin, and a domain that points to the server. Po
 2. Add that block to your Caddyfile and reload Caddy.
 3. `./qqs.sh start`
 
-Both services listen only on the Caddy container's network, or on `127.0.0.1` when Caddy runs on the host.
+Both services listen only on a network of their own that `qqs.sh` shares with the Caddy container (`quickquicksend-edge`), or on `127.0.0.1` when Caddy runs on the host.
+
+### Caddy in a container
+
+The relay believes the client address Caddy forwards, so no other container may reach it: it is not put on Caddy's network. `start`, `restart` and `update` create `quickquicksend-edge` and connect the Caddy container to it. Recreating the Caddy container (e.g. `docker compose up` after changing its image) drops that connection and the site answers 502 until the next `./qqs.sh restart`. To keep it, add the network to Caddy's own Compose file:
+
+```yaml
+services:
+  caddy:
+    networks: [default, quickquicksend-edge]
+networks:
+  quickquicksend-edge:
+    external: true
+```
 
 ## Commands
 

@@ -24,8 +24,9 @@ services:
       QQS_SERVER__ALLOWED_ORIGINS: '["https://${QQS_DOMAIN}"]'
       QQS_SERVER__WS_LISTEN: 0.0.0.0:8480
       QQS_SERVER__TLS: "false"
-      # Only containers and this host can reach the port, so private addresses are proxies.
-      QQS_SERVER__TRUSTED_PROXIES: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]'
+      # Behind a Caddy container: the subnet of quickquicksend-edge, set by qqs.sh.
+      # Behind a Caddy on the host: only qqs-web and this host reach the port.
+      QQS_SERVER__TRUSTED_PROXIES: '${QQS_TRUSTED_PROXIES:-["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]}'
       QQS_SERVER__METRICS_ALLOW: '["127.0.0.1/32"]'
       QQS_TRANSPORT__WT_MODE: "off"
       # A secret, so it stays in .env rather than relay.toml.
