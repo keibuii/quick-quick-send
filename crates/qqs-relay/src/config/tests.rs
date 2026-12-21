@@ -29,6 +29,11 @@ fn example_config_is_valid() {
     assert_eq!(c.capacity.stall_timeout, Dur(Duration::from_secs(30)));
     assert_eq!(c.room.approval_timeout, Dur(Duration::from_secs(120)));
     assert_eq!(c.transport.idle_timeout, Dur(Duration::from_secs(45)));
+    assert_eq!(
+        c.monitoring.healthcheck_interval,
+        Dur(Duration::from_secs(60))
+    );
+    assert_eq!(c.monitoring.stuck_after, Dur(Duration::from_secs(60)));
     assert_eq!(c.bandwidth.global_egress, Bitrate(400_000_000));
     assert_eq!(c.bandwidth.global_egress.bytes_per_sec(), 50_000_000);
     assert_eq!(
@@ -126,6 +131,7 @@ fn validation_reports_every_problem() {
             ("QQS_BUDGET__BILLING_CYCLE_DAY", "31"),
             ("QQS_SERVER__TLS", "false"),
             ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "512KiB"),
+            ("QQS_MONITORING__STUCK_AFTER", "30s"),
             (
                 "QQS_SERVER__ALLOWED_ORIGINS",
                 r#"["https://a.example/path"]"#,
@@ -142,6 +148,7 @@ fn validation_reports_every_problem() {
         "server.tls",
         "per_receiver_queue",
         "allowed_origins",
+        "stuck_after",
     ] {
         assert!(msg.contains(needle), "missing {needle}: {msg}");
     }

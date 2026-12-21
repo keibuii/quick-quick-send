@@ -249,6 +249,11 @@ impl Config {
             m.healthcheck_interval.0 >= MIN_HEALTHCHECK_INTERVAL,
             "monitoring.healthcheck_interval must be at least 10s",
         );
+        // Fan-out may rightly wait that long for a receiver.
+        p.check(
+            m.stuck_after > self.capacity.stall_timeout,
+            "monitoring.stuck_after must be > capacity.stall_timeout",
+        );
     }
 }
 

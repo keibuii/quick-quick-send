@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::{StatusCode, header};
@@ -25,6 +26,8 @@ pub struct OpsState {
     pub connections: Arc<ConnectionGate>,
     pub transfers: Arc<TransferCapacity>,
     pub metrics_allow: Arc<[IpNet]>,
+    /// For `qqs_rooms_stuck`.
+    pub stuck_after: Duration,
 }
 
 pub async fn healthz() -> &'static str {
@@ -63,12 +66,19 @@ fn samples(state: &OpsState) -> Vec<Sample> {
     samples
 }
 
-fn traffic_samples(state: &OpsState) -> [Sample; 5] {
+fn traffic_samples(state: &OpsState) -> [Sample; 6] {
     let totals = state.stats.totals();
     let rooms = state.registry.len() as u64;
+    let stuck = state.registry.stuck_rooms(state.stuck_after) as u64;
     let connections = u64::from(state.connections.open());
     [
         ("qqs_rooms", "gauge", "Open rooms.", rooms),
+        (
+            "qqs_rooms_stuck",
+            "gauge",
+            "Rooms busy with one command for over monitoring.stuck_after.",
+            stuck,
+        ),
         (
             "qqs_connections",
             "gauge",

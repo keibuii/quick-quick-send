@@ -27,6 +27,7 @@ use tokio::time::Instant;
 use self::files::FileEntry;
 use self::peer::Peer;
 use self::usage::RoomUsage;
+use super::heartbeat::Heartbeat;
 use super::policy::{self, Party};
 use super::{ConnId, RoomCmd, RoomConfig, RoomInit, RoomSettings, Token};
 use crate::quota::{IpPrefix, OpenRoom, Quotas, RoomPacer, TransferSlot};
@@ -51,6 +52,7 @@ pub(super) struct RoomActor {
     closing: Option<RoomClosedReason>,
     stats: Arc<Stats>,
     quotas: Quotas,
+    heartbeat: Arc<Heartbeat>,
     /// The budget mode the room was created in.
     mode: BudgetMode,
     /// Held while the room lives: counts it against its creator's network.
@@ -87,6 +89,7 @@ impl RoomActor {
             failed_networks: HashSet::new(),
             closing: None,
             stats,
+            heartbeat: Arc::new(Heartbeat::new()),
             pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
             transfer_slot: None,
             quotas,
@@ -101,17 +104,29 @@ impl RoomActor {
         }
     }
 
+    /// Tells how long the actor has been on its current command.
+    pub(super) fn heartbeat(&self) -> Arc<Heartbeat> {
+        self.heartbeat.clone()
+    }
+
     pub(super) async fn run(mut self, mut rx: mpsc::Receiver<RoomCmd>) {
         while self.closing.is_none() {
             let deadline = self.next_deadline();
             tokio::select! {
                 cmd = rx.recv() => match cmd {
-                    Some(cmd) => self.handle(cmd).await,
+                    Some(cmd) => {
+                        self.heartbeat.busy();
+                        self.handle(cmd).await;
+                    }
                     None => break,
                 },
-                () = tokio::time::sleep_until(deadline) => self.expire(Instant::now()),
+                () = tokio::time::sleep_until(deadline) => {
+                    self.heartbeat.busy();
+                    self.expire(Instant::now());
+                }
             }
             self.release_idle_transfer_slot();
+            self.heartbeat.idle();
         }
         if let Some(reason) = self.closing {
             self.close(reason);

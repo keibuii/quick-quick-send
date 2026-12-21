@@ -8,6 +8,7 @@
 //! Not yet enforced: egress pacing (`[bandwidth]` token buckets).
 
 mod actor;
+mod heartbeat;
 mod limits;
 mod policy;
 mod registry;
@@ -17,11 +18,13 @@ pub use limits::{FileLimits, SaverLimits};
 pub use registry::{Admission, CreateError, Registry, RegistryConfig, RoomSettings, SeatState};
 pub use token::Token;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use qqs_protocol::{BudgetMode, ErrorCode, Frame, Limits, Role, SendPolicy};
 use tokio::sync::{mpsc, oneshot};
 
+use self::heartbeat::Heartbeat;
 use crate::outbound::Outbound;
 use crate::quota::{IpPrefix, OpenRoom};
 
@@ -157,11 +160,14 @@ impl JoinError {
 }
 
 #[derive(Debug, Clone)]
-pub struct RoomHandle(mpsc::Sender<RoomCmd>);
+pub struct RoomHandle {
+    commands: mpsc::Sender<RoomCmd>,
+    heartbeat: Arc<Heartbeat>,
+}
 
 impl RoomHandle {
     pub async fn send(&self, cmd: RoomCmd) -> bool {
-        self.0.send(cmd).await.is_ok()
+        self.commands.send(cmd).await.is_ok()
     }
 }
 

@@ -71,7 +71,11 @@ If something stands in front of Caddy (Cloudflare, a load balancer), set `truste
 1. Create a check on healthchecks.io: period 1 minute, grace 5 minutes. Copy its ping URL.
 2. `./qqs.sh config healthcheck-url=https://hc-ping.com/<uuid>` and let it restart. Within a minute the check turns green.
 
-Anyone with the URL can fake pings, so it is kept in `.env`, not in `relay.toml`. A failed ping is written to the logs as `healthcheck ping failed`.
+Before each ping the relay checks its rooms. When one has been busy with a single command for longer than `monitoring.stuck_after`, it reports a failure instead, with the number of stuck rooms, and healthchecks.io alerts at once. `./qqs.sh restart` then gets it going again (open rooms end).
+
+Both timings are in `relay.toml`, 1 minute each: `./qqs.sh config monitoring.healthcheck_interval=2m monitoring.stuck_after=90s`. `stuck_after` must stay above `capacity.stall_timeout` (30 s), the time the relay may rightly wait for a slow receiver.
+
+Anyone with the URL can fake pings, so it is kept in `.env`, not in `relay.toml`. A failed ping is written to the logs as `healthcheck ping failed`, and a stuck room as `relay unhealthy`.
 
 ## Private repository
 

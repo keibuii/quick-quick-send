@@ -58,6 +58,7 @@ pub fn build(config: &Config) -> anyhow::Result<App> {
             connections: quotas.connections.clone(),
             transfers: quotas.transfers.clone(),
             metrics_allow: config.server.metrics_allow.clone().into(),
+            stuck_after: config.monitoring.stuck_after.0,
         },
         ws: WsState {
             session: session.clone(),
@@ -88,7 +89,7 @@ pub async fn run(config: Config, tls: Option<Tls>) -> anyhow::Result<()> {
         .clone()
         .maintain(Some(budget_file.clone()), persist_every);
     tokio::spawn(maintenance);
-    start_healthcheck(&config.monitoring);
+    start_healthcheck(&config.monitoring, http_state.ops.registry.clone());
     let origins = http_state.origins.clone();
     let app = http::router(http_state);
     let (rustls, identity) = tls.map(|t| (t.rustls, t.identity)).unzip();
@@ -119,12 +120,22 @@ pub async fn run(config: Config, tls: Option<Tls>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn start_healthcheck(monitoring: &Monitoring) {
+fn start_healthcheck(monitoring: &Monitoring, registry: Registry) {
     // Validated with the config; empty means off.
     let Some(url) = healthcheck::ping_url(&monitoring.healthcheck_url) else {
         return;
     };
-    tokio::spawn(healthcheck::run(url, monitoring.healthcheck_interval.0));
+    let stuck_after = monitoring.stuck_after.0;
+    let health = move || {
+        let stuck = registry.stuck_rooms(stuck_after);
+        (stuck > 0)
+            .then(|| format!("{stuck} room(s) busy with one command for over {stuck_after:?}"))
+    };
+    tokio::spawn(healthcheck::run(
+        url,
+        monitoring.healthcheck_interval.0,
+        health,
+    ));
     tracing::info!("healthcheck pings on");
 }
 
