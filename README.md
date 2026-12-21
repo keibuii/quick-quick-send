@@ -2,14 +2,14 @@
 
 > *Send original photos and files at QUIC speed.*
 
-A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** that uses WebSocket by default and WebTransport (HTTP/3 + QUIC) on poor networks.
+A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** over WebSocket (WebTransport is built in but deferred and off by default, see [ADR-0011](docs/adr/0011-defer-webtransport.md)).
 
 **Status:** Phase 0 (spec, spikes, benchmark) and Phase 1 (core relay over WebSocket) are done; Phase 2 (PWA, pairing, E2EE, file transfer) is in progress. See the [roadmap](docs/plan/roadmap.md).
 
 ## Repository layout
 
 ```text
-quic-quic-send/
+quick-quick-send/
 ├── crates/                      # Rust workspace
 │   ├── qqs-protocol/            # 12-byte framing, MsgType, codec, validation (lib, no tokio)
 │   ├── qqs-relay/               # relay server (bin): WT + WS, room actor, fan-out, quota, budget
