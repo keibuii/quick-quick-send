@@ -47,6 +47,10 @@ async fn handle(
         return Ok(());
     };
     let client = IpPrefix::from(request.remote_address().ip());
+    let Some(_permit) = cfg.quotas.connections.admit(client) else {
+        request.too_many_requests().await;
+        return Ok(());
+    };
     let conn = request.accept().await?;
     let (ctl_send, ctl_recv) = tokio::time::timeout(HANDSHAKE_TIMEOUT, conn.accept_bi()).await??;
     let (out, out_rx) = session::outbound(&cfg);

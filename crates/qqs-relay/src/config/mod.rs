@@ -201,6 +201,8 @@ pub struct Budget {
 #[serde(deny_unknown_fields)]
 pub struct PerIp {
     pub max_open_rooms: u32,
+    /// Open WS and WT connections from one network.
+    pub max_connections: u32,
     pub daily_upload: ByteSize,
     pub daily_egress: ByteSize,
     pub room_create_rate: Rate,

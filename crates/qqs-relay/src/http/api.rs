@@ -18,7 +18,6 @@ use crate::quota::{IpPrefix, OpenRoom, Quotas};
 use crate::room::{CreateError, Registry, RoomSettings};
 
 /// Suggested wait when the relay has no room left.
-const SERVER_BUSY_RETRY_SECS: u32 = 60;
 const HTTPS_PORT: u16 = 443;
 
 #[derive(Debug, Clone)]
@@ -160,12 +159,7 @@ fn admit(state: &ApiState, client: IpPrefix) -> Result<(BudgetMode, OpenRoom), A
 
 fn create_error(e: CreateError) -> ApiError {
     match e {
-        CreateError::Full => ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ErrorCode::ServerBusy,
-            "Too many open rooms",
-        )
-        .retry_after(SERVER_BUSY_RETRY_SECS),
+        CreateError::Full => ApiError::server_busy("Too many open rooms"),
         CreateError::Random(err) => {
             tracing::error!(%err, "cannot create room");
             internal_error()

@@ -201,6 +201,10 @@ impl Config {
     fn check_per_ip(&self, p: &mut Problems) {
         let ip = &self.per_ip;
         p.check(ip.max_open_rooms > 0, "per_ip.max_open_rooms must be > 0");
+        p.check(
+            ip.max_connections > 0 && ip.max_connections <= self.capacity.max_connections,
+            "per_ip.max_connections must be in [1, capacity.max_connections]",
+        );
         p.check(ip.daily_upload.0 > 0, "per_ip.daily_upload must be > 0");
         p.check(ip.daily_egress.0 > 0, "per_ip.daily_egress must be > 0");
     }

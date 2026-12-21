@@ -66,6 +66,7 @@ saver_max_room_upload = "1GiB"
 
 [per_ip]
 max_open_rooms       = 2
+max_connections      = 30           # kết nối WS/WT đang mở từ một mạng: cả phòng chung Wi-Fi là 6, còn chỗ cho reconnect và phòng thứ hai
 daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
 room_create_rate     = "10/hour"
@@ -132,6 +133,7 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 * Cửa sổ 24 giờ cố định, bắt đầu từ lần dùng đầu tiên của mạng đó; hết cửa sổ thì `daily_upload` / `daily_egress` về 0.
 * `daily_upload` tính **lúc `FILE_ANNOUNCE`** (theo `size`); cùng lúc relay ước tính egress `size × số đích` và từ chối nếu vượt `daily_egress` → `FILE_ANNOUNCE_ACK(ok = false, IP_QUOTA_EXCEEDED)`.
 * `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng.
+* `max_connections`: số kết nối WS/WT đang mở từ mạng đó, cùng với `capacity.max_connections` cho cả relay. Đếm **trước** khi kết nối tốn gì (task, hàng đợi), nên mở hàng loạt socket không làm cạn máy. Vượt → WS upgrade trả `503 SERVER_BUSY` kèm `Retry-After`, WT trả `429`. Kết nối không gửi `HELLO` / `JOIN_ROOM` trong 5 s bị đóng và trả chỗ.
 * `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu). `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.
 4. **Người nhận:** kiểm tra dung lượng trống (`navigator.storage.estimate()`) trước khi `FILE_ACCEPT`; không đủ → `FILE_REJECT` với lý do `insufficient_storage`.
 
@@ -145,7 +147,7 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 | `ROOM_LOCKED` | Host đã khóa phòng |
 | `IP_QUOTA_EXCEEDED` | Vượt hạn mức theo IP (kèm `retry_after`) |
 | `RATE_LIMITED` | Tạo phòng / vào phòng quá nhanh |
-| `SERVER_BUSY` | Hết `global_buffer`, `max_rooms`, `max_active_transfer_rooms` hoặc `max_concurrent_senders` của phòng |
+| `SERVER_BUSY` | Hết `global_buffer`, `max_connections` (cả relay hoặc một mạng), `max_rooms`, `max_active_transfer_rooms` hoặc `max_concurrent_senders` của phòng |
 | `BUDGET_EXHAUSTED` | Hết ngân sách egress ngày / tháng (kèm `retry_after`) |
 | `PROTOCOL_VIOLATION` | Frame sai định dạng, chunk không hợp lệ, thiếu / sai `host_token` |
 | `ORIGIN_NOT_ALLOWED` | Header `Origin` không nằm trong `server.allowed_origins` |

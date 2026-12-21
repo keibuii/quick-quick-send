@@ -18,6 +18,7 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
 
 pub use api::ApiState;
+pub use error::ApiError;
 pub use ops::OpsState;
 
 use crate::config::IpNet;

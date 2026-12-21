@@ -7,6 +7,9 @@ use qqs_protocol::{ErrorCode, ErrorMsg};
 
 use crate::quota::QuotaError;
 
+/// How long a client should wait after `SERVER_BUSY`.
+pub const SERVER_BUSY_RETRY_SECS: u32 = 60;
+
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
@@ -41,6 +44,17 @@ impl ApiError {
             ErrorCode::ProtocolViolation,
             message,
         )
+    }
+
+    /// `503 SERVER_BUSY`, retry after [`SERVER_BUSY_RETRY_SECS`].
+    #[must_use]
+    pub fn server_busy(message: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::ServerBusy,
+            message,
+        )
+        .retry_after(SERVER_BUSY_RETRY_SECS)
     }
 
     #[must_use]
