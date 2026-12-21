@@ -136,6 +136,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
             max_lifetime: MAX_LIFETIME,
             max_receivers: MAX_RECEIVERS,
             max_pake_failures: u32::MAX,
+            max_pairing_frames: u32::MAX,
             max_concurrent_senders: u32::MAX,
             max_invites: 0,
             files: FileLimits {

@@ -10,7 +10,6 @@ use crate::room::ConnId;
 use crate::room::policy::Party;
 use crate::room::token::Token;
 
-#[derive(Debug)]
 pub(super) struct Peer {
     pub(super) role: Role,
     /// What the device calls itself; never logged.
@@ -29,7 +28,21 @@ pub(super) struct Peer {
     pub(super) approval_deadline: Option<Instant>,
     /// The per-person invite this member joined with, held until approval.
     pub(super) invite_id: Option<String>,
+    /// `PAKE_MSG` / `KEY_CONFIRM` frames sent while not approved.
+    pub(super) pairing_frames: u32,
     pub(super) flow: Flow,
+}
+
+/// Leaves out the device name, which is never logged.
+impl std::fmt::Debug for Peer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Peer")
+            .field("role", &self.role)
+            .field("conn", &self.conn)
+            .field("approved", &self.approved)
+            .field("connected", &self.is_connected())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Peer {
@@ -52,6 +65,7 @@ impl Peer {
             grace_deadline: None,
             approval_deadline: None,
             invite_id: None,
+            pairing_frames: 0,
             flow: Flow::default(),
         }
     }

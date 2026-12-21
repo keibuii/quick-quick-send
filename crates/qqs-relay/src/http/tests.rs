@@ -305,6 +305,22 @@ async fn metrics_are_only_served_to_allowed_networks() {
     assert_eq!(outside.status(), StatusCode::NOT_FOUND);
 }
 
+/// `metrics_allow` is checked against the socket's own address: a proxy
+/// forwards what clients claim, and a forwarded `127.0.0.1` proves nothing.
+#[tokio::test]
+async fn metrics_ignore_forwarded_addresses() {
+    let config = config(&[
+        ("QQS_SERVER__TRUSTED_PROXIES", r#"["172.16.0.0/12"]"#),
+        ("QQS_SERVER__METRICS_ALLOW", r#"["127.0.0.1/32"]"#),
+    ]);
+    let mut request = get("/metrics", None);
+    request
+        .headers_mut()
+        .insert("x-forwarded-for", "127.0.0.1".parse().expect("header"));
+    let response = send(&app_from(&config, [172, 18, 0, 5]), request).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
 /// Creates a room over REST, then joins it over a real WebSocket.
 #[tokio::test]
 async fn host_joins_created_room_only_with_its_token() {

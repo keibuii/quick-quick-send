@@ -130,7 +130,7 @@ fn actor_with(config: RoomConfig, init: RoomInit) -> RoomActor {
 }
 
 fn actor_with_quotas(config: RoomConfig, init: RoomInit, quotas: Quotas) -> RoomActor {
-    RoomActor::new("t".into(), config, Arc::new(Stats::default()), quotas, init)
+    RoomActor::new(config, Arc::new(Stats::default()), quotas, init)
 }
 
 fn actor() -> RoomActor {

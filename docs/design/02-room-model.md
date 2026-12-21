@@ -159,7 +159,7 @@ stateDiagram-v2
 
 * `LOCK_ROOM` là cờ độc lập với trạng thái: phòng bị khóa vẫn truyền bình thường nhưng từ chối `JOIN_ROOM` mới (`ROOM_LOCKED`); kết nối lại bằng `session_token` vẫn được nhận.
 * Relay đếm số **mạng** (IPv4, IPv6 `/64`) có thành viên **chưa được duyệt** bị host từ chối (`PEER_APPROVE(false)`) hoặc kick — dấu hiệu nhập sai PIN. Đủ `max_pake_failures` mạng thì relay tự khóa phòng, kể cả khi app host chưa gửi `LOCK_ROOM` ([crypto-spec](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)). Đếm theo mạng chứ không theo lượt: người lạ biết mã phòng 4 số không tự mình khóa được phòng bằng cách vào rồi để bị từ chối nhiều lần. Host gửi `LOCK_ROOM(locked = false)` thì phòng mở lại và bộ đếm về 0.
-* Hết `max_room_lifetime` hoặc `idle_ttl` (chưa có thành viên nào vào) → `ROOM_CLOSED(expired)`; host hết `disconnect_grace` → `ROOM_CLOSED(host_left)`. Relay gửi `ROOM_CLOSED` cho mọi peer đang kết nối rồi đóng kết nối.
+* Hết `max_room_lifetime` hoặc `idle_ttl` (host chưa duyệt thành viên nào) → `ROOM_CLOSED(expired)`; host hết `disconnect_grace` → `ROOM_CLOSED(host_left)`. Relay gửi `ROOM_CLOSED` cho mọi peer đang kết nối rồi đóng kết nối.
 
 * Host rời hẳn thì gửi `CLOSE_ROOM` → `ROOM_CLOSED(closed_by_host)` ngay, phòng được trả lại cho `max_open_rooms`. Chỉ mất kết nối (kể cả tắt tab, hết pin) thì relay **không** biết host có quay lại hay không, nên vẫn giữ phòng hết `disconnect_grace`; `PING` phát hiện được mất kết nối chứ không cho biết ý định.
 

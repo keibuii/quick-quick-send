@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::outbound::{self, Outbound, OutboundRx};
 use crate::quota::{IpPrefix, QuotaError, Quotas};
-use crate::room::{Held, JoinRequest, Joined, Registry, RoomCmd, RoomHandle};
+use crate::room::{Held, JoinRequest, Joined, Registry, RoomCmd, RoomHandle, device_name};
 use crate::stats::Stats;
 
 /// Frames decoded by a transport, waiting for the session. Small because these
@@ -138,7 +138,7 @@ async fn enter_room(
         request: JoinRequest {
             client,
             role: join.role,
-            device_name: join.device_name,
+            device_name: device_name::clean(&join.device_name),
             host_token: join.host_token,
             invite_id: join.invite_id,
             session_token: join.session_token,

@@ -208,7 +208,7 @@ impl Registry {
         let (tx, rx) = mpsc::channel(ROOM_CHANNEL);
         let config = self.room_config(init.mode);
         let (stats, quotas) = (self.stats.clone(), self.quotas.clone());
-        let actor = RoomActor::new(code.clone(), config, stats, quotas, init);
+        let actor = RoomActor::new(config, stats, quotas, init);
         let heartbeat = actor.heartbeat();
         let inbound = InboundBudget::new(self.config.room_inbound, self.quotas.transfers.gauge());
         let rooms = self.rooms.clone();

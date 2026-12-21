@@ -43,7 +43,7 @@
 | TH-12 | Chiếm phiên bằng `session_token` | T1, T3 | Token 256-bit ngẫu nhiên, chỉ hợp lệ trong phòng, hết hạn khi phòng đóng; reconnect vẫn cần khóa E2EE đã lưu | Relay (T1) có token nhưng không có khóa |
 | TH-13 | JS độc hại được phục vụ cho trình duyệt | T7 | CSP nghiêm ngặt, không script bên thứ ba, khóa phụ thuộc, build tái lập, frontend tách khỏi relay | **Rủi ro cố hữu của E2EE trên web**: ai kiểm soát nơi phục vụ JS có thể phá E2EE |
 | TH-14 | Lộ PIN qua log / analytics | T1, T2 | PIN không bao giờ rời client; secret QR nằm trong `#fragment`; không dùng analytics bên thứ ba | Người dùng tự chia sẻ mã qua kênh không an toàn |
-| TH-15 | Rò rỉ dữ liệu cá nhân qua log relay | T1 | Không log IP thô, `device_name`, token; băm `room_code`; giữ log 7 ngày | — |
+| TH-15 | Rò rỉ dữ liệu cá nhân qua log relay | T1 | Không log IP thô, `device_name`, token, `room_code` (log ghi phòng bằng số thứ tự); `Debug` của các kiểu chứa token bỏ trường đó; giữ log 7 ngày | — |
 | TH-16 | Chiếm vai trò host chỉ bằng `room_code` | T3 | `host_token` 256-bit trả về từ `POST /api/v1/rooms`, bắt buộc khi `JOIN_ROOM(role=host)` | — |
 | TH-17 | Trang web khác gọi API / mở kết nối tới relay (lạm dụng quota) | T5 | Kiểm tra `Origin` với `server.allowed_origins` cho REST, WS, WT | Client không phải trình duyệt có thể giả `Origin` → vẫn bị quota IP chặn |
 | TH-18 | Thành viên gửi ngược file độc hại / spam cho host | T4 | Host phải **Nhận / Từ chối** từng file; quota IP của thành viên; `max_concurrent_senders`; giới hạn phòng tính chung; TH-11 áp dụng cho host khi nhận | Host vẫn có thể mở file độc hại |

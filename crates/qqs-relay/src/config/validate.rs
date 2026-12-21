@@ -81,6 +81,11 @@ impl Config {
             room.max_concurrent_senders > 0,
             "room.max_concurrent_senders must be > 0",
         );
+        // One pairing takes a PAKE_MSG and a KEY_CONFIRM.
+        p.check(
+            room.max_pairing_frames >= 2,
+            "room.max_pairing_frames must be >= 2",
+        );
         p.check(
             room.default_send_policy != SendPolicy::Mesh,
             "room.default_send_policy = \"mesh\" is not supported yet (ADR-0007)",

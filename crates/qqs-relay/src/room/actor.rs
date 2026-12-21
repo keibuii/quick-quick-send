@@ -18,6 +18,7 @@ mod usage;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use qqs_protocol::{
     BudgetMode, ControlMessage, ErrorCode, ErrorMsg, FileId, Frame, Message, MsgType,
@@ -40,9 +41,14 @@ use crate::stats::Stats;
 /// The host's `peer_id`; members get 2, 3, ... (docs/design/02-room-model.md).
 const HOST: u32 = 1;
 
+/// Rooms are named in logs by a number, never by their code: with so few
+/// codes, even a hashed one would give the room away.
+static NEXT_LOG_ID: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Debug)]
 pub(super) struct RoomActor {
-    code: String,
+    /// What logs call this room.
+    log_id: u64,
     config: RoomConfig,
     host_token: Option<Token>,
     settings: RoomSettings,
@@ -80,14 +86,13 @@ pub(super) struct RoomActor {
 
 impl RoomActor {
     pub(super) fn new(
-        code: String,
         config: RoomConfig,
         stats: Arc<Stats>,
         quotas: Quotas,
         init: RoomInit,
     ) -> Self {
         Self {
-            code,
+            log_id: NEXT_LOG_ID.fetch_add(1, Ordering::Relaxed),
             config,
             host_token: init.host_token,
             settings: init.settings,
@@ -144,7 +149,7 @@ impl RoomActor {
         if let Some(reason) = self.closing {
             self.close(reason);
         }
-        tracing::debug!(room = %self.code, reason = ?self.closing, "room closed");
+        tracing::debug!(room = self.log_id, reason = ?self.closing, "room closed");
     }
 
     async fn handle(&mut self, cmd: RoomCmd) {
@@ -240,9 +245,12 @@ impl RoomActor {
             | MsgType::ResumeRequest
             | MsgType::FileVerified => self.on_feedback(from, &frame),
             MsgType::Cancel => self.on_cancel(from, &frame),
-            MsgType::PakeMsg | MsgType::KeyConfirm | MsgType::Error if frame.peer_id != 0 => {
-                self.forward(from, &frame);
+            MsgType::PakeMsg | MsgType::KeyConfirm if frame.peer_id != 0 => {
+                if self.pairing_frame_allowed(from, &frame) {
+                    self.forward(from, &frame);
+                }
             }
+            MsgType::Error if frame.peer_id != 0 => self.forward(from, &frame),
             _ => {}
         }
     }
@@ -270,6 +278,10 @@ impl RoomActor {
         let len = bytes.len();
         if peer.out.push_control(bytes).is_ok() {
             self.stats.add_out(len);
+        } else {
+            // A full control lane means the peer reads nothing: dropping
+            // the frame would leave it out of step with the room for good.
+            peer.out.close();
         }
     }
 

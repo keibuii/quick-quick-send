@@ -1,6 +1,6 @@
 //! Finds the real client behind a reverse proxy.
 //!
-//! Quotas and `/metrics` work per client network. Behind a proxy every request
+//! Quotas work per client network. Behind a proxy every request
 //! comes from the proxy's address, so the address it reports is used instead,
 //! but only when the request really comes from `server.trusted_proxies`:
 //! anyone can send an `X-Forwarded-For` header.

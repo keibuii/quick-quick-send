@@ -101,6 +101,6 @@ impl RoomActor {
             retry_after: overrun.retry_after,
         });
         self.send_control(owner, &Frame::control(0, &error));
-        tracing::info!(room = %self.code, code = ?overrun.code, "file stopped over a quota");
+        tracing::info!(room = self.log_id, code = ?overrun.code, "file stopped over a quota");
     }
 }
