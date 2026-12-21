@@ -75,6 +75,7 @@ impl Relay {
             tls: false,
             origin: Some(ORIGIN.into()),
             recv_buffer: Some(RECV_BUFFER),
+            probe_every: None,
         }
     }
 

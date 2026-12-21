@@ -13,3 +13,4 @@ Mỗi quyết định kiến trúc quan trọng được ghi thành một file `
 | [0007](0007-mesh-ready-room-with-phased-send-policy.md) | Phòng sẵn sàng cho "ai gửi cho ai cũng được", bật dần bằng `send_policy` | Accepted |
 | [0008](0008-shared-code-and-per-person-invites.md) | Vào phòng bằng mã chung (mặc định) và lời mời riêng dùng 1 lần (tùy chọn) | Accepted |
 | [0009](0009-websocket-default-webtransport-opt-in.md) | WebSocket mặc định, WebTransport bật có điều kiện (`transport.wt_mode`) | Accepted |
+| [0010](0010-room-actor-never-waits-while-handling-a-command.md) | Room actor không chờ trong lúc xử lý một lệnh: dữ liệu chờ, actor thì không | Accepted |

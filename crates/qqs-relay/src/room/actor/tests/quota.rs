@@ -187,6 +187,7 @@ async fn paced_room_delivers_everything_at_its_rate() {
     for _ in 0..chunks {
         actor.on_frame(HOST, data_chunk()).await;
     }
+    actor.flush_paced().await;
     assert_eq!(member.data_frames(), chunks, "pacing delays, never drops");
     // A new room starts with no saved credit: every byte goes at the rate.
     let expected = wire_len * chunks as u64 * 1000 / BYTES_PER_SEC;
@@ -195,6 +196,90 @@ async fn paced_room_delivers_everything_at_its_rate() {
         elapsed.abs_diff(expected) <= 1,
         "{elapsed} ms vs {expected} ms"
     );
+}
+
+/// Pacing holds chunks back, never the room: control is answered at once.
+#[tokio::test(start_paused = true)]
+async fn a_paced_room_answers_control_while_chunks_wait() {
+    const BYTES_PER_SEC: u64 = 1000;
+    let quotas = Quotas {
+        egress: Arc::new(EgressPacer::new(BYTES_PER_SEC, BYTES_PER_SEC)),
+        ..Quotas::unlimited()
+    };
+    let config = RoomConfig {
+        retransmit_allowance: 100.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, _host, mut member) = sending_room(config, quotas).await;
+    let start = tokio::time::Instant::now();
+    for _ in 0..5 {
+        actor.on_frame(HOST, data_chunk()).await;
+    }
+    let ping = Frame::control(0, &ControlMessage::Ping(Ping { ts: 7 }));
+    actor.on_frame(member.peer_id, ping).await;
+    assert_eq!(
+        start.elapsed(),
+        Duration::ZERO,
+        "the actor waited for pacing"
+    );
+    assert_eq!(member.msg_types(), [MsgType::Pong]);
+    actor.flush_paced().await;
+    assert_eq!(member.data_frames(), 5, "every held-back chunk goes out");
+}
+
+/// `FILE_DONE` waits behind its owner's held-back chunks: receivers ask for
+/// what they lack soon after it, which would resend chunks still on the way.
+#[tokio::test(start_paused = true)]
+async fn file_done_follows_the_owners_held_back_chunks() {
+    let quotas = Quotas {
+        egress: Arc::new(EgressPacer::new(1000, 1000)),
+        ..Quotas::unlimited()
+    };
+    let config = RoomConfig {
+        retransmit_allowance: 100.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, _host, mut member) = sending_room(config, quotas).await;
+    for _ in 0..3 {
+        actor.on_frame(HOST, data_chunk()).await;
+    }
+    actor.on_frame(HOST, file_done(FILE)).await;
+    assert!(
+        !member.msg_types().contains(&MsgType::FileDone),
+        "FILE_DONE overtook the chunks"
+    );
+    // Up to the last chunk's turn, FILE_DONE is still held.
+    while let Some(due) = actor.paced.next_due() {
+        assert!(!member.msg_types().contains(&MsgType::FileDone));
+        tokio::time::sleep_until(due).await;
+        actor.release_paced().await;
+    }
+    assert!(member.msg_types().contains(&MsgType::FileDone));
+}
+
+/// Control may overtake held-back chunks: those of a file cancelled
+/// meanwhile are dropped, not sent.
+#[tokio::test(start_paused = true)]
+async fn held_back_chunks_of_a_cancelled_file_are_dropped() {
+    let quotas = Quotas {
+        egress: Arc::new(EgressPacer::new(1000, 1000)),
+        ..Quotas::unlimited()
+    };
+    let config = RoomConfig {
+        retransmit_allowance: 100.0,
+        ..RoomConfig::for_tests()
+    };
+    let (mut actor, _host, mut member) = sending_room(config, quotas).await;
+    for _ in 0..3 {
+        actor.on_frame(HOST, data_chunk()).await;
+    }
+    let cancel = ControlMessage::Cancel(qqs_protocol::Cancel {
+        file_id: Some(FILE),
+        reason: "user".into(),
+    });
+    actor.on_frame(HOST, Frame::control(0, &cancel)).await;
+    actor.flush_paced().await;
+    assert_eq!(member.data_frames(), 0);
 }
 
 /// A stopped file stays stopped: a modified owner cannot subscribe its

@@ -1,10 +1,10 @@
 //! Rooms (docs/design/05-relay-server.md): the registry and one actor task per room.
 //!
 //! One task owns all room state. Connections send it [`RoomCmd`]s over a
-//! bounded channel; when the actor pauses (a live subscriber's queue is full,
-//! or egress pacing) the sender's transport stops being read, which pushes
-//! back on the file owner. Chunks waiting for the actor take room in its
-//! [`InboundBudget`], so they count against `capacity.global_buffer`.
+//! bounded channel. Chunks waiting for the actor, or held back by egress
+//! pacing, take room in its [`InboundBudget`], so they count against
+//! `capacity.global_buffer`; once it is full the sender's transport stops
+//! being read, which pushes back on the file owner.
 
 mod actor;
 mod heartbeat;

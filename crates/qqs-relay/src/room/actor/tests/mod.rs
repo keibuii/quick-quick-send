@@ -32,6 +32,22 @@ use crate::stats::Stats;
 
 const FILE: FileId = FileId([7; 16]);
 
+impl RoomActor {
+    /// A frame from a client, without the room a real session takes in the
+    /// inbound budget for a chunk.
+    pub(super) async fn on_frame(&mut self, from: u32, frame: Frame) {
+        self.receive(from, frame, None).await;
+    }
+
+    /// Waits for and fans out every chunk held back by pacing.
+    pub(super) async fn flush_paced(&mut self) {
+        while let Some(due) = self.paced.next_due() {
+            tokio::time::sleep_until(due).await;
+            self.release_paced().await;
+        }
+    }
+}
+
 /// One peer's view of the room: what it was told and its queue.
 struct Client {
     peer_id: u32,

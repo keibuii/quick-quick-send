@@ -12,7 +12,9 @@ use anyhow::{Context, bail};
 use bytes::BytesMut;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
-use qqs_protocol::{ControlMessage, Frame, FrameDecoder, FrameLimits, MsgType, Ping, decode_frame};
+use qqs_protocol::{
+    ControlMessage, Frame, FrameDecoder, FrameLimits, Message, MsgType, Ping, decode_frame,
+};
 use rustls::DigitallySignedStruct;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
@@ -54,6 +56,9 @@ pub struct Target {
     /// Linux grows it to several MiB, enough to hide a slow receiver from the
     /// relay; `None` leaves the kernel's default, which a real network needs.
     pub recv_buffer: Option<u32>,
+    /// Also ping this often, to time control frames through the room actor
+    /// (`PING` is answered there); `None`: keepalive pings only.
+    pub probe_every: Option<Duration>,
 }
 
 enum Writer {
@@ -79,6 +84,10 @@ pub struct Conn {
     writer: Writer,
     inbound: mpsc::Receiver<Frame>,
     last_sent: Instant,
+    probe_every: Option<Duration>,
+    last_probe: Instant,
+    /// `PING` → `PONG` round trips, in ms.
+    control_rtts: Vec<u32>,
 }
 
 impl Conn {
@@ -124,9 +133,17 @@ impl Conn {
     /// waiting, so a receiver that only listens is not closed as idle.
     pub async fn recv(&mut self) -> Option<Frame> {
         loop {
-            let ping_at = self.last_sent + KEEPALIVE;
+            let keepalive = self.last_sent + KEEPALIVE;
+            let ping_at = self
+                .probe_every
+                .map_or(keepalive, |every| keepalive.min(self.last_probe + every));
             tokio::select! {
-                frame = self.inbound.recv() => return frame,
+                frame = self.inbound.recv() => {
+                    if let Some(f) = &frame {
+                        self.record_pong(f);
+                    }
+                    return frame;
+                }
                 () = tokio::time::sleep_until(ping_at.into()) => {
                     if self.ping().await.is_err() {
                         return None;
@@ -137,11 +154,23 @@ impl Conn {
     }
 
     async fn ping(&mut self) -> anyhow::Result<()> {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-        self.send(&Frame::control(0, &ControlMessage::Ping(Ping { ts })))
-            .await
+        self.last_probe = Instant::now();
+        let ping = ControlMessage::Ping(Ping { ts: unix_ms() });
+        self.send(&Frame::control(0, &ping)).await
+    }
+
+    fn record_pong(&mut self, frame: &Frame) {
+        if let Ok(Message::Control(ControlMessage::Pong(pong))) = frame.message() {
+            let rtt = unix_ms().saturating_sub(pong.ts);
+            self.control_rtts
+                .push(u32::try_from(rtt).unwrap_or(u32::MAX));
+        }
+    }
+
+    /// Round trips of every `PING` answered so far, in ms.
+    #[must_use]
+    pub fn control_rtts(&self) -> &[u32] {
+        &self.control_rtts
     }
 
     /// Waits at most `wait` for the next frame; `None` on timeout or close.
@@ -199,6 +228,9 @@ async fn connect_ws(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
         writer: Writer::Ws(sink),
         inbound: rx,
         last_sent: Instant::now(),
+        probe_every: target.probe_every,
+        last_probe: Instant::now(),
+        control_rtts: Vec::new(),
     })
 }
 
@@ -263,6 +295,9 @@ async fn connect_wt(target: &Target, limits: FrameLimits) -> anyhow::Result<Conn
         },
         inbound: rx,
         last_sent: Instant::now(),
+        probe_every: target.probe_every,
+        last_probe: Instant::now(),
+        control_rtts: Vec::new(),
     })
 }
 
@@ -337,4 +372,10 @@ impl ServerCertVerifier for NoVerify {
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
         self.0.signature_verification_algorithms.supported_schemes()
     }
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }

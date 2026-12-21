@@ -72,9 +72,11 @@ impl RoomActor {
         Ok(())
     }
 
-    /// Gives the slot back once no file in the room is being sent.
+    /// Gives the slot back once no file in the room is being sent and no
+    /// chunk waits for pacing (`FILE_DONE` may overtake the last chunks).
     pub(super) fn release_idle_transfer_slot(&mut self) {
-        if self.transfer_slot.is_some() && !self.files.values().any(|f| f.sending) {
+        let sending = self.files.values().any(|f| f.sending) || !self.paced.is_empty();
+        if self.transfer_slot.is_some() && !sending {
             self.transfer_slot = None;
         }
     }

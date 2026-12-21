@@ -4,7 +4,6 @@
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use qqs_protocol::Frame;
 
 use super::RoomActor;
 use crate::outbound::PushError;
@@ -43,28 +42,6 @@ impl Flow {
 }
 
 impl RoomActor {
-    /// Checks the chunk and the room's quotas around fanning it out.
-    pub(super) async fn on_data_chunk(&mut self, from: u32, frame: Frame) {
-        let route = match self.chunk_route(from, &frame) {
-            Ok(route) => route,
-            Err(refusal) => return self.refuse(from, refusal),
-        };
-        if route.receivers.is_empty() {
-            return;
-        }
-        if let Err(overrun) = self.charge_upload(route.data_len) {
-            return self.stop_file(route.file_id, overrun);
-        }
-        // Rewrite destination → source once; every subscriber shares these bytes.
-        let wire = frame.with_peer_id(from).to_bytes();
-        self.pace(wire.len() as u64 * route.receivers.len() as u64)
-            .await;
-        let sent_bytes = self.fan_out(route.receivers, wire).await;
-        if let Err(overrun) = self.charge_egress(from, sent_bytes) {
-            self.stop_file(route.file_id, overrun);
-        }
-    }
-
     /// Fan-out policy (docs/design/04-transfer-and-resume.md, backpressure):
     /// 1. Queue to every subscriber with room; lagging ones are skipped until
     ///    their queue is below half full, unless the chunk is for them alone
@@ -75,7 +52,7 @@ impl RoomActor {
     ///    below `lag_timeout`; past that, mark it lagging and skip it.
     ///
     /// Returns the bytes queued in total.
-    async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) -> u64 {
+    pub(super) async fn fan_out(&mut self, targets: Vec<u32>, wire: Bytes) -> u64 {
         let (mut delivered, blocked) = self.queue_where_room(&targets, &wire);
         let anyone_took_it = delivered > 0;
         for to in blocked {
@@ -182,7 +159,8 @@ mod tests {
 
     use bytes::BytesMut;
     use qqs_protocol::{
-        ControlMessage, DataChunk, FileAnnounce, FileId, KeyWrap, MsgType, Role, TAG_LEN, WrapAlg,
+        ControlMessage, DataChunk, FileAnnounce, FileId, Frame, KeyWrap, MsgType, Role, TAG_LEN,
+        WrapAlg,
     };
 
     use super::super::tests::{approve, request};
