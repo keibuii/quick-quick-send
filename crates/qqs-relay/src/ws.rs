@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use qqs_protocol::{FrameLimits, decode_frame};
 use tokio::sync::mpsc;
@@ -46,8 +47,26 @@ async fn handle(socket: WebSocket, state: WsState, client: IpPrefix, _permit: Co
     // a room: the reader cannot see the socket end while its frame waits.
     let (writer_out, reader_out) = (out.clone(), out.clone());
 
+    // A write to a peer that is gone fails: pinging finds a dead peer even
+    // when nothing else is sent to it. Pongs do not count as activity, so
+    // `idle_timeout` still closes clients that stopped sending.
+    let ping_every = state.session.idle_timeout / 3;
     let writer = tokio::spawn(async move {
-        while let Some(item) = out_rx.next().await {
+        let mut ping =
+            tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+        loop {
+            let item = tokio::select! {
+                item = out_rx.next() => match item {
+                    Some(item) => item,
+                    None => break,
+                },
+                _ = ping.tick() => {
+                    if sink.send(WsMessage::Ping(Bytes::new())).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            };
             let (bytes, data_len) = match item {
                 Outgoing::Control(b) => (b, None),
                 Outgoing::Data(b) => {

@@ -73,3 +73,28 @@ async fn a_sender_that_dies_mid_transfer_is_let_go_at_once() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+/// The relay pings every WebSocket, so that writing to a peer that is gone
+/// fails and its connection is closed even when nothing else is sent to it.
+#[tokio::test]
+async fn the_relay_pings_websocket_clients() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let relay = Relay::start(&[IDLE]).await;
+    let mut request = format!("ws://{}/v1/ws", relay.target().addr)
+        .into_client_request()
+        .expect("request");
+    let headers = request.headers_mut();
+    headers.insert("Sec-WebSocket-Protocol", "qqs.v1".parse().expect("header"));
+    headers.insert("Origin", super::ORIGIN.parse().expect("header"));
+    let (mut ws, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .expect("connect");
+    let first = tokio::time::timeout(Duration::from_secs(1), ws.next()).await;
+    assert!(
+        matches!(first, Ok(Some(Ok(Message::Ping(_))))),
+        "no ping before idle_timeout: {first:?}"
+    );
+}
