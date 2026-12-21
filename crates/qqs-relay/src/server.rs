@@ -10,13 +10,13 @@ use qqs_protocol::FrameLimits;
 use tokio::signal::unix::{SignalKind, signal};
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::config::{Config, Monitoring, Rate, WtMode};
+use crate::config::{Config, Monitoring, PerIp, Rate, WtMode};
 use crate::healthcheck;
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
 use crate::quota::{
-    BudgetLimits, BudgetManager, ConnectionGate, EgressPacer, IpLimits, QuotaManager, Quotas,
-    RatePolicy, TransferCapacity,
+    BudgetLimits, BudgetManager, ConnectionGate, EgressPacer, IpLimits, Ipv6Blocks, QuotaManager,
+    Quotas, RatePolicy, TransferCapacity,
 };
 use crate::room::{Admission, FileLimits, Registry, RegistryConfig, RoomConfig, SaverLimits};
 use crate::session::SessionConfig;
@@ -195,6 +195,13 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
     })
 }
 
+fn ipv6_blocks(ip: &PerIp) -> Ipv6Blocks {
+    Ipv6Blocks {
+        per_56: ip.ipv6_56_factor,
+        per_48: ip.ipv6_48_factor,
+    }
+}
+
 fn quotas(config: &Config) -> anyhow::Result<Quotas> {
     let ip = &config.per_ip;
     let per_ip = IpLimits {
@@ -203,6 +210,8 @@ fn quotas(config: &Config) -> anyhow::Result<Quotas> {
         daily_egress: ip.daily_egress.0,
         room_create_rate: rate_policy(ip.room_create_rate),
         join_rate: rate_policy(ip.join_rate),
+        ipv6_blocks: ipv6_blocks(ip),
+        failed_lookup_rate: rate_policy(config.capacity.failed_lookup_rate),
     };
     let b = &config.budget;
     let budget = BudgetLimits {
@@ -223,6 +232,7 @@ fn quotas(config: &Config) -> anyhow::Result<Quotas> {
         connections: Arc::new(ConnectionGate::new(
             config.capacity.max_connections,
             ip.max_connections,
+            ipv6_blocks(ip),
         )),
         transfers: Arc::new(TransferCapacity::new(
             config.capacity.max_active_transfer_rooms,

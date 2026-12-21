@@ -49,6 +49,7 @@ per_room_inbound          = "8MiB"  # chunk của chủ file chờ một phòng 
 lag_timeout               = "2s"    # tổng thời gian 1 người nhận được giữ chân chủ file trước khi bị coi là tụt lại
 stall_timeout             = "30s"   # người nhận duy nhất không lấy byte nào trong chừng này → relay ngắt kết nối (có thể reconnect rồi resume)
 global_buffer             = "2GiB"  # chừa RAM cho OS, bộ đệm UDP/TCP của kernel và QUIC
+failed_lookup_rate        = "300/min" # JOIN_ROOM tới mã không có phòng, của mọi client cộng lại; quá thì mọi lần tra phòng phải chờ
 
 [bandwidth]
 global_egress        = "400Mbit/s"  # ước lượng trước benchmark; chỉnh khi lên VPS (xem "Vì sao trần băng thông...")
@@ -74,6 +75,11 @@ daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
+# Một thuê bao thường có cả một IPv6 /56 (256 mạng) hoặc /48: số phòng mở, số kết nối và cả hai tần suất
+# còn được đếm cho cả /56 và /48, tối đa bằng chừng này lần giới hạn của một mạng.
+# Nhà mạng di động có thể xếp nhiều người lạ chung một /48: tăng lên nếu người dùng thật bị chặn.
+ipv6_56_factor       = 4
+ipv6_48_factor       = 16
 
 [monitoring]
 healthcheck_url      = ""           # ping mỗi healthcheck_interval khi relay chạy, vd https://hc-ping.com/<uuid>; là bí mật: đặt qua QQS_MONITORING__HEALTHCHECK_URL; rỗng: tắt
@@ -143,7 +149,8 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 * `daily_upload` tính **lúc `FILE_ANNOUNCE`** (theo `size`); cùng lúc relay ước tính egress `size × số đích` và từ chối nếu vượt `daily_egress` → `FILE_ANNOUNCE_ACK(ok = false, IP_QUOTA_EXCEEDED)`.
 * `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng.
 * `max_connections`: số kết nối WS/WT đang mở từ mạng đó, cùng với `capacity.max_connections` cho cả relay. Đếm **trước** khi kết nối tốn gì (task, hàng đợi), nên mở hàng loạt socket không làm cạn máy. Vượt → WS upgrade trả `503 SERVER_BUSY` kèm `Retry-After`, WT trả `429`. Kết nối không gửi `HELLO` / `JOIN_ROOM` trong 5 s bị đóng và trả chỗ.
-* `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu). `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.
+* `failed_lookup_rate`: mã phòng chỉ có 4 chữ số, nên nhiều mạng cùng đoán (mỗi mạng vẫn dưới `join_rate`) có thể dò ra phòng đang mở. Relay đếm chung mọi `JOIN_ROOM` tới mã không có phòng; khi vượt ngưỡng, mọi `JOIN_ROOM` nhận `ERROR RATE_LIMITED` kèm `retry_after` cho tới khi bucket hồi lại. Đánh đổi: kẻ tấn công có nhiều IP có thể làm người thật phải chờ vào phòng một lúc, nhưng không dò được phòng nào; ngưỡng đặt rộng để người gõ nhầm mã không chạm tới.
+* `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu); với IPv6, mạng `/64` và khối `/56`, `/48` chứa nó đều phải còn token (khối `/56` có `ipv6_56_factor × count`, `/48` có `ipv6_48_factor × count`). Vì vậy một thuê bao có cả `/56` không có gấp 256 lần quota. Đếm số mạng bị từ chối ghép đôi (`max_pake_failures`) thì cả `/48` tính là một mạng. `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.
 4. **Người nhận:** kiểm tra dung lượng trống (`navigator.storage.estimate()`) trước khi `FILE_ACCEPT`; không đủ → `FILE_REJECT` với lý do `insufficient_storage`.
 
 ## Mã lỗi

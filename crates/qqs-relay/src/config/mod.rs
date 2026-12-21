@@ -178,6 +178,9 @@ pub struct Capacity {
     /// owner before its connection is closed.
     pub stall_timeout: Dur,
     pub global_buffer: ByteSize,
+    /// `JOIN_ROOM`s naming no open room, from all clients together; past it
+    /// every room lookup waits (room codes have only 4 digits).
+    pub failed_lookup_rate: Rate,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -216,6 +219,10 @@ pub struct PerIp {
     pub daily_egress: ByteSize,
     pub room_create_rate: Rate,
     pub join_rate: Rate,
+    /// The `/56` and `/48` around an IPv6 network may use this many times a
+    /// network's limits together.
+    pub ipv6_56_factor: u32,
+    pub ipv6_48_factor: u32,
 }
 
 #[derive(Clone, Deserialize)]

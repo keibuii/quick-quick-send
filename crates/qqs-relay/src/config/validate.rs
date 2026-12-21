@@ -215,6 +215,10 @@ impl Config {
         let ip = &self.per_ip;
         p.check(ip.max_open_rooms > 0, "per_ip.max_open_rooms must be > 0");
         p.check(
+            (1..=ip.ipv6_48_factor).contains(&ip.ipv6_56_factor),
+            "per_ip: 1 <= ipv6_56_factor <= ipv6_48_factor (a /48 holds the /56)",
+        );
+        p.check(
             ip.max_connections > 0 && ip.max_connections <= self.capacity.max_connections,
             "per_ip.max_connections must be in [1, capacity.max_connections]",
         );
