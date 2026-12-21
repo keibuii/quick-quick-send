@@ -94,7 +94,7 @@ describe('RoomConnection', () => {
     const s = setup((t) => {
       t.onSend = ({ message }) => {
         if (message.type === 'HELLO') {
-          t.deliver(0, { type: 'HELLO', body: { protocol_version: 1, capabilities: [] } });
+          t.deliver(0, { type: 'HELLO', body: { protocol_version: 2, capabilities: [] } });
         } else {
           t.deliver(0, { type: 'ERROR', body: { code: 'ROOM_FULL', message: 'full' } });
         }

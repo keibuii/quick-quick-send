@@ -53,7 +53,11 @@ async function pair(
   const host = new HostPairing(peer, hostSecrets);
   const member = new MemberPairing(peer, mode, password);
 
-  const replies = await host.onPakeMsg(bytesOf(member.start()));
+  const committed = await host.onPakeMsg(bytesOf(member.start()));
+  if (!committed.ok) return { hostError: committed.error };
+  const spake2Member = await member.onPakeMsg(bytesOf(committed.value[0]));
+  if (!spake2Member.ok || spake2Member.value === null) throw new Error('no SPAKE2 message');
+  const replies = await host.onPakeMsg(bytesOf(spake2Member.value));
   if (!replies.ok) return { hostError: replies.error };
   const [hostPake, hostConfirm] = replies.value;
   expect((await member.onPakeMsg(bytesOf(hostPake))).ok).toBe(true);
@@ -114,13 +118,46 @@ describe('pairing', () => {
       error: 'bad_message',
     });
     const member = new MemberPairing(peer, PAKE_MODE.pin, utf8('482193'));
-    expect((await host.onPakeMsg(bytesOf(member.start()))).ok).toBe(true);
+    const commit = await host.onPakeMsg(bytesOf(member.start()));
+    const spake2 = commit.ok ? await member.onPakeMsg(bytesOf(commit.value[0])) : commit;
+    if (!spake2.ok || spake2.value === null) throw new Error('no SPAKE2 message');
+    expect((await host.onPakeMsg(bytesOf(spake2.value))).ok).toBe(true);
     expect(await host.onKeyConfirm(new Uint8Array(32))).toEqual({
       ok: false,
       error: 'confirm_failed',
     });
-    // A second guess needs a new pairing; only the same message may repeat.
+    // A second guess needs a new pairing; only the same messages may repeat.
+    expect(await host.onPakeMsg(bytesOf(member.start()))).toEqual({ ok: true, value: [] });
+    expect(await host.onPakeMsg(bytesOf(spake2.value))).toEqual({ ok: true, value: [] });
     const other = new MemberPairing(peer, PAKE_MODE.pin, utf8('482193'));
-    expect((await host.onPakeMsg(bytesOf(other.start()))).ok).toBe(false);
+    const otherCommit = await new HostPairing(peer, secrets()).onPakeMsg(bytesOf(other.start()));
+    const otherSpake2 = otherCommit.ok
+      ? await other.onPakeMsg(bytesOf(otherCommit.value[0]))
+      : null;
+    if (!otherSpake2?.ok || otherSpake2.value === null) throw new Error('no SPAKE2 message');
+    expect(await host.onPakeMsg(bytesOf(otherSpake2.value))).toEqual({
+      ok: false,
+      error: 'bad_message',
+    });
+  });
+
+  it('refuses a host SPAKE2 message that is not the one committed to', async () => {
+    const peer = { roomCode: ROOM, peerId: MEMBER, inviteId: null };
+    const host = new HostPairing(peer, secrets());
+    const member = new MemberPairing(peer, PAKE_MODE.pin, utf8('482193'));
+    const commit = await host.onPakeMsg(bytesOf(member.start()));
+    if (!commit.ok) throw new Error('no commitment');
+    // Someone in the middle commits first, then answers with another message
+    // chosen after seeing the member's.
+    const chosenLater = new HostPairing(peer, secrets());
+    const spake2 = await member.onPakeMsg(bytesOf(commit.value[0]));
+    if (!spake2.ok || spake2.value === null) throw new Error('no SPAKE2 message');
+    await chosenLater.onPakeMsg(bytesOf(member.start()));
+    const replies = await chosenLater.onPakeMsg(bytesOf(spake2.value));
+    if (!replies.ok) throw new Error('no reply');
+    expect(await member.onPakeMsg(bytesOf(replies.value[0]))).toEqual({
+      ok: false,
+      error: 'bad_message',
+    });
   });
 });

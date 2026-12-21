@@ -219,7 +219,7 @@ File sai một trong các điều trên bị bỏ qua, không báo lại. `limit
 
 | Bản tin | Layout payload |
 | :--- | :--- |
-| `PAKE_MSG` | `mode (1: 0x01 = PIN, 0x02 = QR mã chung, 0x03 = lời mời riêng) ‖ spake2_message` (mode chỉ ở bản tin đầu của thành viên; bản tin của host bỏ byte mode) |
+| `PAKE_MSG` | Theo thứ tự: thành viên `mode (1: 0x01 = PIN, 0x02 = QR mã chung, 0x03 = lời mời riêng)`; host `commit (32)`; thành viên `spake2 (33)`; host `spake2 (33)` ([crypto-spec §3](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)) |
 | `KEY_CONFIRM` | `mac (32)` |
 | `MANIFEST` | `nonce (12) ‖ ciphertext ‖ tag (16)` — khóa cặp chủ file – đích |
 | `KEY_WRAP` | `file_id (16) ‖ wrap_alg (1: 0x01 = pair_key; 0x02 = member_key, tương lai) ‖ nonce (12) ‖ wrapped_file_key (32) ‖ tag (16)` |

@@ -1,6 +1,6 @@
 # 03 — Wire Protocol
 
-> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Protocol version: `0x01` · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
+> Trạng thái: **Accepted v1.0** (sau Giai đoạn 0, 2026-12-17) · Protocol version: `0x02` (`0x01` trước [ADR-0012](../adr/0012-host-commits-before-the-member-speaks.md)) · Nguồn chân lý cho cả `crates/qqs-protocol` và `web/src/core/protocol`.
 >
 > REST API, endpoint kết nối, schema đầy đủ và hướng dẫn gửi dữ liệu từng bước: [09-api-and-data-flow](09-api-and-data-flow.md). Vai trò & chính sách gửi trong phòng: [02-room-model](02-room-model.md).
 
@@ -11,7 +11,7 @@ Protocol được thiết kế cho **phòng nhiều chiều** (mọi thành viê
 ## Header frame (12 byte, big-endian)
 | Trường | Kích thước | Mô tả |
 | :--- | :--- | :--- |
-| `version` | 1 B | `0x01` |
+| `version` | 1 B | `0x02` |
 | `msg_type` | 1 B | loại bản tin (bảng dưới) |
 | `flags` | 1 B | bit0 = `ENCRYPTED`; các bit khác dự phòng |
 | `reserved` | 1 B | `0x00` |
@@ -79,7 +79,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 **Ghép đôi & danh tính** (relay chuyển tiếp nguyên văn theo `peer_id`)
 | Mã | Tên | Chiều | Payload | Mô tả |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x10` | `PAKE_MSG` | H ↔ M | binary | Bản tin SPAKE2 |
+| `0x10` | `PAKE_MSG` | H ↔ M | binary | Ghép đôi SPAKE2, 4 bước: yêu cầu `mode` (M, 1 B) → `commit` (H, 32 B) → SPAKE2 của thành viên (33 B) → SPAKE2 của host (33 B) ([crypto-spec §3](../security/crypto-spec.md#3-pake-giữa-host-và-từng-thành-viên)) |
 | `0x11` | `KEY_CONFIRM` | H ↔ M | binary (MAC) | Xác nhận 2 bên có cùng `pair_key` |
 | `0x12` | `IDENTITY_KEY` | M → H | mã hóa `pair_key` | *Tương lai (`mesh`)*: khóa công khai danh tính của thành viên |
 | `0x13` | `ROSTER` | H → M | mã hóa `pair_key` | *Tương lai (`mesh`)*: danh sách thành viên + khóa công khai do host xác nhận |

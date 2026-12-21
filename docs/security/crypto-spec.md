@@ -16,7 +16,7 @@
 
 ## 2. Bí mật ghép đôi
 
-| Cách vào | `mode` (byte đầu `PAKE_MSG` của thành viên) | `password` cho PAKE |
+| Cách vào | `mode` (`PAKE_MSG` đầu tiên của thành viên) | `password` cho PAKE |
 | :--- | :--- | :--- |
 | Mã chung — nhập tay | `0x01` | 6 chữ số PIN, mã hóa ASCII |
 | Mã chung — link / QR | `0x02` | `room_secret` 16 byte (trong `#k=`) |
@@ -35,8 +35,21 @@ SPAKE2(password, idA, idB) → K_pake (32 B)
 ```
 
 * Hiện thực: crate `spake2` 0.4 (RustCrypto), `Ed25519Group`; host là phía **A** (`start_a`), thành viên là phía **B** (`start_b`). Bản tin SPAKE2 dài **33 byte** (1 byte phía + điểm nén 32 byte).
-* Payload `PAKE_MSG`: của host = bản tin SPAKE2 (33 B); của thành viên = `mode` (1 B) ‖ bản tin SPAKE2 (33 B).
 * Sai mật khẩu **không** làm SPAKE2 báo lỗi: 2 bên chỉ ra `K_pake` khác nhau, và `KEY_CONFIRM` sẽ sai.
+
+**Thứ tự bản tin (host cam kết trước, [ADR-0012](../adr/0012-host-commits-before-the-member-speaks.md)):**
+
+| # | Hướng | Bản tin | Payload |
+| ---: | :--- | :--- | :--- |
+| 1 | M → H | `PAKE_MSG` (yêu cầu) | `mode` (1 B) |
+| 2 | H → M | `PAKE_MSG` (cam kết) | `commit = SHA-256("qqs/v1/pake-commit" ‖ context ‖ spake2_host)` (32 B) |
+| 3 | M → H | `PAKE_MSG` | `spake2_member` (33 B) |
+| 4 | H → M | `PAKE_MSG`, `KEY_CONFIRM` | `spake2_host` (33 B); MAC của host |
+| 5 | M → H | `KEY_CONFIRM` | MAC của thành viên |
+
+* Thành viên kiểm tra `SHA-256("qqs/v1/pake-commit" ‖ context ‖ spake2_host) = commit` trước mọi việc khác; sai → `bad_message`, dừng ghép đôi.
+* **Vì sao phải cam kết:** SAS chỉ có 24 bit. Ai đứng giữa (vd relay biết PIN bị lộ) làm 2 lượt ghép, một với host thật, một với thành viên thật, và cần 2 lượt ra cùng SAS. Không có cam kết, phía gửi sau trong một lượt có thể thử lại bản tin của mình (~2²⁴ lần SPAKE2, vài phút) cho tới khi SAS khớp lượt kia. Có cam kết: phía host cố định `spake2_host` trước khi thấy `spake2_member`, còn thành viên gửi `spake2_member` khi mới thấy `commit`. Không phía nào biết SAS trước khi bản tin của mình đã cố định, nên kẻ đứng giữa chỉ còn xác suất 2⁻²⁴ mỗi lượt thử, và mỗi lượt thử là một lần ghép đôi mà người thật nhìn thấy.
+* `spake2_host` có ~252 bit ngẫu nhiên nên cam kết bằng hash là đủ che giấu, không cần nonce.
 
 * Mỗi thành viên một phiên SPAKE2 độc lập (`peer_id` khác nhau → `context` khác nhau).
 * Dẫn xuất (HKDF-SHA256, `salt = context`, `IKM = K_pake`):
@@ -48,11 +61,11 @@ SPAKE2(password, idA, idB) → K_pake (32 B)
 | `confirm_member` | `"qqs/v1/confirm/member"` | 32 B |
 | `sas_seed` | `"qqs/v1/sas"` | 8 B |
 
-* `transcript = SHA-256(context || pake_msg_host || pake_msg_member)`, trong đó `pake_msg_*` là **payload `PAKE_MSG` đúng như đã gửi** (của thành viên gồm cả byte `mode`, nên `mode` cũng được xác nhận).
+* `transcript = SHA-256(context ‖ mode ‖ commit ‖ spake2_member ‖ spake2_host)`: 4 payload `PAKE_MSG` **đúng như đã gửi**, theo thứ tự gửi; `mode` và `commit` cũng được xác nhận.
 * `KEY_CONFIRM` từ host = `HMAC(confirm_host, transcript)`; từ thành viên = `HMAC(confirm_member, transcript)`. So sánh hằng thời gian.
 * Sai → host tăng bộ đếm thất bại, kick peer; đủ `max_pake_failures` → `LOCK_ROOM`. Lời mời riêng bị dùng sai PIN không áp dụng (secret 128-bit), nhưng `KEY_CONFIRM` sai với `mode = 0x03` → host **thu hồi lời mời** đó.
-* Host quay lại sau khi mất kết nối thì tạo lượt ghép mới cho mọi người chưa được duyệt. Thành viên chưa nhận được trả lời thì gửi lại **đúng** `PAKE_MSG` cũ (bản trước có thể vẫn đang trên đường); host đã trả lời rồi thì bỏ qua bản trùng. Đã nhận trả lời thì bắt đầu lượt mới.
-* **Giới hạn đoán PIN phía host:** `KEY_CONFIRM` của host cho bên kia biết ngay PIN đúng hay sai, nên người đoán sai chỉ cần im lặng bỏ đi. Vì vậy mỗi lần host trả lời một lượt ghép `mode = 0x01` là tính 1 lần đoán, chỉ trả lại khi nhận `KEY_CONFIRM` đúng. Đủ **10** lần chưa được xác nhận → host không trả lời lượt ghép bằng PIN nào nữa (kể cả PIN đúng) cho tới khi có mã mới; link và lời mời riêng (secret 128-bit) vẫn dùng được. Xác suất đoán trúng tối đa 10⁻⁵ mỗi phòng. Con số này nằm ở client, không lấy từ relay, vì chính relay có thể là bên đoán.
+* Host quay lại sau khi mất kết nối thì tạo lượt ghép mới cho mọi người chưa được duyệt. Thành viên chưa nhận được `commit` thì gửi lại yêu cầu (bản trước có thể vẫn đang trên đường); host đã gửi `commit` rồi thì bỏ qua yêu cầu trùng. Đã nhận `commit` thì bắt đầu lượt mới.
+* **Giới hạn đoán PIN phía host:** `KEY_CONFIRM` của host cho bên kia biết ngay PIN đúng hay sai, nên người đoán sai chỉ cần im lặng bỏ đi. Vì vậy mỗi lần host nhận một lượt ghép `mode = 0x01` (gửi `commit`) là tính 1 lần đoán, chỉ trả lại khi nhận `KEY_CONFIRM` đúng. Đủ **10** lần chưa được xác nhận → host không trả lời lượt ghép bằng PIN nào nữa (kể cả PIN đúng) cho tới khi có mã mới; link và lời mời riêng (secret 128-bit) vẫn dùng được. Xác suất đoán trúng tối đa 10⁻⁵ mỗi phòng. Con số này nằm ở client, không lấy từ relay, vì chính relay có thể là bên đoán.
 * SAS: `n = u24_be(sas_seed[0..3])`; emoji thứ `i` (i = 0..3, trái sang phải) là `SAS[(n >> (18 − 6i)) & 63]`, với bảng dưới (dựa trên bảng SAS của Matrix — 64 emoji dễ phân biệt, có trên mọi nền tảng; đã kiểm tra hiển thị trên iOS 18 Safari, Android Firefox, macOS Chrome).
 
 | | +0 | +1 | +2 | +3 | +4 | +5 | +6 | +7 |

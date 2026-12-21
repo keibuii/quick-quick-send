@@ -75,10 +75,14 @@ sequenceDiagram
     X->>R: JOIN_ROOM(role = member, invite_id?)
     R-->>X: ROOM_JOINED(peer_id = X)
     R->>H: PEER_JOINED(X, invite_id?)
-    X->>R: PAKE_MSG
-    R->>H: PAKE_MSG (định tuyến theo peer_id)
-    H->>R: PAKE_MSG, KEY_CONFIRM
-    R->>X: PAKE_MSG, KEY_CONFIRM
+    X->>R: PAKE_MSG(mode)
+    R->>H: PAKE_MSG(mode) (định tuyến theo peer_id)
+    H->>R: PAKE_MSG(commit)
+    R->>X: PAKE_MSG(commit)
+    X->>R: PAKE_MSG(spake2 của X)
+    R->>H: PAKE_MSG(spake2 của X)
+    H->>R: PAKE_MSG(spake2 của host), KEY_CONFIRM
+    R->>X: PAKE_MSG(spake2 của host), KEY_CONFIRM
     X->>R: KEY_CONFIRM
     R->>H: KEY_CONFIRM
     Note over H: so SAS, xem tên → Duyệt

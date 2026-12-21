@@ -32,6 +32,7 @@ const pairingSchema = v.object({
   cases: v.array(
     v.object({
       name: s,
+      mode: n,
       room_code: s,
       peer_id: n,
       invite_id: s,
@@ -40,6 +41,7 @@ const pairingSchema = v.object({
       pake_msg_member: s,
       expected: v.object({
         context: s,
+        commit: s,
         pair_key: s,
         confirm_host: s,
         confirm_member: s,

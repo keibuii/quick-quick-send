@@ -130,14 +130,15 @@ describe('host and member pairing', () => {
       await r.host.onPakeMsg(peerId, first.body.raw);
       return r.hostSent.at(-1)?.message.type;
     };
+    // The commitment already counts: what follows tells whether the PIN was right.
     for (let peerId = 10; peerId < 20; peerId += 1) {
-      expect(await guess(PAKE_MODE.pin, utf8('000000'), peerId)).toBe('KEY_CONFIRM');
+      expect(await guess(PAKE_MODE.pin, utf8('000000'), peerId)).toBe('PAKE_MSG');
     }
     // Even the right PIN, and even from a seat that already had its guess.
     expect(await guess(PAKE_MODE.pin, utf8(PIN), 20)).toBe('KICK');
     expect(await guess(PAKE_MODE.pin, utf8(PIN), 10)).toBe('KICK');
     expect(r.hostEvents.at(-1)).toMatchObject({ reason: 'pin_exhausted' });
-    expect(await guess(PAKE_MODE.roomSecret, r.code.roomSecret, 21)).toBe('KEY_CONFIRM');
+    expect(await guess(PAKE_MODE.roomSecret, r.code.roomSecret, 21)).toBe('PAKE_MSG');
   });
 
   it('does not count people who know the PIN', async () => {
@@ -208,7 +209,8 @@ describe('host and member pairing', () => {
     r.hostSent.length = 0;
     await r.host.onPakeMsg(MEMBER, first.body.raw);
     await r.host.onPakeMsg(MEMBER, first.body.raw);
-    expect(r.hostSent.map((s) => s.message.type)).toEqual(['PAKE_MSG', 'KEY_CONFIRM']);
+    // One commitment: the repeat is ignored.
+    expect(r.hostSent.map((s) => s.message.type)).toEqual(['PAKE_MSG']);
   });
 
   it('repeats an approval the member lost while disconnected', async () => {
