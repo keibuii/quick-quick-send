@@ -37,7 +37,6 @@ Both services listen only on the Caddy container's network, or on `127.0.0.1` wh
 | `./qqs.sh status` | Containers, version, open rooms, data sent today and this month |
 | `./qqs.sh logs` | Follows the logs |
 | `./qqs.sh caddy` | Prints the Caddyfile block again |
-| `./qqs.sh healthcheck` | Tells healthchecks.io whether the relay is healthy; see [Health checks](#health-checks) |
 
 `update` downloads while the old version keeps running, so people are cut off only for the few seconds of the switch. If the new version does not become healthy, the old one is started again.
 
@@ -55,7 +54,7 @@ Two files next to the script; `setup` creates them and updates leave them alone.
 | `traffic` | `traffic=500GB` | Per month; also sets the limit per day |
 | `speed` | `speed=200` | Mbit/s; one room gets at most half |
 | `file-size` | `file-size=5` | GiB, 1 to 5 |
-| `healthcheck-url` | `healthcheck-url=https://hc-ping.com/<uuid>` | Ping URL for `healthcheck`; empty turns it off |
+| `healthcheck-url` | `healthcheck-url=https://hc-ping.com/<uuid>` | The relay pings it every minute; see [Health checks](#health-checks). Empty turns it off |
 | `<section>.<key>` | `per_ip.max_open_rooms=5` | Any limit in `relay.toml` |
 
 * `.env`: the domain and how to reach Caddy.
@@ -67,16 +66,12 @@ If something stands in front of Caddy (Cloudflare, a load balancer), set `truste
 
 ## Health checks
 
-[healthchecks.io](https://healthchecks.io) (free) tells you, by email, Telegram, ntfy or other channels, when the server stops checking in: the relay is down, or the whole machine is. `./qqs.sh healthcheck` pings the check while the relay answers `/healthz`, and sends a failure ping when it does not.
+[healthchecks.io](https://healthchecks.io) (free) tells you, by email, Telegram or other channels, when the relay stops checking in: the relay is down, or the whole machine is. While it runs, the relay pings the check every minute; nothing else is needed on the server.
 
-1. Create a check on healthchecks.io: period 5 minutes, grace 10 minutes. Copy its ping URL.
-2. On the server:
+1. Create a check on healthchecks.io: period 1 minute, grace 5 minutes. Copy its ping URL.
+2. `./qqs.sh config healthcheck-url=https://hc-ping.com/<uuid>` and let it restart. Within a minute the check turns green.
 
-   ```bash
-   ./qqs.sh config healthcheck-url=https://hc-ping.com/<uuid>
-   ./qqs.sh healthcheck   # the check turns green
-   crontab -e             # add: */5 * * * * /path/to/quickquicksend/qqs.sh healthcheck
-   ```
+Anyone with the URL can fake pings, so it is kept in `.env`, not in `relay.toml`. A failed ping is written to the logs as `healthcheck ping failed`.
 
 ## Private repository
 

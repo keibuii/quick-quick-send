@@ -37,6 +37,7 @@ impl Config {
         self.check_budget(&mut p);
         self.check_per_ip(&mut p);
         self.check_server_and_runtime(&mut p);
+        self.check_monitoring(&mut p);
         p.into_result()
     }
 
@@ -235,7 +236,24 @@ impl Config {
             "runtime.worker_threads must be > 0",
         );
     }
+
+    fn check_monitoring(&self, p: &mut Problems) {
+        let m = &self.monitoring;
+        // The URL is a secret: the message must not quote it.
+        p.check(
+            m.healthcheck_url.is_empty()
+                || crate::healthcheck::ping_url(&m.healthcheck_url).is_some(),
+            "monitoring.healthcheck_url must be empty or an http(s) URL",
+        );
+        p.check(
+            m.healthcheck_interval.0 >= MIN_HEALTHCHECK_INTERVAL,
+            "monitoring.healthcheck_interval must be at least 10s",
+        );
+    }
 }
+
+/// healthchecks.io refuses pings that come much faster.
+const MIN_HEALTHCHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// `https://host[:port]` (or `http://` for local development), no path.
 fn is_origin(s: &str) -> bool {

@@ -73,6 +73,10 @@ daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hế
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
 
+[monitoring]
+healthcheck_url      = ""           # ping mỗi healthcheck_interval khi relay chạy, vd https://hc-ping.com/<uuid>; là bí mật: đặt qua QQS_MONITORING__HEALTHCHECK_URL; rỗng: tắt
+healthcheck_interval = "1m"         # tối thiểu 10 s
+
 [transport.quic]
 receive_window       = "4MiB"       # trên mỗi kết nối
 send_window          = "4MiB"

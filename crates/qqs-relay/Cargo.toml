@@ -13,9 +13,14 @@ bytes.workspace = true
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dashmap = "6.2.1"
 futures-util = "0.3.34"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "native-tokio", "tls12"] }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 getrandom = "0.3"
 jiff = { version = "1.1.1", default-features = false, features = ["serde", "std", "tzdb-bundle-always"] }
 qqs-protocol = { version = "0.1.0", path = "../qqs-protocol" }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 subtle = "2"

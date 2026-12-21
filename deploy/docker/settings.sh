@@ -237,7 +237,7 @@ default_limits() {
   echo "# Limits of this server. Remove the # in front of a line to change it,"
   echo "# then run ./qqs.sh restart. Lines with # show the default."
   echo
-  awk '/^\[/ { shown = !/^\[(server|transport|runtime)/ }
+  awk '/^\[/ { shown = !/^\[(server|transport|runtime|monitoring)/ }
     shown && /^[a-z]/ { $0 = "# " $0 }
     shown' relay.example.toml
 }

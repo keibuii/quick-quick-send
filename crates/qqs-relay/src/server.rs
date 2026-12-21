@@ -10,7 +10,8 @@ use qqs_protocol::FrameLimits;
 use tokio::signal::unix::{SignalKind, signal};
 use wtransport::{Endpoint, ServerConfig};
 
-use crate::config::{Config, Rate, WtMode};
+use crate::config::{Config, Monitoring, Rate, WtMode};
+use crate::healthcheck;
 use crate::http::{self, ApiState, HttpState, OpsState};
 use crate::origin::OriginPolicy;
 use crate::quota::{
@@ -87,6 +88,7 @@ pub async fn run(config: Config, tls: Option<Tls>) -> anyhow::Result<()> {
         .clone()
         .maintain(Some(budget_file.clone()), persist_every);
     tokio::spawn(maintenance);
+    start_healthcheck(&config.monitoring);
     let origins = http_state.origins.clone();
     let app = http::router(http_state);
     let (rustls, identity) = tls.map(|t| (t.rustls, t.identity)).unzip();
@@ -115,6 +117,15 @@ pub async fn run(config: Config, tls: Option<Tls>) -> anyhow::Result<()> {
     tracing::info!("shutting down");
     quotas.save(budget_file).await;
     Ok(())
+}
+
+fn start_healthcheck(monitoring: &Monitoring) {
+    // Validated with the config; empty means off.
+    let Some(url) = healthcheck::ping_url(&monitoring.healthcheck_url) else {
+        return;
+    };
+    tokio::spawn(healthcheck::run(url, monitoring.healthcheck_interval.0));
+    tracing::info!("healthcheck pings on");
 }
 
 async fn serve_http(
