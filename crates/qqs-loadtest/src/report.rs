@@ -33,11 +33,12 @@ pub fn render(
     elapsed_s: f64,
     t0: Instant,
     receivers: &[ReceiverReport],
+    observer_rtts_ms: &[u32],
     resent_chunks: u64,
     counters: &Counters,
 ) -> Value {
     let mbps = receiver_mbps(receivers, t0);
-    let rtts = sorted_rtts(receivers);
+    let rtts = sorted_rtts(receivers, observer_rtts_ms);
     let delta = |k: &str| match (&counters.relay_before, &counters.relay_after) {
         (Some(b), Some(a)) => a[k].as_f64().unwrap_or(0.0) - b[k].as_f64().unwrap_or(0.0),
         _ => f64::NAN,
@@ -57,6 +58,7 @@ pub fn render(
         "chunk_size": args.chunk_size,
         "host_mbps": args.host_mbps,
         "slow_receiver_mbps": args.slow_receiver_mbps,
+        "observers": args.observers,
         "verify": args.verify,
         "elapsed_s": round(elapsed_s),
         "receiver_mbps_min": round(mbps.iter().copied().fold(f64::INFINITY, f64::min)),
@@ -79,10 +81,11 @@ pub fn render(
     })
 }
 
-fn sorted_rtts(receivers: &[ReceiverReport]) -> Vec<u32> {
+fn sorted_rtts(receivers: &[ReceiverReport], observers: &[u32]) -> Vec<u32> {
     let mut all: Vec<u32> = receivers
         .iter()
         .flat_map(|r| r.control_rtts_ms.iter().copied())
+        .chain(observers.iter().copied())
         .collect();
     all.sort_unstable();
     all

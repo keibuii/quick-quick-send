@@ -69,6 +69,10 @@ struct Args {
     /// frames through the room while data flows.
     #[arg(long, default_value_t = 0)]
     probe_ms: u64,
+    /// Members per room that take no file and only ping (needs --probe-ms):
+    /// their round trips time the room alone, whatever the receivers do.
+    #[arg(long, default_value_t = 0)]
+    observers: usize,
     /// Free-form label copied into the JSON output.
     #[arg(long, default_value = "")]
     label: String,
@@ -113,6 +117,7 @@ struct RunPlan {
 #[derive(Debug)]
 struct RoomResult {
     receivers: Vec<ReceiverReport>,
+    observer_rtts_ms: Vec<u32>,
     resent_chunks: u64,
 }
 
@@ -146,10 +151,11 @@ async fn main() -> anyhow::Result<()> {
     }
     let t0 = Instant::now();
 
-    let (mut receivers, mut resent_chunks) = (Vec::new(), 0);
+    let (mut receivers, mut observer_rtts, mut resent_chunks) = (Vec::new(), Vec::new(), 0);
     while let Some(room) = rooms.join_next().await {
         let result = room.context("room task")??;
         receivers.extend(result.receivers);
+        observer_rtts.extend(result.observer_rtts_ms);
         resent_chunks += result.resent_chunks;
     }
     let elapsed = t0.elapsed().as_secs_f64();
@@ -163,6 +169,7 @@ async fn main() -> anyhow::Result<()> {
         elapsed,
         t0,
         &receivers,
+        &observer_rtts,
         resent_chunks,
         &counters,
     );
@@ -192,7 +199,13 @@ async fn run_room(plan: Arc<RunPlan>, index: usize) -> anyhow::Result<RoomResult
         tasks.push(task);
         ready.push(key_received);
     }
-    let members = host.admit(args.receivers).await?;
+    let mut observers = Vec::new();
+    for _ in 0..args.observers {
+        observers.push(spawn_observer(&plan, &seat).await?);
+    }
+    // Members join one at a time, so the receivers are admitted first.
+    let mut members = host.admit(args.receivers + args.observers).await?;
+    members.truncate(args.receivers);
     if let Err(code) = host.announce(&members).await? {
         bail!("FILE_ANNOUNCE refused: {code:?}");
     }
@@ -208,8 +221,14 @@ async fn run_room(plan: Arc<RunPlan>, index: usize) -> anyhow::Result<RoomResult
     for task in tasks {
         receivers.push(task.await??);
     }
+    let mut observer_rtts_ms = Vec::new();
+    for (stop, task) in observers {
+        let _ = stop.send(());
+        observer_rtts_ms.extend(task.await??);
+    }
     Ok(RoomResult {
         receivers,
+        observer_rtts_ms,
         resent_chunks: host.resent_chunks,
     })
 }
@@ -247,10 +266,37 @@ async fn spawn_receiver(
             missing_chunks: receiver.missing_chunks(),
             resume_requests: receiver.resume_requests,
             verified: receiver.verified,
-            control_rtts_ms: conn.control_rtts().to_vec(),
+            // A slow reader's PONG waits in its own socket: that is not the relay.
+            control_rtts_ms: if read_mbps > 0.0 {
+                Vec::new()
+            } else {
+                conn.control_rtts().to_vec()
+            },
         })
     });
     Ok((task, key_received))
+}
+
+type ObserverTask = JoinHandle<anyhow::Result<Vec<u32>>>;
+
+/// Joins a member that only pings, until told to stop; returns its round trips.
+async fn spawn_observer(
+    plan: &RunPlan,
+    host: &Seat,
+) -> anyhow::Result<(oneshot::Sender<()>, ObserverTask)> {
+    let mut conn = Conn::connect(&plan.target, plan.limits).await?;
+    join(&mut conn, &Seat::member(&host.room_code)).await?;
+    let (stop, mut stopped) = oneshot::channel();
+    let task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stopped => break,
+                frame = conn.recv() => if frame.is_none() { break },
+            }
+        }
+        Ok(conn.control_rtts().to_vec())
+    });
+    Ok((stop, task))
 }
 
 /// Deterministic, distinct per room and per run.

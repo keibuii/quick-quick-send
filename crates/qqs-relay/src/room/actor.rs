@@ -4,6 +4,7 @@
 //! passes [`policy::check`] first.
 
 mod announce;
+mod delivery;
 mod fanout;
 mod files;
 mod invites;
@@ -25,6 +26,7 @@ use qqs_protocol::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use self::delivery::Delivery;
 use self::files::FileEntry;
 use self::paced::PacedQueue;
 use self::peer::Peer;
@@ -61,8 +63,10 @@ pub(super) struct RoomActor {
     _open_room: Option<OpenRoom>,
     /// This room's share of the relay's egress rate.
     pacer: RoomPacer,
-    /// Chunks held back until the room's rate allows them.
+    /// Chunks held back until the room's rate allows them, or behind `delivery`.
     paced: PacedQueue,
+    /// The chunk some full subscribers have yet to take.
+    delivery: Option<Delivery>,
     /// Held while a file is being sent, for `max_active_transfer_rooms`.
     transfer_slot: Option<TransferSlot>,
     peers: HashMap<u32, Peer>,
@@ -96,6 +100,7 @@ impl RoomActor {
             heartbeat: Arc::new(Heartbeat::new()),
             pacer: RoomPacer::new(quotas.egress.clone(), Instant::now().into_std()),
             paced: PacedQueue::default(),
+            delivery: None,
             transfer_slot: None,
             quotas,
             mode: init.mode,
@@ -117,6 +122,7 @@ impl RoomActor {
     pub(super) async fn run(mut self, mut rx: mpsc::Receiver<RoomCmd>) {
         while self.closing.is_none() {
             let deadline = self.next_deadline();
+            let delivery = self.delivery_wait();
             tokio::select! {
                 cmd = rx.recv() => match cmd {
                     Some(cmd) => {
@@ -127,10 +133,11 @@ impl RoomActor {
                 },
                 () = tokio::time::sleep_until(deadline) => {
                     self.heartbeat.busy();
-                    self.release_paced().await;
                     self.expire(Instant::now());
                 }
+                () = delivery::when_some(delivery) => self.heartbeat.busy(),
             }
+            self.go_on_sending();
             self.release_idle_transfer_slot();
             self.heartbeat.idle();
         }
@@ -188,7 +195,7 @@ impl RoomActor {
             .values()
             .flat_map(|p| [p.grace_deadline, p.approval_deadline])
             .flatten()
-            .chain(self.paced.next_due())
+            .chain(self.paced.next_due().filter(|_| self.delivery.is_none()))
             .chain(self.idle_deadline)
             .chain(self.pacer.idle_deadline().map(Instant::from_std))
             .fold(self.lifetime_deadline, Instant::min)
@@ -225,7 +232,7 @@ impl RoomActor {
             MsgType::FileAnnounce => self.on_announce(from, &frame),
             MsgType::Manifest => self.on_manifest(from, &frame),
             MsgType::KeyWrap => self.on_key_wrap(from, &frame),
-            MsgType::DataChunk => self.on_data_chunk(from, frame, held).await,
+            MsgType::DataChunk => self.on_data_chunk(from, frame, held),
             MsgType::FileDone => self.on_file_done_in_order(from, frame),
             MsgType::FileAccept
             | MsgType::FileReject

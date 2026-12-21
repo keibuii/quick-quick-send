@@ -77,7 +77,7 @@ join_rate            = "30/min"
 [monitoring]
 healthcheck_url      = ""           # ping mỗi healthcheck_interval khi relay chạy, vd https://hc-ping.com/<uuid>; là bí mật: đặt qua QQS_MONITORING__HEALTHCHECK_URL; rỗng: tắt
 healthcheck_interval = "1m"         # tối thiểu 10 s
-stuck_after          = "1m"         # phòng bận với một lệnh quá lâu chừng này là bị treo: ping thành /fail; phải > capacity.stall_timeout
+stuck_after          = "1m"         # phòng bận với một lệnh quá lâu chừng này là bị treo: ping thành /fail
 
 [transport.quic]
 receive_window       = "4MiB"       # trên mỗi kết nối
