@@ -59,3 +59,28 @@ async fn one_network_cannot_open_more_than_its_connections() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_waits_its_turn_when_the_relay_moves_data_for_one() {
+    let relay = Relay::start(&[("QQS_CAPACITY__MAX_ACTIVE_TRANSFER_ROOMS", "1")]).await;
+    let size = 256 * 1024;
+    let mut first = Room::open(&relay, 1, plan(size)).await;
+    let mut second = Room::seat(&relay, 1, plan(size)).await;
+    let ids = second.member_ids();
+    let refused = second.host.announce(&ids).await.expect("ack");
+    assert_eq!(refused, Err(ErrorCode::ServerBusy));
+    assert_eq!(relay.metric("qqs_transfer_rooms").await, 1);
+
+    let first_ids = first.member_ids();
+    let member = first.members.remove(0);
+    let receiver = super::transfer::spawn_receiver(member, 0.0, size);
+    first.host.send_file(0.0).await.expect("send");
+    first
+        .host
+        .serve_until_verified(&first_ids)
+        .await
+        .expect("verify");
+    receiver.await.expect("receiver");
+    let accepted = second.host.announce(&ids).await.expect("ack");
+    assert_eq!(accepted, Ok(()), "the slot is free once the file is done");
+}

@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use qqs_protocol::BudgetMode;
 
 use crate::config::IpNet;
-use crate::quota::{BudgetManager, ConnectionGate};
+use crate::quota::{BudgetManager, ConnectionGate, TransferCapacity};
 use crate::room::Registry;
 use crate::stats::Stats;
 
@@ -23,6 +23,7 @@ pub struct OpsState {
     pub stats: Arc<Stats>,
     pub budget: Arc<BudgetManager>,
     pub connections: Arc<ConnectionGate>,
+    pub transfers: Arc<TransferCapacity>,
     pub metrics_allow: Arc<[IpNet]>,
 }
 
@@ -57,6 +58,7 @@ type Sample = (&'static str, &'static str, &'static str, u64);
 
 fn samples(state: &OpsState) -> Vec<Sample> {
     let mut samples = traffic_samples(state).to_vec();
+    samples.extend(capacity_samples(state));
     samples.extend(budget_samples(state));
     samples
 }
@@ -90,6 +92,24 @@ fn traffic_samples(state: &OpsState) -> [Sample; 5] {
             "counter",
             "Broadcast bytes not sent to lagging receivers.",
             totals.bytes_skipped,
+        ),
+    ]
+}
+
+fn capacity_samples(state: &OpsState) -> [Sample; 2] {
+    let transfers = &state.transfers;
+    [
+        (
+            "qqs_transfer_rooms",
+            "gauge",
+            "Rooms with a file being sent.",
+            u64::from(transfers.active_rooms()),
+        ),
+        (
+            "qqs_buffered_bytes",
+            "gauge",
+            "Data bytes queued to clients.",
+            transfers.buffered_bytes() as u64,
         ),
     ]
 }

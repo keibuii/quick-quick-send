@@ -16,8 +16,8 @@ use bytes::{Bytes, BytesMut};
 use futures_util::FutureExt;
 use qqs_protocol::{
     CloseRoom, ControlMessage, DEFAULT_CONTROL_FRAME_MAX, DataChunk, ErrorCode, FileAnnounce,
-    FileId, Frame, FrameLimits, KeyWrap, Kick, LeaveRoom, LockRoom, Message, MsgType, PeerApprove,
-    PeerLeftReason, Ping, Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
+    FileDone, FileId, Frame, FrameLimits, KeyWrap, Kick, LeaveRoom, LockRoom, Message, MsgType,
+    PeerApprove, PeerLeftReason, Ping, Role, RoomClosedReason, SendPolicy, WrapAlg, decode_frame,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -122,7 +122,8 @@ pub(super) fn request(role: Role) -> JoinRequest {
 }
 
 fn try_join(actor: &mut RoomActor, request: JoinRequest) -> Result<Client, JoinError> {
-    let (out, rx) = outbound::channel(1 << 20);
+    // Counted in the relay's buffer, as a session's queue is.
+    let (out, rx) = outbound::channel_in(1 << 20, actor.quotas.transfers.gauge());
     let joined = actor.join(request, out.clone())?;
     Ok(Client {
         peer_id: joined.peer_id,
@@ -193,4 +194,14 @@ fn data_chunk() -> Frame {
     }
     .encode(&mut buf);
     Frame::new(MsgType::DataChunk, 0, buf.freeze())
+}
+
+fn file_done(file_id: FileId) -> Frame {
+    let mut buf = BytesMut::new();
+    FileDone {
+        file_id,
+        sealed: Bytes::from(vec![0; 48]),
+    }
+    .encode(&mut buf);
+    Frame::new(MsgType::FileDone, 0, buf.freeze())
 }

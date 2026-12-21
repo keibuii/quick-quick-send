@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::quota::{BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager};
+use crate::quota::{
+    BudgetLimits, BudgetManager, EgressPacer, IpLimits, QuotaManager, TransferCapacity,
+};
 use qqs_protocol::BudgetMode;
 
 /// Host announces the test file to an approved member who holds its key.
@@ -232,4 +234,52 @@ async fn a_cancelled_file_cannot_be_restarted() {
     actor.on_frame(HOST, data_chunk()).await;
     assert_eq!(member.data_frames(), 0);
     assert_eq!(host.error_code(), Some(ErrorCode::ProtocolViolation));
+}
+
+/// Two rooms on a relay that moves data for one room at a time.
+async fn rooms_sharing(transfers: TransferCapacity) -> [(RoomActor, Client, Client); 2] {
+    let quotas = Quotas {
+        transfers: Arc::new(transfers),
+        ..Quotas::unlimited()
+    };
+    let room = || async {
+        let mut actor =
+            actor_with_quotas(RoomConfig::for_tests(), RoomInit::open(), quotas.clone());
+        let (host, member) = host_and_member(&mut actor).await;
+        (actor, host, member)
+    };
+    [room().await, room().await]
+}
+
+#[tokio::test]
+async fn rooms_moving_data_at_once_are_capped() {
+    let [(mut a, mut a_host, a_member), (mut b, mut b_host, b_member)] =
+        rooms_sharing(TransferCapacity::new(1, usize::MAX)).await;
+    a.on_frame(HOST, announce(vec![a_member.peer_id])).await;
+    assert_eq!(a_host.announce_ack(), Some((true, None)));
+    b.on_frame(HOST, announce(vec![b_member.peer_id])).await;
+    assert_eq!(
+        b_host.announce_ack(),
+        Some((false, Some(ErrorCode::ServerBusy)))
+    );
+
+    a.on_frame(HOST, file_done(FILE)).await;
+    // As the run loop does after every command.
+    a.release_idle_transfer_slot();
+    b.on_frame(HOST, announce(vec![b_member.peer_id])).await;
+    assert_eq!(b_host.announce_ack(), Some((true, None)));
+}
+
+#[tokio::test]
+async fn a_full_relay_buffer_refuses_new_transfers() {
+    let [(mut a, _a_host, a_member), (mut b, mut b_host, b_member)] =
+        rooms_sharing(TransferCapacity::new(10, 1)).await;
+    a.on_frame(HOST, announce(vec![a_member.peer_id])).await;
+    a.on_frame(HOST, key_wrap(a_member.peer_id)).await;
+    a.on_frame(HOST, data_chunk()).await;
+    b.on_frame(HOST, announce(vec![b_member.peer_id])).await;
+    assert_eq!(
+        b_host.announce_ack(),
+        Some((false, Some(ErrorCode::ServerBusy)))
+    );
 }

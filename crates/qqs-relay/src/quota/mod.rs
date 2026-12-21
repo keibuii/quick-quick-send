@@ -9,12 +9,14 @@ mod pacer;
 mod period;
 mod rate;
 mod store;
+mod transfers;
 
 pub use budget::{BudgetLimits, BudgetManager};
 pub use connections::{ConnectionGate, ConnectionPermit};
 pub use ip::{IpLimits, OpenRoom, QuotaManager};
 pub use pacer::{EgressPacer, RoomPacer};
 pub use rate::RatePolicy;
+pub use transfers::{Busy, TransferCapacity, TransferSlot};
 
 use std::fmt;
 use std::net::IpAddr;
@@ -94,6 +96,7 @@ pub struct Quotas {
     pub budget: Arc<BudgetManager>,
     pub egress: Arc<EgressPacer>,
     pub connections: Arc<ConnectionGate>,
+    pub transfers: Arc<TransferCapacity>,
 }
 
 impl Quotas {
@@ -105,6 +108,7 @@ impl Quotas {
             budget: Arc::new(BudgetManager::new(BudgetLimits::unlimited())),
             egress: Arc::new(EgressPacer::unlimited()),
             connections: Arc::new(ConnectionGate::unlimited()),
+            transfers: Arc::new(TransferCapacity::unlimited()),
         }
     }
 

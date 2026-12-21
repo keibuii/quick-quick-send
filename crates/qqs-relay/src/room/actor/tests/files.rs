@@ -2,7 +2,7 @@
 //! file messages by owner and targets.
 
 use super::*;
-use qqs_protocol::{Cancel, ChunkAck, FileDone};
+use qqs_protocol::{Cancel, ChunkAck};
 
 const OTHER: FileId = FileId([8; 16]);
 
@@ -12,16 +12,6 @@ fn chunk_ack(file_id: FileId, to: u32) -> Frame {
         ranges: vec![[0, 1]],
     });
     Frame::control(to, &msg)
-}
-
-fn file_done(file_id: FileId) -> Frame {
-    let mut buf = BytesMut::new();
-    FileDone {
-        file_id,
-        sealed: Bytes::from(vec![0; 48]),
-    }
-    .encode(&mut buf);
-    Frame::new(MsgType::FileDone, 0, buf.freeze())
 }
 
 /// Host, two approved members, queues emptied.
