@@ -57,6 +57,8 @@ setting() {
 
 need_setup() {
   [[ -f .env && -f relay.toml ]] || die "run ./qqs.sh setup first"
+  # Set up by an older version, which left .env readable by everyone.
+  [[ ! -O .env ]] || chmod 600 .env
 }
 
 compose() {
