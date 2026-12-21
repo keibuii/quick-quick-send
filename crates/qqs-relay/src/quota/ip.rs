@@ -1,15 +1,19 @@
 //! `QuotaManager`: what one network (IPv4 address or IPv6 `/64`) may use
 //! per 24-hour window, how many rooms it may keep open, and how fast it may
 //! create or join rooms (docs/design/07-limits-and-quota.md, `[per_ip]`).
+//! Open rooms and rates are also counted per IPv6 block ([`Ipv6Blocks`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::rate::{RateLimiter, RatePolicy};
-use super::{IpPrefix, QuotaError};
+use super::{IpPrefix, Ipv6Blocks, QuotaError};
 
 const WINDOW: Duration = Duration::from_secs(24 * 3600);
+
+/// The one key of the relay-wide failed lookup limit.
+const EVERYONE: IpPrefix = IpPrefix::V4(0);
 
 #[derive(Debug, Clone, Copy)]
 pub struct IpLimits {
@@ -20,6 +24,9 @@ pub struct IpLimits {
     pub daily_egress: u64,
     pub room_create_rate: RatePolicy,
     pub join_rate: RatePolicy,
+    pub ipv6_blocks: Ipv6Blocks,
+    /// `JOIN_ROOM`s naming no open room, from everyone together.
+    pub failed_lookup_rate: RatePolicy,
 }
 
 impl IpLimits {
@@ -36,6 +43,8 @@ impl IpLimits {
             daily_egress: u64::MAX,
             room_create_rate: rate,
             join_rate: rate,
+            ipv6_blocks: Ipv6Blocks::NONE,
+            failed_lookup_rate: rate,
         }
     }
 }
@@ -78,6 +87,7 @@ pub struct QuotaManager {
     usage: Mutex<HashMap<IpPrefix, Usage>>,
     creates: RateLimiter,
     joins: RateLimiter,
+    failed_lookups: RateLimiter,
 }
 
 impl QuotaManager {
@@ -86,8 +96,9 @@ impl QuotaManager {
         Self {
             limits,
             usage: Mutex::new(HashMap::new()),
-            creates: RateLimiter::new(limits.room_create_rate),
-            joins: RateLimiter::new(limits.join_rate),
+            creates: RateLimiter::new(limits.room_create_rate, limits.ipv6_blocks),
+            joins: RateLimiter::new(limits.join_rate, limits.ipv6_blocks),
+            failed_lookups: RateLimiter::new(limits.failed_lookup_rate, Ipv6Blocks::NONE),
         }
     }
 
@@ -101,14 +112,38 @@ impl QuotaManager {
         acquired.map_err(|retry_after| QuotaError::RateLimited { retry_after })
     }
 
-    /// Counts a new room against `ip` until the returned guard is dropped.
+    /// Room codes have 4 digits: many networks guessing together could find
+    /// open rooms quickly even under each one's `join_rate`. Once the relay
+    /// has seen `failed_lookup_rate` misses, every room lookup waits.
+    pub fn check_lookups(&self, now: Instant) -> Result<(), QuotaError> {
+        let available = self.failed_lookups.peek(EVERYONE, now);
+        available.map_err(|retry_after| QuotaError::RateLimited { retry_after })
+    }
+
+    /// Counts a `JOIN_ROOM` that named no open room.
+    pub fn lookup_failed(&self, now: Instant) {
+        // Past the limit there is nothing more to take: lookups already wait.
+        let _ = self.failed_lookups.acquire(EVERYONE, now);
+    }
+
+    /// Counts a new room against `ip` (and its IPv6 blocks) until the
+    /// returned guard is dropped.
     pub fn open_room(self: &Arc<Self>, ip: IpPrefix, now: Instant) -> Result<OpenRoom, QuotaError> {
+        let blocks = self.limits.ipv6_blocks;
+        let max = self.limits.max_open_rooms;
         let mut usage = self.lock();
-        let entry = usage.entry(ip).or_insert_with(|| Usage::new(now));
-        if entry.open_rooms >= self.limits.max_open_rooms {
+        let full = blocks.scopes(ip).any(|(key, factor)| {
+            usage.get(&key).map_or(0, |u| u.open_rooms) >= max.saturating_mul(factor)
+        });
+        if full {
             return Err(QuotaError::TooManyRooms);
         }
-        entry.open_rooms += 1;
+        for (key, _) in blocks.scopes(ip) {
+            usage
+                .entry(key)
+                .or_insert_with(|| Usage::new(now))
+                .open_rooms += 1;
+        }
         Ok(OpenRoom {
             quota: Arc::clone(self),
             ip,
@@ -158,11 +193,15 @@ impl QuotaManager {
         });
         self.creates.prune(now);
         self.joins.prune(now);
+        self.failed_lookups.prune(now);
     }
 
     fn close_room(&self, ip: IpPrefix) {
-        if let Some(usage) = self.lock().get_mut(&ip) {
-            usage.open_rooms = usage.open_rooms.saturating_sub(1);
+        let mut usage = self.lock();
+        for (key, _) in self.limits.ipv6_blocks.scopes(ip) {
+            if let Some(entry) = usage.get_mut(&key) {
+                entry.open_rooms = entry.open_rooms.saturating_sub(1);
+            }
         }
     }
 
@@ -217,6 +256,50 @@ mod tests {
         );
         drop(first);
         assert!(quota.open_room(ip(), now).is_ok());
+    }
+
+    #[test]
+    fn networks_of_one_56_share_its_open_rooms() {
+        let quota = Arc::new(QuotaManager::new(IpLimits {
+            max_open_rooms: 1,
+            ipv6_blocks: Ipv6Blocks {
+                per_56: 2,
+                per_48: 100,
+            },
+            ..IpLimits::unlimited()
+        }));
+        let net = |n: u16| IpPrefix::from(IpAddr::from([0x2001, 0xdb8, 0, n, 0, 0, 0, 1]));
+        let now = Instant::now();
+        let _a = quota.open_room(net(1), now).expect("a");
+        let b = quota.open_room(net(2), now).expect("b");
+        assert_eq!(
+            quota.open_room(net(3), now).err(),
+            Some(QuotaError::TooManyRooms)
+        );
+        drop(b);
+        assert!(quota.open_room(net(3), now).is_ok());
+    }
+
+    #[test]
+    fn lookups_wait_once_the_relay_has_seen_too_many_misses() {
+        let quota = Arc::new(QuotaManager::new(IpLimits {
+            failed_lookup_rate: RatePolicy {
+                count: 2,
+                per: Duration::from_secs(60),
+            },
+            ..IpLimits::unlimited()
+        }));
+        let now = Instant::now();
+        quota.lookup_failed(now);
+        assert!(quota.check_lookups(now).is_ok());
+        quota.lookup_failed(now);
+        assert_eq!(
+            quota.check_lookups(now),
+            Err(QuotaError::RateLimited {
+                retry_after: Duration::from_secs(30)
+            })
+        );
+        assert!(quota.check_lookups(now + Duration::from_secs(30)).is_ok());
     }
 
     #[test]

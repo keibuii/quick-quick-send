@@ -124,15 +124,14 @@ async fn enter_room(
     out: &Outbound,
 ) -> Result<(RoomHandle, Joined), Frame> {
     let now = std::time::Instant::now();
-    cfg.quotas
-        .per_ip
-        .check_join_rate(client, now)
-        .map_err(quota_error)?;
+    let quota = &cfg.quotas.per_ip;
+    quota.check_join_rate(client, now).map_err(quota_error)?;
+    quota.check_lookups(now).map_err(quota_error)?;
     let no_room = || error(ErrorCode::ProtocolViolation, "no such room");
-    let room = cfg
-        .registry
-        .find(&join.room_code, join.role)
-        .ok_or_else(no_room)?;
+    let Some(room) = cfg.registry.find(&join.room_code, join.role) else {
+        quota.lookup_failed(now);
+        return Err(no_room());
+    };
     let (tx, rx) = oneshot::channel();
     let cmd = RoomCmd::Join {
         request: JoinRequest {

@@ -54,6 +54,7 @@ per_room_inbound          = "8MiB"  # owner chunks waiting for a paced or held-b
 lag_timeout               = "2s"    # total time one receiver may hold back the file owner before it is marked lagging
 stall_timeout             = "30s"   # a lone receiver that takes no data this long is disconnected (it may reconnect and resume)
 global_buffer             = "2GiB"  # leaves RAM for the OS, kernel UDP/TCP buffers and QUIC
+failed_lookup_rate        = "300/min" # JOIN_ROOMs naming no open room, from everyone together; past it all lookups wait
 
 [bandwidth]
 global_egress        = "400Mbit/s"  # pre-benchmark guess; retune on the VPS (docs/design/07-limits-and-quota.md)
@@ -79,6 +80,11 @@ daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # ~10 heavy users are needed to exhaust a day's budget
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
+# One subscriber often owns a whole IPv6 /56 (256 networks) or /48: open rooms, connections and
+# both rates are also counted per /56 and per /48, at this many times a network's limit.
+# Mobile carriers may put many strangers in one /48: raise these if real users are turned away.
+ipv6_56_factor       = 4
+ipv6_48_factor       = 16
 
 [monitoring]
 healthcheck_url      = ""           # pinged every healthcheck_interval while the relay runs, e.g. https://hc-ping.com/<uuid>; a secret: set it with QQS_MONITORING__HEALTHCHECK_URL; empty: off

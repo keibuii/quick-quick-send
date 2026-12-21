@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use super::peer::Peer;
 use super::{HOST, RoomActor};
 use crate::outbound::Outbound;
-use crate::quota::IpPrefix;
+use crate::quota::{IpPrefix, Ipv6Blocks};
 use crate::room::limits::whole_seconds;
 use crate::room::{ConnId, JoinError, JoinRequest, Joined, Token};
 
@@ -284,7 +284,8 @@ impl RoomActor {
     /// admitting anyone new. Counting networks, not attempts, keeps one
     /// stranger who knows the room code from locking everyone out.
     fn record_pairing_failure(&mut self, client: IpPrefix) {
-        self.failed_networks.insert(client);
+        // One subscriber may own many IPv6 networks: count its whole block.
+        self.failed_networks.insert(Ipv6Blocks::widest(client));
         let failures = self.failed_networks.len();
         if failures >= self.config.max_pake_failures as usize && !self.locked {
             self.locked = true;

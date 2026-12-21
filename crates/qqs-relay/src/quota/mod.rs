@@ -2,6 +2,7 @@
 //! (docs/design/07-limits-and-quota.md). A leaf module: callers pass the
 //! time in, so every rule is testable without sockets or a real clock.
 
+mod blocks;
 mod budget;
 mod connections;
 mod ip;
@@ -11,6 +12,7 @@ mod rate;
 mod store;
 mod transfers;
 
+pub use blocks::Ipv6Blocks;
 pub use budget::{BudgetLimits, BudgetManager};
 pub use connections::{ConnectionGate, ConnectionPermit};
 pub use ip::{IpLimits, OpenRoom, QuotaManager};
@@ -34,6 +36,12 @@ pub enum IpPrefix {
     V4(u32),
     /// The upper 64 bits.
     V6(u64),
+    /// A `/56` or `/48` holding many networks ([`Ipv6Blocks`]); `upper`
+    /// keeps only the top `len` bits.
+    V6Block {
+        upper: u64,
+        len: u8,
+    },
 }
 
 impl From<IpAddr> for IpPrefix {
