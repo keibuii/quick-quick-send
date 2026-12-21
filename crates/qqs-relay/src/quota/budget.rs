@@ -90,6 +90,12 @@ impl BudgetManager {
         }
     }
 
+    /// Bytes allowed per day and per billing cycle.
+    #[must_use]
+    pub fn limits(&self) -> (u64, u64) {
+        (self.limits.daily_egress, self.limits.monthly_egress)
+    }
+
     /// Bytes counted today and in this billing cycle.
     #[must_use]
     pub fn used(&self) -> (u64, u64) {

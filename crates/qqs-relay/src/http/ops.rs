@@ -114,8 +114,9 @@ fn capacity_samples(state: &OpsState) -> [Sample; 2] {
     ]
 }
 
-fn budget_samples(state: &OpsState) -> [Sample; 3] {
+fn budget_samples(state: &OpsState) -> [Sample; 5] {
     let (daily, monthly) = state.budget.used();
+    let (daily_limit, monthly_limit) = state.budget.limits();
     let mode = match state.budget.mode() {
         BudgetMode::Normal => 0,
         BudgetMode::Saver => 1,
@@ -133,6 +134,18 @@ fn budget_samples(state: &OpsState) -> [Sample; 3] {
             "gauge",
             "Egress counted this cycle.",
             monthly,
+        ),
+        (
+            "qqs_budget_daily_limit_bytes",
+            "gauge",
+            "Egress allowed per day.",
+            daily_limit,
+        ),
+        (
+            "qqs_budget_monthly_limit_bytes",
+            "gauge",
+            "Egress allowed per cycle.",
+            monthly_limit,
         ),
         (
             "qqs_budget_mode",

@@ -64,7 +64,7 @@ Mỗi byte file, relay **nhận 1 lần và gửi ra N lần** (N = số ngườ
 
 ## Giám sát
 * **Metrics:** số phòng / phòng đang truyền, người nhận mỗi phòng, kết nối theo transport (WT/WS), throughput vào/ra, CPU, bộ nhớ hàng đợi, số người "tụt lại", số lần bù chunk, PAKE thất bại, vượt quota theo loại, **egress đã dùng trong ngày/tháng và chế độ ngân sách hiện hành**.
-* **Cảnh báo:** CPU > 80% kéo dài, egress tháng đạt 70% / 80% / 100%, relay mất kết nối.
+* **Cảnh báo:** egress tháng đạt 70% / 80% / 100% (`qqs_budget_monthly_egress_bytes` so với `qqs_budget_monthly_limit_bytes`), relay không trả lời / trả lời lại, mỗi thay đổi báo một lần. Với Docker: `./qqs.sh alert` chạy bằng cron, gửi tới một topic ntfy (`alert-url`), xem [deploy/docker](../../deploy/docker/README.md#alerts). Chưa có: CPU > 80% kéo dài.
 
 ## Checklist triển khai lần đầu
 

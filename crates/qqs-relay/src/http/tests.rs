@@ -295,6 +295,11 @@ async fn metrics_are_only_served_to_allowed_networks() {
         .expect("body");
     let text = String::from_utf8(text.to_vec()).expect("utf-8");
     assert!(text.contains("\nqqs_rooms 0\n"), "{text}");
+    // The example's 8 TB, for the alerts of deploy/docker/qqs.sh.
+    assert!(
+        text.contains("\nqqs_budget_monthly_limit_bytes 8000000000000\n"),
+        "{text}"
+    );
 
     let outside = send(&app_from(&config, [8, 8, 8, 8]), get("/metrics", None)).await;
     assert_eq!(outside.status(), StatusCode::NOT_FOUND);

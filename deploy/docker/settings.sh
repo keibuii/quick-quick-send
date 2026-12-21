@@ -11,6 +11,8 @@ readonly NETWORK_PATTERN='[A-Za-z0-9_.-]+'
 readonly TRAFFIC_PATTERN="$NUMBER(GB|TB)"
 readonly SPEED_PATTERN="$NUMBER(Mbit/s)?"
 readonly FILE_SIZE_PATTERN='[1-5](GiB)?'
+# No & or |: the value goes through sed.
+readonly URL_PATTERN='https?://[A-Za-z0-9._~:/?#@!()*+,;=%-]+'
 
 # --- commands ----------------------------------------------------------------
 
@@ -82,6 +84,7 @@ web-port=$(setting QQS_WEB_PORT)
 traffic=$(limit budget.monthly_egress)
 speed=$(limit bandwidth.global_egress)
 file-size=$(limit file.max_file_size)
+alert-url=$(setting QQS_ALERT_URL)
 
 Any limit of relay.toml also works by its full name:
 TEXT
@@ -198,6 +201,10 @@ change_setting() {
     traffic) need "$1" "$2" "$TRAFFIC_PATTERN" && set_monthly_traffic "$2" ;;
     speed) need "$1" "$2" "$SPEED_PATTERN" && set_speed "${2%Mbit/s}" ;;
     file-size) need "$1" "$2" "$FILE_SIZE_PATTERN" && set_limit file.max_file_size "${2%GiB}GiB" ;;
+    alert-url) # empty: no alerts
+      [[ -z "$2" ]] || need "$1" "$2" "$URL_PATTERN"
+      set_address QQS_ALERT_URL "$2"
+      ;;
     *)
       [[ "$1" == *.* && -n "$(limit "$1")" ]] ||
         die "there is no setting \"$1\"; see: ./qqs.sh config list"
@@ -251,7 +258,11 @@ set_limit() {
   echo "$changed" > relay.toml.new
 }
 
+# Adds the line when an .env from an older version does not have it yet.
 set_address() {
+  if ! grep -q "^$1=" .env.new; then
+    echo "$1=" >> .env.new
+  fi
   local changed
   changed="$(sed "s|^$1=.*|$1=$2|" .env.new)"
   echo "$changed" > .env.new
