@@ -133,8 +133,8 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
    * Ngân sách server chỉ chặn **phòng mới** (chế độ tạm dừng); phòng đang truyền chạy tiếp trong giới hạn `max_room_egress`.
    * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu:
      * Mỗi phòng **đang gửi dữ liệu** (có `DATA_CHUNK` trong 1 s gần nhất) nhận `min(room_egress_max, global_egress / số phòng đang gửi)`, tính theo byte gửi ra (một chunk × số người nhận).
-     * Phòng vượt tốc độ thì actor của phòng **chờ trước khi fan-out**; hàng lệnh của phòng đầy và transport của chủ file ngừng đọc. Không chunk nào bị bỏ vì điều tiết, và thời gian chờ này không tính vào `lag_timeout` của người nhận.
-     * Trong lúc chờ, actor không xử lý lệnh nào khác (giống lúc chờ hàng đợi người nhận). Mỗi lần chờ dài bằng một lần fan-out chia cho phần của phòng: tệ nhất (20 phòng đang gửi, 400 Mbit/s, chunk 1 MiB × 5 người nhận) khoảng 2 s, cùng cỡ `lag_timeout`.
+     * Phòng vượt tốc độ thì **chunk chờ** trong hàng chờ của actor tới lượt được fan-out, giữ chỗ trong `per_room_inbound`; chỗ đó đầy thì transport của chủ file ngừng đọc. Không chunk nào bị bỏ vì điều tiết, và thời gian chờ này không tính vào `lag_timeout` của người nhận.
+     * Actor không chờ ([ADR-0010](../adr/0010-room-actor-never-waits-while-handling-a-command.md)): frame điều khiển của phòng vẫn được xử lý ngay. Đo với 20 phòng × 5 người nhận ở 400 Mbit/s: `PING` → `PONG` qua phòng p99 12 ms (trước đó p99 14,7 s, vì frame điều khiển xếp hàng sau các chunk đang chờ, mỗi chunk tới ~2 s).
      * Phòng mới bắt đầu với 0 tín dụng; phòng im lặng tích được tối đa 50 ms tốc độ để gửi dồn. Đo: [benchmark 2026-12-18](../plan/benchmarks/2026-12-18-egress-pacing-mac.md).
 
 **Theo IP** (IPv4 theo địa chỉ, IPv6 theo `/64`; không bao giờ ghi log IP):
