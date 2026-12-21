@@ -65,6 +65,7 @@ async fn frames_from_a_replaced_connection_are_ignored() {
         from: member.peer_id,
         conn: member.conn,
         frame: binary(MsgType::PakeMsg, HOST),
+        held: None,
     };
     actor.handle(stale).await;
     assert!(host.received().is_empty());
@@ -122,6 +123,7 @@ async fn room_closes_at_once_when_the_host_says_so() {
         from: HOST,
         conn: host.conn,
         frame: Frame::control(0, &ControlMessage::CloseRoom(CloseRoom {})),
+        held: None,
     })
     .await
     .expect("actor running");

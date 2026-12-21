@@ -131,6 +131,7 @@ fn validation_reports_every_problem() {
             ("QQS_BUDGET__BILLING_CYCLE_DAY", "31"),
             ("QQS_SERVER__TLS", "false"),
             ("QQS_CAPACITY__PER_RECEIVER_QUEUE", "512KiB"),
+            ("QQS_CAPACITY__PER_ROOM_INBOUND", "512KiB"),
             ("QQS_MONITORING__STUCK_AFTER", "30s"),
             (
                 "QQS_SERVER__ALLOWED_ORIGINS",
@@ -147,6 +148,7 @@ fn validation_reports_every_problem() {
         "billing_cycle_day",
         "server.tls",
         "per_receiver_queue",
+        "per_room_inbound",
         "allowed_origins",
         "stuck_after",
     ] {

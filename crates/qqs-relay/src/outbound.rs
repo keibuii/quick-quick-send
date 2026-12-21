@@ -27,11 +27,11 @@ impl BufferGauge {
         self.0.load(Ordering::Acquire)
     }
 
-    fn add(&self, len: usize) {
+    pub(crate) fn add(&self, len: usize) {
         self.0.fetch_add(len, Ordering::AcqRel);
     }
 
-    fn sub(&self, len: usize) {
+    pub(crate) fn sub(&self, len: usize) {
         self.0.fetch_sub(len, Ordering::AcqRel);
     }
 }

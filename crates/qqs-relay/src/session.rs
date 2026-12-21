@@ -7,18 +7,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use qqs_protocol::{
-    ControlMessage, ErrorCode, ErrorMsg, Frame, Hello, JoinRoom, Message, PROTOCOL_VERSION,
+    ControlMessage, ErrorCode, ErrorMsg, Frame, Hello, JoinRoom, Message, MsgType, PROTOCOL_VERSION,
 };
 use tokio::sync::{mpsc, oneshot};
 
 use crate::outbound::{self, Outbound, OutboundRx};
 use crate::quota::{IpPrefix, QuotaError, Quotas};
-use crate::room::{JoinRequest, Joined, Registry, RoomCmd, RoomHandle};
+use crate::room::{Held, JoinRequest, Joined, Registry, RoomCmd, RoomHandle};
 use crate::stats::Stats;
 
-/// Frames decoded by a transport, waiting for the session. Small so the
-/// transport stops reading when the room actor pauses.
-pub const INBOUND_CHANNEL: usize = 8;
+/// Frames decoded by a transport, waiting for the session. Small because these
+/// frames are not counted in `capacity.global_buffer`: a chunk is counted from
+/// when the session gets it room in the room's inbound budget.
+pub const INBOUND_CHANNEL: usize = 2;
 /// For each handshake step: `HELLO`, then `JOIN_ROOM`.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -179,14 +180,34 @@ async fn forward(
         };
         cfg.stats
             .add_in(qqs_protocol::HEADER_LEN + frame.payload.len());
+        let held = if frame.msg_type == MsgType::DataChunk {
+            let Some(held) = hold(room, out, frame.payload.len()).await else {
+                out.close();
+                return;
+            };
+            Some(held)
+        } else {
+            None
+        };
         let cmd = RoomCmd::Frame {
             from: joined.peer_id,
             conn: joined.conn,
             frame,
+            held,
         };
         if !room.send(cmd).await {
             return;
         }
+    }
+}
+
+/// Room for a chunk in the room's inbound budget; `None` if the connection
+/// was closed meanwhile. Waiting stops reading this connection, which pushes
+/// back on its sender.
+async fn hold(room: &RoomHandle, out: &Outbound, len: usize) -> Option<Held> {
+    tokio::select! {
+        held = room.hold(len) => held,
+        () = out.closed() => None,
     }
 }
 

@@ -25,6 +25,8 @@ use crate::wt;
 const MAX_RECEIVERS: u32 = 5;
 /// Rooms the benchmark relay keeps open at once.
 const MAX_ROOMS: usize = 1000;
+/// As `capacity.per_room_inbound` in the sample config.
+const ROOM_INBOUND: u32 = 8 << 20;
 const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
 const WT_KEEP_ALIVE: Duration = Duration::from_secs(3);
 /// Short, so seats of finished load-test runs are released quickly.
@@ -153,6 +155,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
         },
         max_rooms: MAX_ROOMS,
         admission: Admission::OpenOnHostJoin,
+        room_inbound: ROOM_INBOUND,
     };
     Registry::new(config, stats, quotas)
 }
