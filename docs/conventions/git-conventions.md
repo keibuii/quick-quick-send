@@ -71,8 +71,8 @@ protocol version bumped to 0x02.
 * Tiêu đề PR theo định dạng commit (vì **squash merge** dùng tiêu đề PR làm commit message).
 * Mô tả theo [`.github/pull_request_template.md`](../../.github/pull_request_template.md): *Vì sao*, *Thay đổi gì*, *Cách kiểm thử*, *Checklist*.
 * Kích thước mục tiêu: < 400 dòng thay đổi (không tính test vectors / lockfile). Lớn hơn → tách PR.
-* **Review:** ≥ 1 approve. PR có label `protocol` / `security` cần review kỹ phần đặc tả + test vectors.
-* **CI bắt buộc xanh:** fmt, clippy, test Rust; lint, typecheck, test TS; test vectors; audit.
+* **Review:** dự án một người nên không bắt buộc approve (GitHub không cho tự approve PR của mình); tự đọc lại diff trước khi merge. PR có label `protocol` / `security` cần review kỹ phần đặc tả + test vectors.
+* **CI bắt buộc xanh:** fmt, clippy, test Rust; lint, typecheck, test TS; test vectors; audit. `ci.yml` chạy đầy đủ trên mỗi PR, mỗi lần merge vào `main` và mỗi tag; branch protection chỉ bắt buộc job `ci-ok` (gom kết quả các job khác). `audit` chạy thêm mỗi thứ Hai vì lỗ hổng mới xuất hiện cả khi code không đổi.
 * **Merge:** chỉ **squash merge**; xóa nhánh sau khi merge. Không rebase / force-push lên `main`.
 * Force-push trên nhánh cá nhân được phép trước khi có review; sau khi có review, thêm commit mới thay vì force-push.
 

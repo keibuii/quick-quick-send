@@ -20,12 +20,14 @@ jobs:
           - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: deploy/docker/ci-image.sh build relay "linux/${{ matrix.arch }}" "-${{ matrix.arch }}"
 
   web:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: deploy/docker/ci-image.sh build web linux/amd64,linux/arm64
@@ -34,6 +36,7 @@ jobs:
   publish:
     needs: [relay, web]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: deploy/docker/ci-image.sh publish relay -amd64 -arm64

@@ -3,22 +3,26 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [main] # checks the merged result and saves the caches pull requests read
+    tags: ["v*"] # runs everything, then the release
+  schedule:
+    - cron: "17 3 * * 1" # Mondays: new advisories appear for code that has not changed
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   rust:
-    runs-on: ubuntu-24.04-arm
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm # the CPU of the production relay
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain from rust-toolchain.toml
@@ -31,7 +35,9 @@ jobs:
         run: cargo clippy -p qqs-crypto-wasm --target wasm32-unknown-unknown -- -D warnings
 
   web:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -58,17 +64,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm build
-      - run: pnpm audit --prod
+      # `pnpm build` would build the WASM and typecheck again.
+      - run: pnpm exec vite build
 
-  supply-chain:
+  # Small checks share one job, so each does not wait for a runner of its own.
+  checks:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-
-  protocol-vectors:
-    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -77,16 +80,42 @@ jobs:
           python3 scripts/gen-frame-vectors.py
           uv run scripts/gen-crypto-vectors.py
           git diff --exit-code protocol/test-vectors
-
-  docs:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
       - run: python3 scripts/check-doc-links.py
       - run: shellcheck deploy/docker/*.sh
 
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Reads only the lockfile, so nothing is installed.
+      - run: pnpm audit --prod
+        working-directory: web
+
+  # The one check branch protection requires: it stays the same when jobs are
+  # added, and fails if any job failed or was cancelled.
+  ci-ok:
+    if: always()
+    needs: [rust, web, checks, audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == false ]]
+
   release:
-    needs: [rust, web, supply-chain, protocol-vectors, docs]
+    needs: ci-ok
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write

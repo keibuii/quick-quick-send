@@ -1,0 +1,36 @@
+# Every Dependabot PR runs CI, so updates come weekly and grouped: about one PR
+# per ecosystem a week. Security updates do not wait for the schedule; they are
+# switched on in the repository settings. Major versions get their own PR,
+# since they usually need code changes.
+#
+# The Docker base images are not listed: they use moving tags (rust:1,
+# node:24, caddy:2) that every release build fetches anew.
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "04:00", timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 3
+    commit-message: { prefix: build }
+    groups:
+      cargo:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm # also reads pnpm-lock.yaml
+    directory: /web
+    schedule: { interval: weekly, day: monday, time: "04:00", timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 3
+    commit-message: { prefix: build(web) }
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "04:00", timezone: Asia/Ho_Chi_Minh }
+    open-pull-requests-limit: 2
+    commit-message: { prefix: ci }
+    groups:
+      actions:
+        patterns: ["*"]

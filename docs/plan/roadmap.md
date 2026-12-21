@@ -17,7 +17,7 @@
 > Repo chỉ ở local cho tới khi quyết định đưa lên GitHub; vẫn làm theo nhánh + squash merge vào `main` như [git-conventions](../conventions/git-conventions.md).
 
 **0.1 Hạ tầng repo**
-- [ ] *(Hoãn)* Tạo repo GitHub private, bảo vệ `main`, secret scanning, Dependabot, nhãn, milestone.
+- [ ] *(Hoãn)* Tạo repo GitHub private, bảo vệ `main`, secret scanning, Dependabot, nhãn, milestone. *(Đã viết `.github/dependabot.yml`: Cargo, pnpm, GitHub Actions, gộp minor/patch mỗi tuần; còn bật security updates trong Settings và đặt `ci-ok` làm status check bắt buộc.)*
 
 **0.2 Nền protocol**
 - [x] Cargo workspace + crate `qqs-protocol`: header 12 byte, `MsgType`, encode / decode, kiểm tra header, layout `DATA_CHUNK`.
