@@ -25,6 +25,8 @@ pub(super) struct Peer {
     pub(super) approved: bool,
     /// While disconnected: the instant the seat is given up.
     pub(super) grace_deadline: Option<Instant>,
+    /// Until the host approves it: the instant a member is let go.
+    pub(super) approval_deadline: Option<Instant>,
     /// The per-person invite this member joined with, held until approval.
     pub(super) invite_id: Option<String>,
     pub(super) flow: Flow,
@@ -48,6 +50,7 @@ impl Peer {
             session_token,
             approved: role == Role::Host,
             grace_deadline: None,
+            approval_deadline: None,
             invite_id: None,
             flow: Flow::default(),
         }

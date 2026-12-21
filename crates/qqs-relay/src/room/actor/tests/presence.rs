@@ -74,6 +74,8 @@ async fn a_returning_host_gets_the_full_picture() {
     let (host, kept) = host_and_member(&mut actor).await;
     let gone = join(&mut actor, Role::Member);
     let away = join(&mut actor, Role::Member);
+    // Approved: only approved members keep their seat while disconnected.
+    approve(&mut actor, away.peer_id, true).await;
     actor.disconnect(HOST);
     actor.on_frame(gone.peer_id, leave()).await;
     actor.disconnect(away.peer_id);

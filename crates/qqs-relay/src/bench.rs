@@ -130,6 +130,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
             stall_timeout: BENCH_IDLE_TIMEOUT,
             idle_ttl: IDLE_TTL,
             disconnect_grace: DISCONNECT_GRACE,
+            approval_timeout: MAX_LIFETIME,
             max_lifetime: MAX_LIFETIME,
             max_receivers: MAX_RECEIVERS,
             max_pake_failures: u32::MAX,

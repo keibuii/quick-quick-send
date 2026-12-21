@@ -92,6 +92,7 @@ impl Config {
             ("room.max_room_lifetime", room.max_room_lifetime),
             ("room.idle_ttl", room.idle_ttl),
             ("room.disconnect_grace", room.disconnect_grace),
+            ("room.approval_timeout", room.approval_timeout),
             ("capacity.lag_timeout", self.capacity.lag_timeout),
             ("capacity.stall_timeout", self.capacity.stall_timeout),
             ("transport.idle_timeout", self.transport.idle_timeout),

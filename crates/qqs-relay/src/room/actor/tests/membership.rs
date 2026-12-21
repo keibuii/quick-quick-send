@@ -95,8 +95,8 @@ async fn approval_is_forwarded_and_opens_the_file_path() {
 async fn rejected_pairings_lock_the_room_at_the_limit() {
     let mut actor = actor();
     let _host = join(&mut actor, Role::Host);
-    for _ in 0..RoomConfig::for_tests().max_pake_failures {
-        let member = join(&mut actor, Role::Member);
+    for network in 0..RoomConfig::for_tests().max_pake_failures {
+        let member = join_from(&mut actor, IpPrefix::V4(network));
         approve(&mut actor, member.peer_id, false).await;
         assert!(member.out.is_closed(), "a rejected member is disconnected");
     }
@@ -105,6 +105,73 @@ async fn rejected_pairings_lock_the_room_at_the_limit() {
         try_join(&mut actor, request(Role::Member)).err(),
         Some(JoinError::RoomLocked)
     );
+}
+
+fn join_from(actor: &mut RoomActor, client: IpPrefix) -> Client {
+    try_join(
+        actor,
+        JoinRequest {
+            client,
+            ..request(Role::Member)
+        },
+    )
+    .expect("join")
+}
+
+/// One network rejected again and again (a stranger who knows the code)
+/// counts once, so it cannot lock the room on its own.
+#[tokio::test]
+async fn failures_from_one_network_count_once() {
+    let mut actor = actor();
+    let _host = join(&mut actor, Role::Host);
+    for _ in 0..RoomConfig::for_tests().max_pake_failures * 2 {
+        let member = join(&mut actor, Role::Member);
+        approve(&mut actor, member.peer_id, false).await;
+    }
+    assert!(!actor.locked);
+}
+
+#[tokio::test]
+async fn unlocking_forgives_past_failures() {
+    let mut actor = actor();
+    let _host = join(&mut actor, Role::Host);
+    let limit = RoomConfig::for_tests().max_pake_failures;
+    for network in 0..limit {
+        let member = join_from(&mut actor, IpPrefix::V4(network));
+        approve(&mut actor, member.peer_id, false).await;
+    }
+    assert!(actor.locked);
+    let unlock = ControlMessage::LockRoom(LockRoom { locked: false });
+    actor.on_frame(HOST, Frame::control(0, &unlock)).await;
+    let member = join_from(&mut actor, IpPrefix::V4(limit));
+    approve(&mut actor, member.peer_id, false).await;
+    assert!(!actor.locked, "the count starts again");
+}
+
+/// A member nobody has approved yet holds no seat once its connection is
+/// gone, and not past `approval_timeout` either: a stranger cannot keep the
+/// room full.
+#[tokio::test(start_paused = true)]
+async fn pending_members_do_not_keep_their_seat() {
+    let mut actor = actor();
+    let mut host = join(&mut actor, Role::Host);
+    let gone = join(&mut actor, Role::Member);
+    host.received();
+    actor.disconnect(gone.peer_id);
+    assert!(!actor.peers.contains_key(&gone.peer_id));
+    assert!(
+        matches!(&host.messages()[..], [(0, ControlMessage::PeerLeft(l))]
+        if l.reason == PeerLeftReason::Disconnected && l.grace_seconds == 0)
+    );
+
+    let waiting = join(&mut actor, Role::Member);
+    let approved = join(&mut actor, Role::Member);
+    approve(&mut actor, approved.peer_id, true).await;
+    tokio::time::advance(RoomConfig::for_tests().approval_timeout).await;
+    actor.expire(Instant::now());
+    assert!(!actor.peers.contains_key(&waiting.peer_id));
+    assert!(actor.peers.contains_key(&approved.peer_id));
+    assert!(!actor.locked, "a timeout is not a failed pairing");
 }
 
 #[tokio::test]

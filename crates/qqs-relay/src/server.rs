@@ -145,6 +145,7 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
             stall_timeout: config.capacity.stall_timeout.0,
             idle_ttl: config.room.idle_ttl.0,
             disconnect_grace: config.room.disconnect_grace.0,
+            approval_timeout: config.room.approval_timeout.0,
             max_lifetime: config.room.max_room_lifetime.0,
             max_receivers: config.room.max_receivers,
             max_pake_failures: config.room.max_pake_failures,
