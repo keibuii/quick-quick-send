@@ -16,6 +16,19 @@ updates:
     groups:
       cargo:
         update-types: [minor, patch]
+    # The RustCrypto crates moving to digest 0.11 must move together, and
+    # spake2 0.4 (the latest stable) still uses digest 0.10: upgrade them all
+    # in one pull request once a stable spake2 does. update-types, unlike
+    # versions, leaves security updates through.
+    ignore:
+      - dependency-name: sha2
+        update-types: [version-update:semver-major]
+      - dependency-name: hmac
+        update-types: [version-update:semver-major]
+      - dependency-name: hkdf
+        update-types: [version-update:semver-major]
+      - dependency-name: digest
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm # also reads pnpm-lock.yaml
     directory: /web
