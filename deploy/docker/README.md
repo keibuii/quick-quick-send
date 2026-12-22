@@ -53,6 +53,8 @@ networks:
 
 `update` downloads while the old version keeps running, so people are cut off only for the few seconds of the switch. If the new version does not become healthy, the old one is started again.
 
+When a release candidate is out, `update` and the first `start` name it and ask whether to install it. The default is no: you then get the newest final version, or stay where you are if you already run a newer candidate. `--yes` never installs a candidate. Once the final version is out, `update` installs that one.
+
 Rooms live in memory, so stopping or switching versions **ends the open rooms**. The commands that do so say how many are open and ask first; `--yes` skips the question.
 
 ## Settings
@@ -106,3 +108,5 @@ git push origin v0.1.0
 ```
 
 Once CI passes for the tag, the images are built for amd64 and arm64 and the release appears with its archive. Then run `./qqs.sh update` on the server. Pushes to `main` only run the tests.
+
+A tag with a hyphen, such as `v0.2.0-rc.1`, is a release candidate: GitHub shows it as a pre-release and the `latest` images stay as they are. Only the `rc` images move, so `./qqs.sh update` mentions it and asks.

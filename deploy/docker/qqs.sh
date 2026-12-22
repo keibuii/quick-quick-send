@@ -37,13 +37,15 @@ Change settings
 
 Versions
   update           download the newest version and switch over; goes back by
-                   itself if the new version does not become healthy
+                   itself if the new version does not become healthy. Asks
+                   first if you want a release candidate, when there is one
   rollback         switch back to the version before the last update
 
   help             this text
 
 stop, restart, update, rollback and applying a config change end the rooms
-that are open, and ask first. Add --yes to skip the questions.
+that are open, and ask first. Add --yes to skip the questions; it never
+installs a release candidate.
 TEXT
 }
 
@@ -180,8 +182,11 @@ status() {
 }
 
 version() {
-  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' \
-    quickquicksend-relay:latest
+  version_of quickquicksend-relay:latest
+}
+
+version_of() {
+  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1"
 }
 
 gigabytes() {
@@ -201,16 +206,60 @@ image_id() {
 # Downloads under another name, so the running version is left alone. The web
 # image carries this script and the Compose files, which then always match.
 fetch() {
-  local source image
+  local source image tag=latest
   source="$(setting QQS_IMAGE)"
   [[ -n "$source" ]] || die "QQS_IMAGE is not set in .env"
+  if wants_candidate "$source-relay:rc"; then tag=rc; fi
   for image in relay web; do
-    docker pull "$source-$image:latest" ||
+    docker pull "$source-$image:$tag" ||
       die "cannot download; if the images are private, run: docker login ghcr.io"
-    docker tag "$source-$image:latest" "quickquicksend-$image:next"
-    docker rmi "$source-$image:latest" >/dev/null
+    if [[ "$image" == relay ]]; then keep_newer "$source-relay:$tag"; fi
+    docker tag "$source-$image:$tag" "quickquicksend-$image:next"
+    docker rmi "$source-$image:$tag" >/dev/null
   done
   docker run --rm quickquicksend-web:next tar -cC /kit . | tar -x
+}
+
+# `rc` is the newest version of any kind: a release candidate only until the
+# final version is out. Nobody gets a candidate without saying yes to it.
+wants_candidate() {
+  local image="$1" candidate answer=n
+  docker pull --quiet "$image" >/dev/null 2>&1 || return 1 # there never was one
+  candidate="$(version_of "$image")"
+  if [[ "$candidate" == *-* ]]; then
+    if is_installed && [[ "$candidate" == "$(version)" ]]; then
+      return 0
+    fi
+    echo "Release candidate $candidate is available. It is still being tested."
+    if [[ "$assume_yes" == false && -t 0 ]]; then
+      read -rp "Install it? [y/N] " answer
+    else
+      echo "Not installing it: run ./qqs.sh update in a terminal to choose it."
+    fi
+    [[ "$answer" != [yY]* ]] || return 0
+  fi
+  docker rmi "$image" >/dev/null
+  return 1
+}
+
+# Whoever runs a candidate and refuses the next one must not end up on the
+# final version from before it.
+keep_newer() {
+  local image="$1" running offered
+  is_installed || return 0
+  running="$(version)"
+  offered="$(version_of "$image")"
+  if [[ "$running" == *-* ]] && is_older "$offered" "$running"; then
+    docker rmi "$image" >/dev/null
+    echo "Staying on $running; the newest final version is $offered."
+    exit 0
+  fi
+}
+
+# v1.2.0-rc.1 comes before v1.2.0: `sort -V` puts `~` first, but not `-`.
+is_older() {
+  local a="${1/-/"~"}" b="${2/-/"~"}"
+  [[ "$a" != "$b" && "$(printf '%s\n' "$a" "$b" | sort -V | head -n 1)" == "$a" ]]
 }
 
 switch_to_next() {
