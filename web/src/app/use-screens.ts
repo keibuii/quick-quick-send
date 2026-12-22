@@ -21,6 +21,10 @@ export function useScreens<Screen>(first: Screen) {
       history.pushState(null, '');
       setStack((screens) => [...screens, screen]);
     },
+    /** Takes the current screen's place, so that Back does not return to it. */
+    replace: (screen: Screen) => {
+      setStack((screens) => [...screens.slice(0, -1), screen]);
+    },
     back: () => {
       history.back();
     },

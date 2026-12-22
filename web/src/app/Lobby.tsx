@@ -22,6 +22,7 @@ import { t } from '../lib/i18n';
 import { Button } from '../ui/controls';
 import { Message } from '../ui/layout';
 import type { Entry } from './App';
+import { ConnectingScreen } from './ConnectingScreen';
 import { useScreens } from './use-screens';
 
 type Screen =
@@ -99,23 +100,26 @@ interface LobbyScreenProps {
 }
 
 function LobbyScreen(props: LobbyScreenProps) {
-  const { screen, open, back } = props.screens;
+  const { screen, open, replace, back } = props.screens;
   const confirm = (target: RoomTarget) => {
     open({ name: 'confirm', target });
   };
-  const enterCode = (cameraBlocked: boolean) => () => {
-    open({ name: 'code', cameraBlocked });
+  const enterCode = () => {
+    open({ name: 'code', cameraBlocked: false });
   };
   switch (screen.name) {
     case 'home':
-      return <Home {...props} onEnterCode={enterCode(false)} />;
+      return <Home {...props} onEnterCode={enterCode} />;
     case 'scan':
       return (
         <ScanScreen
           onBack={back}
           onFound={confirm}
-          onEnterCode={enterCode(false)}
-          onBlocked={enterCode(true)}
+          onEnterCode={enterCode}
+          onBlocked={() => {
+            // Going back to the scan would only be blocked again.
+            replace({ name: 'code', cameraBlocked: true });
+          }}
         />
       );
     case 'code':
@@ -208,14 +212,6 @@ function Confirm(props: LobbyScreenProps & { target: RoomTarget }) {
         screens.reset(HOME);
       }}
     />
-  );
-}
-
-function ConnectingScreen() {
-  return (
-    <main className="screen">
-      <Message icon="clock" title={t('join.connecting')} />
-    </main>
   );
 }
 

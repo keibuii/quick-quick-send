@@ -11,9 +11,9 @@ import { LeaveSheet } from '../room/LeaveSheet';
 import { filesWithoutSource, isReceiving, isSending, sendProgress } from '../room/progress';
 import type { RoomState } from '../room/state';
 import { PickScreen } from '../send/PickScreen';
+import { pickFiles } from '../send/pick-files';
 import { ReselectScreen } from '../send/ReselectScreen';
 import { StopSendingSheet } from '../send/StopSendingSheet';
-import { useFilePicker } from '../send/use-file-picker';
 import { useSettings } from '../settings/context';
 import { HostActions } from './HostActions';
 import { IncomingFiles } from './IncomingFiles';
@@ -36,7 +36,6 @@ export function HostRoom({ room }: { room: RoomState }) {
   const close = useCallback(() => {
     setOpen(null);
   }, []);
-  const { pick, chooser } = useFilePicker(setPicked);
   if (picked !== null) {
     return (
       <PickScreen
@@ -82,21 +81,22 @@ export function HostRoom({ room }: { room: RoomState }) {
         onOpenPeer={(peerId) => {
           setOpen({ kind: 'peer', peerId });
         }}
+        onStop={() => {
+          setOpen({ kind: 'stop' });
+        }}
       />
       <OpenUntil room={room} />
       <Spacer />
       <IncomingFiles room={room} />
       <HostActions
         room={room}
-        onPick={pick}
+        onPick={() => {
+          pickFiles(setPicked);
+        }}
         onShowQr={() => {
           setOpen({ kind: 'qr' });
         }}
-        onStop={() => {
-          setOpen({ kind: 'stop' });
-        }}
       />
-      {chooser}
       {open !== null && <OpenSheet room={room} open={open} setOpen={setOpen} onClose={close} />}
     </main>
   );

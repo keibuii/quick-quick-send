@@ -24,7 +24,9 @@ function note(room: EndedRoom): string | null {
 }
 
 it('tells the host why the room closed', () => {
-  expect(note(host)).toBe('Phòng 4821 đã đóng vì bạn vắng mặt quá 10 phút.');
+  expect(note(host)).toBe(
+    'Phòng 4821 đã đóng vì bạn vắng mặt quá 10 phút, hoặc máy chủ đã khởi động lại.',
+  );
   expect(screen.queryByRole('button')).toBeNull();
 });
 

@@ -47,10 +47,18 @@ function titleOf(room: EndedRoom): string {
   return keepsGoing(room) ? t('closed.seatLost', { code }) : t('end.roomClosed', { code });
 }
 
-/** A member cannot know why the room closed. */
+/**
+ * A member cannot know why the room closed. The host was away too long, unless
+ * the relay restarted: it keeps rooms in memory only.
+ */
 function reasonOf(room: EndedRoom): string | null {
   const { role, limits } = room;
-  return limits !== null && (role === 'host' || keepsGoing(room))
-    ? t('closed.wasAway', { count: wholeMinutes(limits.disconnect_grace_seconds) })
-    : null;
+  if (limits === null) {
+    return null;
+  }
+  const count = wholeMinutes(limits.disconnect_grace_seconds);
+  if (role === 'host') {
+    return t('closed.hostWasAway', { count });
+  }
+  return keepsGoing(room) ? t('closed.wasAway', { count }) : null;
 }

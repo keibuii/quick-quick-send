@@ -7,7 +7,7 @@ import { Header, Note, Spacer } from '../../ui/layout';
 import { useRoomStore } from '../room/context';
 import { filesWithoutSource } from '../room/progress';
 import type { RoomState } from '../room/state';
-import { useFilePicker } from './use-file-picker';
+import { pickFiles } from './pick-files';
 
 /** After a reload the browser no longer lets the app read the files being sent. */
 export function ReselectScreen({ room }: { room: RoomState }) {
@@ -15,11 +15,13 @@ export function ReselectScreen({ room }: { room: RoomState }) {
   const [mismatch, setMismatch] = useState(false);
   const missing = filesWithoutSource(room).map((f) => f.info);
   const ids = missing.map((info) => info.fileId);
-  const { pick, chooser } = useFilePicker((files) => {
-    void store.reattach(ids, files).then((unmatched) => {
-      setMismatch(unmatched > 0);
+  const pick = () => {
+    pickFiles((files) => {
+      void store.reattach(ids, files).then((unmatched) => {
+        setMismatch(unmatched > 0);
+      });
     });
-  });
+  };
   return (
     <main className="screen">
       <Header title={t('reselect.title', { count: missing.length })} />
@@ -42,7 +44,6 @@ export function ReselectScreen({ room }: { room: RoomState }) {
           {t('reselect.drop')}
         </Button>
       </div>
-      {chooser}
     </main>
   );
 }

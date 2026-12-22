@@ -16,6 +16,28 @@
   color: var(--main-dark);
 }
 
+/* On the lower edge of the ring; the padding makes it easier to hit. */
+.table-stop {
+  position: absolute;
+  top: calc(50% + 64px);
+  left: 50%;
+  z-index: 1;
+  padding: 5px;
+  transform: translate(-50%, -50%);
+}
+
+.table-stop .icon {
+  display: block;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border: 1px solid var(--main);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--main-dark);
+}
+
 .table-code {
   font-size: 25px;
   line-height: 1.15;

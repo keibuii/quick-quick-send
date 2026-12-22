@@ -137,9 +137,6 @@ export const vi = {
   'peer.away': 'Đang mất mạng',
   'peer.nothing': 'Chưa có file nào gửi cho {name}.',
 
-  'pick.what': 'Bạn muốn chọn gì?',
-  'pick.media': 'Ảnh và video',
-  'pick.anyFile': 'File bất kỳ',
   'pick.hint': 'iPhone: chọn qua ứng dụng Tệp để giữ ảnh gốc.',
   'pick.sendCount': 'Gửi {count} file',
   'pick.remove': 'Bỏ {name}',
@@ -229,11 +226,13 @@ export const vi = {
   'end.quota': 'Phòng đã dùng hết dung lượng',
   'end.roomClosed': 'Phòng {code} đã đóng',
   'end.nobodyCame': 'Chưa có ai vào sau {count} phút. Mã và link cũ không dùng được nữa.',
-  'end.hostWasAway': 'Bạn vắng mặt quá {count} phút nên phòng tự đóng.',
+  'end.hostWasAway':
+    'Phòng tự đóng vì bạn vắng mặt quá {count} phút, hoặc máy chủ đã khởi động lại.',
   'end.noReturn': 'Không vào lại được phòng {code}',
   'end.memberWasAway': 'Phòng đã đóng, hoặc bạn vắng mặt quá {count} phút.',
   'end.newRoom': 'Tạo phòng mới',
   'closed.seatLost': 'Bạn đã ra khỏi phòng {code}',
+  'closed.hostWasAway': 'vì bạn vắng mặt quá {count} phút, hoặc máy chủ đã khởi động lại.',
   'closed.wasAway': 'vì bạn vắng mặt quá {count} phút.',
   'closed.filesKept': '{count} file đã nhận vẫn còn trên máy.',
   'closed.viewFiles': 'Xem {count} file',
@@ -272,6 +271,7 @@ export const vi = {
   'error.OTHER': 'Có lỗi xảy ra',
   'error.OTHER.text': 'Hãy thử lại. Nếu vẫn lỗi, tải lại trang.',
 
+  'notice.reconnected': 'Đã kết nối lại',
   'notice.pinWrong': 'Có người nhập sai mã nên không vào được.',
   'notice.pinExhausted': 'Nhập sai mã quá nhiều lần. Giờ chỉ vào được bằng QR hoặc link.',
   'notice.refused': 'Không gửi được {name}: {reason}',

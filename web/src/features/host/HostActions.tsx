@@ -13,18 +13,17 @@ interface HostActionsProps {
   room: RoomState;
   onPick: () => void;
   onShowQr: () => void;
-  onStop: () => void;
 }
 
 /** The one thing to do next: approve someone, stop waiting, invite, or send. */
-export function HostActions({ room, onPick, onShowQr, onStop }: HostActionsProps) {
+export function HostActions({ room, onPick, onShowQr }: HostActionsProps) {
   const candidate = room.peers.find((p) => p.status === 'waiting' && p.online);
   if (candidate !== undefined) {
     return <Approval peer={candidate} />;
   }
   const counting = [...room.outgoing.values()].filter((f) => f.startsAt !== null && !f.stopped);
   if (counting.length > 0) {
-    return <StartNow room={room} files={counting} onStop={onStop} />;
+    return <StartNow room={room} files={counting} />;
   }
   if (room.peers.length === 0) {
     return <InviteActions room={room} onPick={onPick} onShowQr={onShowQr} />;
@@ -32,7 +31,6 @@ export function HostActions({ room, onPick, onShowQr, onStop }: HostActionsProps
   const sending = isSending(room);
   return (
     <div className="actions">
-      {sending && <IconButton icon="close" label={t('stop.title')} onClick={onStop} />}
       <Button icon="plus" quiet={sending} onClick={onPick}>
         {t(sendLabel(room, sending))}
       </Button>
@@ -71,14 +69,8 @@ function Approval({ peer }: { peer: Peer }) {
   );
 }
 
-interface StartNowProps {
-  room: RoomState;
-  files: readonly OutgoingFile[];
-  onStop: () => void;
-}
-
 /** Some accepted; the rest get a little time before sending starts without them. */
-function StartNow({ room, files, onStop }: StartNowProps) {
+function StartNow({ room, files }: { room: RoomState; files: readonly OutgoingFile[] }) {
   const store = useRoomStore();
   const deadline = Math.min(...files.map((f) => f.startsAt ?? Infinity));
   const seconds = useSecondsLeft(deadline);
@@ -93,17 +85,14 @@ function StartNow({ room, files, onStop }: StartNowProps) {
           {formatClock(seconds ?? 0)}
         </Fact>
       </div>
-      <div className="actions">
-        <IconButton icon="close" label={t('stop.title')} onClick={onStop} />
-        <Button icon="send" onClick={() => void store.startNow(files.map((f) => f.info.fileId))}>
-          {t('send.now')}
-        </Button>
-      </div>
+      <Button icon="send" onClick={() => void store.startNow(files.map((f) => f.info.fileId))}>
+        {t('send.now')}
+      </Button>
     </div>
   );
 }
 
-function InviteActions({ room, onPick, onShowQr }: Omit<HostActionsProps, 'onStop'>) {
+function InviteActions({ room, onPick, onShowQr }: HostActionsProps) {
   const { copied, copy } = useCopy();
   const { roomCode, code } = room;
   return (

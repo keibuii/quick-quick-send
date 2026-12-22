@@ -136,9 +136,6 @@ export const en: Messages = {
   'peer.away': 'Connection lost',
   'peer.nothing': 'No files for {name} yet.',
 
-  'pick.what': 'What do you want to choose?',
-  'pick.media': 'Photos and videos',
-  'pick.anyFile': 'Any file',
   'pick.hint': 'iPhone: choose through the Files app to keep original photos.',
   'pick.sendCount': 'Send {count} file | Send {count} files',
   'pick.remove': 'Remove {name}',
@@ -233,12 +230,14 @@ export const en: Messages = {
   'end.nobodyCame':
     'Nobody joined within {count} minute. The old code and link no longer work. | Nobody joined within {count} minutes. The old code and link no longer work.',
   'end.hostWasAway':
-    'The room closed because you were away for more than {count} minute. | The room closed because you were away for more than {count} minutes.',
+    'You were away for more than {count} minute, or the server restarted. | You were away for more than {count} minutes, or the server restarted.',
   'end.noReturn': 'You cannot go back to room {code}',
   'end.memberWasAway':
     'The room has closed, or you were away for more than {count} minute. | The room has closed, or you were away for more than {count} minutes.',
   'end.newRoom': 'Create a new room',
   'closed.seatLost': 'You are no longer in room {code}',
+  'closed.hostWasAway':
+    'because you were away for more than {count} minute, or the server restarted. | because you were away for more than {count} minutes, or the server restarted.',
   'closed.wasAway':
     'because you were away for more than {count} minute. | because you were away for more than {count} minutes.',
   'closed.filesKept':
@@ -279,6 +278,7 @@ export const en: Messages = {
   'error.OTHER': 'Something went wrong',
   'error.OTHER.text': 'Try again. If it keeps failing, reload the page.',
 
+  'notice.reconnected': 'Connected again',
   'notice.pinWrong': 'Someone typed a wrong code and could not join.',
   'notice.pinExhausted': 'Too many wrong codes. People can now join only by QR or link.',
   'notice.refused': 'Could not send {name}: {reason}',

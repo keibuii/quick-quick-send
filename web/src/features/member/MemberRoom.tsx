@@ -25,16 +25,15 @@ import { TransferLine } from '../room/TransferLine';
 import { useSecondsLeft } from '../room/use-now';
 import { useTimeLeft } from '../room/use-time-left';
 import { PickScreen } from '../send/PickScreen';
+import { pickFiles } from '../send/pick-files';
 import { ReselectScreen } from '../send/ReselectScreen';
 import { StopSendingSheet } from '../send/StopSendingSheet';
-import { useFilePicker } from '../send/use-file-picker';
 import { useSettings } from '../settings/context';
 import './member.css';
 
 export function MemberRoom({ room }: { room: RoomState }) {
   const [leaving, setLeaving] = useState(false);
   const [picked, setPicked] = useState<File[] | null>(null);
-  const { pick, chooser } = useFilePicker(setPicked);
   const offers = offeredFiles(room);
   const closePicker = () => {
     setPicked(null);
@@ -63,8 +62,12 @@ export function MemberRoom({ room }: { room: RoomState }) {
         />
       </Header>
       <MemberNotes room={room} />
-      <MemberBody room={room} onSend={pick} />
-      {chooser}
+      <MemberBody
+        room={room}
+        onSend={() => {
+          pickFiles(setPicked);
+        }}
+      />
       {leaving && (
         <LeaveSheet
           room={room}
