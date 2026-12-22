@@ -32,7 +32,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: deploy/docker/ci-image.sh build web linux/amd64,linux/arm64
 
-  # `latest` moves only when every image exists, so a server never gets half an update.
+  # `latest` moves only when every image exists, so a server never gets half an update,
+  # and not for a release candidate (a tag with a hyphen, v1.2.0-rc.1), only `rc` does.
   publish:
     needs: [relay, web]
     runs-on: ubuntu-24.04
