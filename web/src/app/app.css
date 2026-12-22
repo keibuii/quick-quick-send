@@ -108,14 +108,23 @@ strong {
   }
 }
 
+/* Below the header: at the bottom they would cover the next step's buttons. */
 .toasts {
+  --header-end: 62px;
+
   position: fixed;
-  z-index: 1;
-  inset: auto 0 calc(84px + env(safe-area-inset-bottom));
+  z-index: 2;
+  inset: calc(var(--header-end) + 8px + env(safe-area-inset-top)) 0 auto;
   display: grid;
   gap: 8px;
   width: min(100% - 32px, var(--column));
   margin: auto;
+}
+
+@media (min-width: 600px) and (min-height: 800px) {
+  .toasts {
+    --header-end: 92px;
+  }
 }
 
 .toast {

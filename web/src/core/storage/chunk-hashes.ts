@@ -38,6 +38,11 @@ export class ChunkHashes {
     this.known.set(index, digest);
   }
 
+  /** Whether chunk `index` was ever encrypted, so that `check` can tell files apart. */
+  async knows(index: number): Promise<boolean> {
+    return this.known.has(index) || (await this.load(index)) !== undefined;
+  }
+
   private load(index: number): Promise<Bytes | undefined> {
     return inTransaction(this.db, STORES.chunkHashes, 'readonly', (tx) => {
       const request = tx.objectStore(STORES.chunkHashes).get([this.fileId, index]);

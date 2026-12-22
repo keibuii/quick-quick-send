@@ -2,7 +2,7 @@ import { t } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { Fact, Ring } from '../../ui/layout';
 import { initial, seatColor } from '../room/colors';
-import { peerProgress, percent, sendProgress, type Progress } from '../room/progress';
+import { isSending, peerProgress, percent, sendProgress, type Progress } from '../room/progress';
 import type { Peer, RoomState } from '../room/state';
 import './round-table.css';
 
@@ -20,10 +20,11 @@ function seatPosition(seat: number, seats: number) {
 interface RoundTableProps {
   room: RoomState;
   onOpenPeer: (peerId: number) => void;
+  onStop: () => void;
 }
 
 /** The room as the host sees it: this device in the middle, members around it. */
-export function RoundTable({ room, onOpenPeer }: RoundTableProps) {
+export function RoundTable({ room, onOpenPeer, onStop }: RoundTableProps) {
   const seats = room.limits?.max_receivers ?? DEFAULT_SEATS;
   const total = sendProgress(room);
   return (
@@ -31,6 +32,17 @@ export function RoundTable({ room, onOpenPeer }: RoundTableProps) {
       <Ring className="table-top" percent={percent(total)}>
         {total.files === 0 ? <RoomCode room={room} /> : <Total progress={total} />}
       </Ring>
+      {isSending(room) && (
+        <button
+          type="button"
+          className="table-stop"
+          aria-label={t('stop.title')}
+          title={t('stop.title')}
+          onClick={onStop}
+        >
+          <Icon name="close" />
+        </button>
+      )}
       <ul>
         {Array.from({ length: seats }, (_, seat) => {
           const peer = room.peers.find((p) => p.seat === seat);

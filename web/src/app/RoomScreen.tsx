@@ -8,12 +8,13 @@ import { useRoomStore } from '../features/room/context';
 import { errorText } from '../features/room/errors';
 import { LeaveSheet } from '../features/room/LeaveSheet';
 import { Notices } from '../features/room/Notices';
-import { receiveProgress } from '../features/room/progress';
+import { isReceiving, isSending, receiveProgress } from '../features/room/progress';
 import { RoomEnded } from '../features/room/RoomEnded';
 import type { RoomEnd, RoomState } from '../features/room/state';
 import { t } from '../lib/i18n';
 import { Button } from '../ui/controls';
 import { Note } from '../ui/layout';
+import { useNoPullToRefresh } from './use-no-pull-to-refresh';
 
 export function RoomScreen({ room }: { room: RoomState }) {
   const [leaving, setLeaving] = useState(false);
@@ -21,6 +22,7 @@ export function RoomScreen({ room }: { room: RoomState }) {
   useStayOnPage(open, () => {
     setLeaving(true);
   });
+  useNoPullToRefresh(open && (isSending(room) || isReceiving(room)));
   if (!open) {
     return <EndedScreen room={room} />;
   }

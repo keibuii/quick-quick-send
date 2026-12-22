@@ -126,6 +126,8 @@ export class SenderEngine {
         await this.accept(peerId);
       }
     }
+    // Targets that have not answered yet are part of the picture too.
+    this.report();
   }
 
   /**

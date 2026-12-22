@@ -162,10 +162,15 @@ export const en: Messages = {
 
   'send.waitingFor': 'Waiting for {names}',
   'send.now': 'Send now',
-  'send.more': 'Send more',
+  'send.files': 'Send files',
   'send.toHost': 'Send files to the host',
   'send.toHostProgress': 'Sending to the host',
   'send.toHostDone': 'The host has received',
+  'stop.title': 'Stop sending',
+  'stop.text': 'Whoever has a complete file keeps it. Unfinished ones are deleted.',
+  'stop.one': 'Stop sending {name}',
+  'stop.all': 'Stop sending {count} file | Stop sending {count} files',
+  'stop.keep': 'Keep sending',
   'reselect.title': 'Choose {count} file again | Choose {count} files again',
   'reselect.text':
     'The page was reloaded, so the app can no longer open these files. What was sent is kept.',
@@ -225,12 +230,14 @@ export const en: Messages = {
   'end.nobodyCame':
     'Nobody joined within {count} minute. The old code and link no longer work. | Nobody joined within {count} minutes. The old code and link no longer work.',
   'end.hostWasAway':
-    'The room closed because you were away for more than {count} minute. | The room closed because you were away for more than {count} minutes.',
+    'You were away for more than {count} minute, or the server restarted. | You were away for more than {count} minutes, or the server restarted.',
   'end.noReturn': 'You cannot go back to room {code}',
   'end.memberWasAway':
     'The room has closed, or you were away for more than {count} minute. | The room has closed, or you were away for more than {count} minutes.',
   'end.newRoom': 'Create a new room',
   'closed.seatLost': 'You are no longer in room {code}',
+  'closed.hostWasAway':
+    'because you were away for more than {count} minute, or the server restarted. | because you were away for more than {count} minutes, or the server restarted.',
   'closed.wasAway':
     'because you were away for more than {count} minute. | because you were away for more than {count} minutes.',
   'closed.filesKept':
@@ -271,6 +278,7 @@ export const en: Messages = {
   'error.OTHER': 'Something went wrong',
   'error.OTHER.text': 'Try again. If it keeps failing, reload the page.',
 
+  'notice.reconnected': 'Connected again',
   'notice.pinWrong': 'Someone typed a wrong code and could not join.',
   'notice.pinExhausted': 'Too many wrong codes. People can now join only by QR or link.',
   'notice.refused': 'Could not send {name}: {reason}',

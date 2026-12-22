@@ -10,8 +10,12 @@ import { browserStorage, SettingsStore } from '../lib/settings';
 import '../ui/ui.css';
 import { startTransferWorker } from '../workers/start';
 import { App } from './App';
+import { ConnectingScreen } from './ConnectingScreen';
 import './app.css';
 import { RELAY_ORIGIN } from './config';
+
+/** A quick answer needs no waiting screen, which would only flash. */
+const WAIT_BEFORE_NOTE_MS = 300;
 
 /** Takes the secret out of the address bar, where it could be seen or shared by accident. */
 function takeRoomLink(): RoomTarget | null {
@@ -35,8 +39,14 @@ async function start(root: HTMLElement): Promise<void> {
   };
   syncLanguage();
   settings.subscribe(syncLanguage);
+  const app = createRoot(root);
+  // Asking about a saved room takes seconds when the relay does not answer.
+  const waiting = setTimeout(() => {
+    app.render(<ConnectingScreen />);
+  }, WAIT_BEFORE_NOTE_MS);
   const found = await rooms.savedRoom();
-  createRoot(root).render(
+  clearTimeout(waiting);
+  app.render(
     <StrictMode>
       <SettingsContext value={{ store: settings, defaultName }}>
         <RoomStoreContext value={rooms}>

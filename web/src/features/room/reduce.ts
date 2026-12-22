@@ -14,7 +14,7 @@ export function reduce(state: RoomState, event: RoomEvent, now: number): RoomSta
     case 'joined':
       // `host_away` follows if the host is not there.
       return {
-        ...state,
+        ...(event.reconnect ? withReconnected(state) : state),
         connected: true,
         joined: true,
         limits: event.limits,
@@ -65,7 +65,13 @@ export function reduce(state: RoomState, event: RoomEvent, now: number): RoomSta
   }
 }
 
-/** For a device that was in the room, the relay no longer knowing it means it was away too long. */
+/** Says so once, however often the connection came and went. */
+function withReconnected(state: RoomState): RoomState {
+  const notices = state.notices.filter((n) => n.kind !== 'reconnected');
+  return withNotice({ ...state, notices }, { kind: 'reconnected' });
+}
+
+/** For a device that was in the room, the relay no longer knowing it means it was away too long, or the relay restarted. */
 function refusal(state: RoomState, code: ErrorCode, now: number): RoomEnd {
   const wasInside = state.joined || state.approval === 'approved';
   if (code !== 'PROTOCOL_VIOLATION' || !wasInside) {

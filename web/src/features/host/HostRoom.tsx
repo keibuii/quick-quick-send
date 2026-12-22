@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { formatBytes } from '../../lib/format-bytes';
 import { formatTimeOfDay } from '../../lib/format-time';
@@ -13,6 +13,7 @@ import type { RoomState } from '../room/state';
 import { PickScreen } from '../send/PickScreen';
 import { pickFiles } from '../send/pick-files';
 import { ReselectScreen } from '../send/ReselectScreen';
+import { StopSendingSheet } from '../send/StopSendingSheet';
 import { useSettings } from '../settings/context';
 import { HostActions } from './HostActions';
 import { IncomingFiles } from './IncomingFiles';
@@ -24,7 +25,7 @@ import { RoomSettingsSheet } from './RoomSettingsSheet';
 import { RoundTable } from './RoundTable';
 
 type Open =
-  | { kind: 'qr' | 'settings' | 'invite' | 'leave' | 'keepOpen' }
+  | { kind: 'qr' | 'settings' | 'invite' | 'leave' | 'keepOpen' | 'stop' }
   | { kind: 'peer'; peerId: number }
   | null;
 
@@ -32,12 +33,9 @@ export function HostRoom({ room }: { room: RoomState }) {
   const [open, setOpen] = useState<Open>(null);
   const [picked, setPicked] = useState<File[] | null>(null);
   const [warned, setWarned] = useState(false);
-  const close = () => {
+  const close = useCallback(() => {
     setOpen(null);
-  };
-  const pick = () => {
-    pickFiles(setPicked);
-  };
+  }, []);
   if (picked !== null) {
     return (
       <PickScreen
@@ -83,13 +81,18 @@ export function HostRoom({ room }: { room: RoomState }) {
         onOpenPeer={(peerId) => {
           setOpen({ kind: 'peer', peerId });
         }}
+        onStop={() => {
+          setOpen({ kind: 'stop' });
+        }}
       />
       <OpenUntil room={room} />
       <Spacer />
       <IncomingFiles room={room} />
       <HostActions
         room={room}
-        onPick={pick}
+        onPick={() => {
+          pickFiles(setPicked);
+        }}
         onShowQr={() => {
           setOpen({ kind: 'qr' });
         }}
@@ -153,6 +156,8 @@ function OpenSheet({ room, open, setOpen, onClose }: OpenSheetProps) {
       return <InviteSheet room={room} onClose={onClose} />;
     case 'leave':
       return <LeaveSheet room={room} onClose={onClose} />;
+    case 'stop':
+      return <StopSendingSheet room={room} onClose={onClose} />;
     case 'keepOpen':
       return <KeepOpenSheet onClose={onClose} />;
     case 'settings':

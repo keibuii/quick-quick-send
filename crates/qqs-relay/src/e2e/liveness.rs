@@ -98,3 +98,30 @@ async fn the_relay_pings_websocket_clients() {
         "no ping before idle_timeout: {first:?}"
     );
 }
+
+/// A phone that stops reading mid-file (screen off, app killed) is let go
+/// after `stall_timeout`, with more chunks still waiting behind the one it did
+/// not take. One worker thread, as in production: a room that spins on the
+/// dead connection would take the whole relay with it.
+#[tokio::test]
+async fn a_receiver_that_stops_reading_does_not_hang_the_relay() {
+    let relay = Relay::start(&[
+        ("QQS_CAPACITY__LAG_TIMEOUT", "200ms"),
+        ("QQS_CAPACITY__STALL_TIMEOUT", "1s"),
+    ])
+    .await;
+    let mut room = Room::open(&relay, 1, plan(16 << 20)).await;
+    let _stuck = room.members.remove(0);
+    let mut host = room.host;
+    let _sending = tokio::spawn(async move { host.send_file(0.0).await });
+
+    let start = tokio::time::Instant::now();
+    while relay.metric("qqs_connections").await > 1 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the stuck connection is still open"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(start.elapsed() >= Duration::from_secs(1), "never held back");
+}

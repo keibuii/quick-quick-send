@@ -25,6 +25,10 @@ export function isIos(info: BrowserInfo): boolean {
   return ['iPhone', 'iPad'].includes(deviceKind(info));
 }
 
+export function isAndroid(info: BrowserInfo): boolean {
+  return deviceKind(info) === 'Android';
+}
+
 /** Phones and tablets stop a page that is not on screen; computers rarely do. */
 export function isMobile(info: BrowserInfo): boolean {
   return ['iPhone', 'iPad', 'Android'].includes(deviceKind(info));

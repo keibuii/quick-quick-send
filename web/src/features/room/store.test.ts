@@ -48,6 +48,36 @@ function fakeWorker(replies: Partial<Record<CommandName, unknown>> = {}) {
 }
 
 describe('RoomStore', () => {
+  it('shows files as stopped at once, even while the worker cannot tell anyone', async () => {
+    const { store, emit, calls } = fakeWorker({
+      create_room: CREATED,
+      cancel_file: new Promise(() => undefined),
+    });
+    await store.create();
+    emit({ type: 'file_announced', file: file('a'), targets: [2] });
+    emit({ type: 'file_announced', file: file('b'), targets: [2] });
+    void store.dropFiles([id('a'), id('b')]);
+    expect([...(store.get()?.outgoing.values() ?? [])].map((f) => f.stopped)).toEqual([true, true]);
+    expect(calls.filter(([name]) => name === 'cancel_file')).toHaveLength(2);
+  });
+
+  it('counts picked files that match none, not files left to pick', async () => {
+    const wrong = new File(['x'], 'x');
+    const right = new File(['a'], 'a');
+    const { store, emit } = fakeWorker({ create_room: CREATED, reattach_file: ok(true) });
+    await store.create();
+    emit({ type: 'file_needs_source', file: file('a') });
+    emit({ type: 'file_needs_source', file: file('b') });
+    expect(await store.reattach([id('a'), id('b')], [right])).toBe(0);
+    expect([...(store.get()?.outgoing.values() ?? [])].map((f) => f.needsSource)).toEqual([
+      false,
+      true,
+    ]);
+    const refusing = fakeWorker({ create_room: CREATED, reattach_file: ok(false) });
+    await refusing.store.create();
+    expect(await refusing.store.reattach([id('b')], [wrong])).toBe(1);
+  });
+
   it('keeps events that arrive before the room is open', async () => {
     const worker = fakeWorker({ resume_room: ok({ role: 'host', code: CODE }) });
     worker.emitDuringNextCall(peerJoined(2, 'Lan'), { type: 'peer_approved', peerId: 2 });

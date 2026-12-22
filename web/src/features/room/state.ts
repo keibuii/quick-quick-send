@@ -48,7 +48,7 @@ export interface Invite extends InviteLink {
 }
 
 export type Notice =
-  | { kind: 'pin_wrong' | 'pin_exhausted' }
+  | { kind: 'pin_wrong' | 'pin_exhausted' | 'reconnected' }
   | { kind: 'refused'; name: string; code: ErrorCode }
   | { kind: 'failed'; name: string; reason: FileFailure }
   | { kind: 'relay'; code: ErrorCode };

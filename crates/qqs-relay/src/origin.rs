@@ -1,8 +1,10 @@
 //! `server.allowed_origins`: which web origins may use the relay (REST, WS, WT).
 //!
 //! A request without `Origin` is refused: browsers always send it on CORS
-//! requests, WebSocket upgrades and WebTransport sessions, so its absence means
-//! a non-browser client or a stripped request, neither of which the PWA produces.
+//! requests, POSTs, WebSocket upgrades and WebTransport sessions, so its absence
+//! means a non-browser client or a stripped request, neither of which the PWA
+//! produces. The exception is a REST GET, which carries none when the page and
+//! the relay share one origin (`http/origin.rs`).
 
 use std::sync::Arc;
 

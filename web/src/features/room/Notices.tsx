@@ -7,6 +7,8 @@ import { errorText } from './errors';
 import type { Notice, RoomState } from './state';
 
 const SHOWN_MS = 8000;
+/** Good news needs no action. */
+const RECONNECTED_SHOWN_MS = 4000;
 
 export function Notices({ notices }: Pick<RoomState, 'notices'>) {
   return (
@@ -20,15 +22,18 @@ export function Notices({ notices }: Pick<RoomState, 'notices'>) {
 
 function Toast({ notice }: { notice: Notice & { id: number } }) {
   const store = useRoomStore();
-  const { id } = notice;
+  const { id, kind } = notice;
   useEffect(() => {
-    const timer = setTimeout(() => {
-      store.dismissNotice(id);
-    }, SHOWN_MS);
+    const timer = setTimeout(
+      () => {
+        store.dismissNotice(id);
+      },
+      kind === 'reconnected' ? RECONNECTED_SHOWN_MS : SHOWN_MS,
+    );
     return () => {
       clearTimeout(timer);
     };
-  }, [store, id]);
+  }, [store, id, kind]);
   return (
     <div className="toast">
       <span className="grow">{noticeText(notice)}</span>
@@ -49,6 +54,8 @@ function noticeText(notice: Notice): string {
       return t('notice.pinWrong');
     case 'pin_exhausted':
       return t('notice.pinExhausted');
+    case 'reconnected':
+      return t('notice.reconnected');
     case 'refused':
       return t('notice.refused', { name: notice.name, reason: t(errorText(notice.code).title) });
     case 'failed':

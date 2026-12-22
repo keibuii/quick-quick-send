@@ -149,7 +149,13 @@ impl Outbound {
 
     /// Queues a data frame if it fits in the byte budget. An empty queue always
     /// accepts one frame so a frame larger than `limit` cannot block forever.
+    ///
+    /// A closed connection reports `Closed` even while its writer is stuck in a
+    /// write: were it `Full`, the room would wait for a queue that never drains.
     pub fn try_push_data(&self, frame: Bytes) -> Result<(), PushError> {
+        if self.is_closed() {
+            return Err(PushError::Closed);
+        }
         let len = frame.len();
         let queued = self.queued.load(Ordering::Acquire);
         if queued > 0 && queued + len > self.limit {
@@ -196,6 +202,12 @@ impl Outbound {
         self.shutdown.requested().await;
     }
 
+    /// Whether [`try_push_data`](Self::try_push_data) would take `len` bytes now.
+    fn has_room(&self, len: usize) -> bool {
+        let queued = self.queued_bytes();
+        self.data.capacity() > 0 && (queued == 0 || queued + len <= self.limit)
+    }
+
     /// Waits until `len` more bytes fit, the peer closes, or `timeout` passes.
     /// Returns `true` if there is room now.
     pub async fn wait_for_room(&self, len: usize, timeout: Duration) -> bool {
@@ -204,12 +216,11 @@ impl Outbound {
             let notified = self.drained.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            let queued = self.queued_bytes();
-            if queued == 0 || queued + len <= self.limit {
-                return true;
-            }
             if self.is_closed() {
                 return false;
+            }
+            if self.has_room(len) {
+                return true;
             }
             if tokio::time::timeout_at(deadline, notified).await.is_err() {
                 return false;
@@ -338,5 +349,31 @@ mod tests {
         };
         rx.written(b.len());
         assert!(waiter.await.unwrap());
+    }
+
+    /// The writer may still be stuck in a write when the room gives up on it.
+    #[tokio::test]
+    async fn a_closed_queue_takes_no_more_data() {
+        let (out, _rx) = channel(8);
+        out.try_push_data(Bytes::from_static(&[0; 8])).unwrap();
+        out.close();
+        assert_eq!(
+            out.try_push_data(Bytes::from_static(&[0; 4])),
+            Err(PushError::Closed)
+        );
+    }
+
+    /// "Room" must mean that a push succeeds, or whoever waits would spin.
+    #[tokio::test]
+    async fn no_room_while_every_frame_slot_is_taken() {
+        let (out, _rx) = channel(DATA_CAPACITY * 2);
+        for _ in 0..DATA_CAPACITY {
+            out.try_push_data(Bytes::from_static(&[0; 1])).unwrap();
+        }
+        assert_eq!(
+            out.try_push_data(Bytes::from_static(&[0; 1])),
+            Err(PushError::Full)
+        );
+        assert!(!out.wait_for_room(1, Duration::from_millis(20)).await);
     }
 }

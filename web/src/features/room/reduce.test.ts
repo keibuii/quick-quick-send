@@ -90,6 +90,17 @@ describe('a member', () => {
     expect(room.end).toEqual({ kind: 'wrong_code' });
   });
 
+  it('says once that the connection is back', () => {
+    const joined = (reconnect: boolean) =>
+      ({ type: 'joined', peerId: 1, limits: LIMITS, sendPolicy: 'host_only', reconnect }) as const;
+    const first = after(hostRoom(), joined(false));
+    expect(first.notices).toEqual([]);
+    const lost = { type: 'connection', state: 'waiting' } as const;
+    const back = after(first, lost, joined(true), lost, joined(true));
+    expect(back.connected).toBe(true);
+    expect(back.notices.map((n) => n.kind)).toEqual(['reconnected']);
+  });
+
   describe('that closes while somebody is away or awaited', () => {
     const joined = {
       type: 'joined',

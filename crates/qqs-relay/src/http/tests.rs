@@ -93,16 +93,33 @@ async fn limits_are_served_to_allowed_origins_with_cors() {
     assert_eq!(body["protocol_versions"], json!([PROTOCOL_VERSION]));
 }
 
+/// Browsers send no `Origin` on a GET to the page's own origin, which is how
+/// the web app is deployed.
 #[tokio::test]
-async fn foreign_or_missing_origin_is_refused() {
+async fn limits_are_served_to_the_relays_own_origin() {
+    let response = send(&app(&config(&[])), get("/api/v1/limits", None)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers();
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+    assert_eq!(headers[header::VARY], "Origin");
+}
+
+#[tokio::test]
+async fn foreign_origins_are_refused_and_only_reads_may_leave_it_out() {
+    const EVIL: Option<&str> = Some("https://evil.example.com");
     let app = app(&config(&[]));
-    for origin in [None, Some("https://evil.example.com")] {
-        let response = send(&app, get("/api/v1/limits", origin)).await;
+    let refused = [
+        get("/api/v1/limits", EVIL),
+        post_room(EVIL, "{}"),
+        post_room(None, "{}"),
+        get("/v1/ws", EVIL),
+        get("/v1/ws", None),
+    ];
+    for request in refused {
+        let response = send(&app, request).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(json_body(response).await["code"], "ORIGIN_NOT_ALLOWED");
     }
-    let response = send(&app, get("/v1/ws", Some("https://evil.example.com"))).await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

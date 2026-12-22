@@ -74,16 +74,17 @@ interface Transport {
 
 Ứng dụng có ba lối vào: **Tạo phòng**, **Quét QR**, **Nhập mã**; mở link mời thì vào thẳng bước xác nhận. Mockup đã duyệt ngày 2026-12-18 (bàn tròn, màu chính `#00796b`, nền trắng, chưa có chế độ tối).
 
-**Host:** Tạo phòng → bàn tròn 5 chỗ, mã chung `4821-913507` ở giữa, nút **Hiện QR** / **Chép link** → thành viên vào hiện ở một chỗ, thẻ duyệt hiện SAS → **Chọn file** (bỏ file vượt `limits` và nói rõ lý do) → **Gửi** → vòng giữa là phần đã gửi (% và số file), vòng mỗi người là phần người đó đã nhận; **Gửi luôn** để không chờ người chưa trả lời. Cài đặt phòng: khóa phòng, bật / tắt mã chung, **Mời riêng** (tên → link, tự duyệt mặc định tắt), đóng phòng. Bấm vào một người để xem chi tiết hoặc mời ra. File thành viên gửi tới mở bảng Nhận / Từ chối.
+**Host:** Tạo phòng → bàn tròn 5 chỗ, mã chung `4821-913507` ở giữa, nút **Hiện QR** / **Chép link** → thành viên vào hiện ở một chỗ, thẻ duyệt hiện SAS → **Chọn file** (bỏ file vượt `limits` và nói rõ lý do) → **Gửi** → vòng giữa là phần đã gửi (% và số file), vòng mỗi người là phần người đó đã nhận; **Gửi luôn** để không chờ người chưa trả lời; nút **×** ở mép dưới vòng giữa để hủy từng file hoặc tất cả. Cài đặt phòng: khóa phòng, bật / tắt mã chung, **Mời riêng** (tên → link, tự duyệt mặc định tắt), đóng phòng. Bấm vào một người để xem chi tiết hoặc mời ra. File thành viên gửi tới mở bảng Nhận / Từ chối.
 
-**Thành viên:** Nhập mã / quét QR / mở link → xác nhận tên máy → SAS thật to, chờ host duyệt → danh sách file (tick chọn, hiện dung lượng trống) → tiến độ → Lưu. Nút **Gửi file cho chủ phòng** chỉ hiện khi `send_policy = host_and_members`.
+**Thành viên:** Nhập mã / quét QR / mở link → xác nhận tên máy → SAS thật to, chờ host duyệt → danh sách file (tick chọn, hiện dung lượng trống) → tiến độ → Lưu. Nút **Gửi file cho chủ phòng** chỉ hiện khi `send_policy = host_and_members`; đang gửi thì có nút **×** cạnh dòng tiến độ để hủy từng file hoặc tất cả.
 
 * Tiến độ đếm **file**, không đếm ảnh: `24/48`.
 * Link được đọc xong thì phần `#secret` bị xóa khỏi thanh địa chỉ.
 * Mở link phòng khác khi đang ở một phòng → hỏi ở lại hay rời để vào phòng mới (§2: một phòng tại một thời điểm).
 * Trình duyệt trong Zalo / Messenger / Instagram / Line thường không lưu được file → nhắc mở bằng Safari / Chrome, vẫn cho tiếp tục.
 * Tải lại trang: trang đầu hiện **Quay lại phòng**. Thành viên nhận tiếp ngay; host phải chọn lại file đang gửi dở (trình duyệt không cho mở lại file), file khác nội dung bị từ chối.
-* Lúc mở app, nếu có phòng đã lưu thì hỏi relay `POST /rooms/{code}/seat` (chờ tối đa 3 s). Chỗ không còn → xóa phiên, hiện trang đầu kèm dòng báo: host biết phòng đã đóng vì vắng mặt quá `disconnect_grace`, thành viên thấy số file đã nhận và nút xem file. Không hỏi được (mất mạng) → vẫn hiện **Quay lại phòng**.
+* Lúc mở app, nếu có phòng đã lưu thì hỏi relay `POST /rooms/{code}/seat` (chờ tối đa 3 s). Chỗ không còn → xóa phiên, hiện trang đầu kèm dòng báo: host biết phòng đã đóng vì vắng mặt quá `disconnect_grace` hoặc vì relay khởi động lại (phòng chỉ nằm trong RAM, app không phân biệt được hai trường hợp), thành viên thấy số file đã nhận và nút xem file. Không hỏi được (mất mạng) → vẫn hiện **Quay lại phòng**. Trong lúc chờ trả lời thì hiện "Đang kết nối", không để màn hình trắng.
+* Đang trong phòng mà mất mạng: hiện "Mất mạng, đang nối lại"; nối lại xong thì báo "Đã kết nối lại" vài giây.
 * Phòng chưa có ai vào: host thấy "Chờ người vào đến HH:MM" (`idle_seconds_left`); hết giờ, hoặc bị từ chối khi quay lại (`PROTOCOL_VIOLATION`), thì màn kết thúc nói rõ lý do và có nút **Tạo phòng mới**. Số phút luôn lấy từ `limits`.
 * Thành viên thấy "Chủ phòng", chưa thấy tên host: relay chưa gửi tên host.
 * Lưu file: xem bên dưới.
@@ -106,7 +107,8 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 1. Lần gửi đầu tiên trong phòng: một bảng giải thích, phải bấm **Đã hiểu**.
 2. Suốt lúc gửi / nhận: dòng "Đang gửi, đừng chuyển app hay tắt màn hình" luôn hiện. Trên máy tính đổi thành "đừng đóng tab này".
 3. Quay lại app: báo vừa tạm dừng và đang chạy tiếp.
-4. Wake Lock giữ màn hình sáng khi đang truyền (tắt được trong cài đặt); xin lại mỗi khi trang hiện trở lại vì trình duyệt tự nhả khi trang bị ẩn.
+4. Chặn thao tác kéo xuống để tải lại trang, vì tải lại làm đứt lượt gửi và phải chọn lại file. Android chỉ cần `overscroll-behavior-y`; Safari bỏ qua thuộc tính này ([WebKit 275947](https://bugs.webkit.org/show_bug.cgi?id=275947)) nên app tự chặn thao tác chạm. Không truyền thì vẫn kéo để tải lại được.
+5. Wake Lock giữ màn hình sáng khi đang truyền (tắt được trong cài đặt); xin lại mỗi khi trang hiện trở lại vì trình duyệt tự nhả khi trang bị ẩn.
 
 **Tên máy:** mặc định là loại máy ("iPhone", "Mac") hoặc tên model trên Android, vì trình duyệt không cho đọc tên người dùng đặt. Máy trùng tên trong phòng được đánh số ở phía host ("iPhone 2").
 
@@ -140,7 +142,7 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 * **Ảnh: hệ điều hành có thể sửa file trước khi trình duyệt đọc** (đã đo, [spike 0.4](../plan/spikes/2026-12-17-pake-and-photos.md)). App chỉ cam kết được *giữ nguyên từng byte của file trình duyệt nhận được* (kiểm bằng SHA-256 đầu-cuối):
   * **iOS, chọn từ Thư viện ảnh:** ảnh HEIC bị **chuyển sang JPEG** (giữ vị trí). **Chọn qua Tệp** thì nhận **HEIC gốc, đủ GPS**.
   * **Android (Chrome và Firefox):** chọn từ thư viện hay Files đều nhận file đã bị **xoá toạ độ GPS** (ghi đè về 0, giữ kích thước) — cơ chế `ACCESS_MEDIA_LOCATION` của Android, web app không xin được quyền này.
-  * Hướng xử lý: không đặt `accept` cho input chọn file; UI gợi ý "Muốn gửi ảnh gốc trên iPhone: chọn qua **Tệp**"; nói rõ trong trợ giúp rằng Android có thể bỏ vị trí khỏi ảnh. Video và file khác không bị ảnh hưởng.
+  * Hướng xử lý: không đặt `accept` cho input chọn file, trừ Android: ở đó hộp chọn không lọc có thể thiếu bộ sưu tập (Firefox chỉ hiện máy ảnh, máy quay và Files), nên nút chọn file đặt `accept="image/*,video/*"` để mở thẳng bộ chọn ảnh. Đổi lại, trên Android **không chọn được file loại khác** (PDF, zip...), và bộ chọn ảnh có thể thay tên file bằng mã số; UI gợi ý "Muốn gửi ảnh gốc trên iPhone: chọn qua **Tệp**"; nói rõ trong trợ giúp rằng Android có thể bỏ vị trí khỏi ảnh. Video và file khác không bị ảnh hưởng.
 * **iOS PWA chạy nền:** kết nối bị treo gần như ngay khi chuyển app → bù chunk / resume là bắt buộc; hiển thị cảnh báo "giữ màn hình mở" + Wake Lock. Đặc biệt quan trọng khi **host là iPhone**: host vào nền thì cả phòng dừng.
 * **Lưu trên iOS:** không có `showSaveFilePicker`; quota OPFS hạn chế → kiểm tra dung lượng trước khi `FILE_ACCEPT`.
 * **`lastModified`** của file không được giữ khi tải về (giới hạn trình duyệt) — nội dung byte và EXIF vẫn nguyên vẹn.
