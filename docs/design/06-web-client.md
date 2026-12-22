@@ -107,7 +107,8 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 1. Lần gửi đầu tiên trong phòng: một bảng giải thích, phải bấm **Đã hiểu**.
 2. Suốt lúc gửi / nhận: dòng "Đang gửi, đừng chuyển app hay tắt màn hình" luôn hiện. Trên máy tính đổi thành "đừng đóng tab này".
 3. Quay lại app: báo vừa tạm dừng và đang chạy tiếp.
-4. Wake Lock giữ màn hình sáng khi đang truyền (tắt được trong cài đặt); xin lại mỗi khi trang hiện trở lại vì trình duyệt tự nhả khi trang bị ẩn.
+4. Chặn thao tác kéo xuống để tải lại trang, vì tải lại làm đứt lượt gửi và phải chọn lại file. Android chỉ cần `overscroll-behavior-y`; Safari bỏ qua thuộc tính này ([WebKit 275947](https://bugs.webkit.org/show_bug.cgi?id=275947)) nên app tự chặn thao tác chạm. Không truyền thì vẫn kéo để tải lại được.
+5. Wake Lock giữ màn hình sáng khi đang truyền (tắt được trong cài đặt); xin lại mỗi khi trang hiện trở lại vì trình duyệt tự nhả khi trang bị ẩn.
 
 **Tên máy:** mặc định là loại máy ("iPhone", "Mac") hoặc tên model trên Android, vì trình duyệt không cho đọc tên người dùng đặt. Máy trùng tên trong phòng được đánh số ở phía host ("iPhone 2").
 
