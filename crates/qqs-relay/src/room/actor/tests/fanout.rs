@@ -119,3 +119,24 @@ async fn kicking_a_stuck_subscriber_takes_effect_at_once() {
     drop(commands);
     room.await.expect("room ends");
 }
+
+/// Chunks behind the one that got a stuck subscriber dropped must not wait
+/// for it again: its connection is closed but not gone yet, and waiting on a
+/// closed queue returns at once, so the room would spin and starve the relay.
+#[tokio::test(start_paused = true)]
+async fn chunks_behind_a_dropped_subscriber_do_not_wait_for_it() {
+    let mut actor = actor();
+    let (_host, member) = host_and_member(&mut actor).await;
+    let two_chunks = announce_file(FILE, 2048, vec![member.peer_id]);
+    actor.on_frame(HOST, two_chunks).await;
+    actor.on_frame(HOST, key_wrap(member.peer_id)).await;
+    stall(&member);
+    actor.on_frame(HOST, data_chunk()).await;
+    assert!(member.out.is_closed(), "the stuck connection is closed");
+
+    actor.receive(HOST, data_chunk(), None).await;
+    assert!(
+        actor.delivery_wait().is_none(),
+        "nobody is left to wait for"
+    );
+}
