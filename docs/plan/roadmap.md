@@ -14,7 +14,7 @@
 
 ## Giai đoạn 0 — Đặc tả, Spike & Benchmark (5–7 ngày)
 
-> Repo chỉ ở local cho tới khi quyết định đưa lên GitHub; vẫn làm theo nhánh + squash merge vào `main` như [git-conventions](../conventions/git-conventions.md).
+> Repo công khai trên GitHub; mọi thay đổi đi theo nhánh → PR → squash merge vào `main` như [git-conventions](../conventions/git-conventions.md).
 
 **0.1 Hạ tầng repo**
 - [x] Repo GitHub (public, `keibuii/quick-quick-send`): ruleset bảo vệ `main` (chỉ qua PR, bắt buộc `ci-ok`, cấm xóa / force push), secret scanning + push protection, Dependabot security updates, nhãn. `.github/dependabot.yml`: Cargo, pnpm, GitHub Actions, gộp minor/patch mỗi tuần. Chưa tạo milestone.
@@ -42,7 +42,7 @@
 **0.6 Chốt**
 - [x] Cập nhật `config/relay.example.toml` (`transport.wt_mode`, `lag_timeout`), [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) thay ADR-0002, đổi tài liệu thiết kế sang *Accepted*. Tài liệu bảo mật (`docs/security/`) vẫn *Draft* tới khi có người thứ hai review ([crypto-spec](../security/crypto-spec.md)).
 
-**Tiêu chí hoàn thành:** `qqs-protocol` qua toàn bộ test vectors, CI xanh (*chưa chạy: repo chưa có remote; các bước CI đã chạy tay ở local và đều qua*); có bảng hỗ trợ WebTransport và kết quả PAKE / ảnh trên thiết bị thật; có số đo relay giới hạn 1 core (WS và WT); đã cập nhật ADR-0002, config và trạng thái tài liệu.
+**Tiêu chí hoàn thành:** `qqs-protocol` qua toàn bộ test vectors, CI xanh; có bảng hỗ trợ WebTransport và kết quả PAKE / ảnh trên thiết bị thật; có số đo relay giới hạn 1 core (WS và WT); đã cập nhật ADR-0002, config và trạng thái tài liệu.
 
 ## Giai đoạn 1 — Core Relay (WebSocket) (2,5–3,5 tuần)
 
@@ -81,7 +81,7 @@
 - [x] Giao thức: `LEAVE_ROOM` (0x0C) để thành viên trả chỗ ngay; thành viên biết khi host vắng mặt / quay lại.
 - [x] UI host: tạo phòng, chọn file, mã + QR, "Thêm người nhận" (lời mời riêng), danh sách thiết bị (SAS, duyệt / kick / khóa), tiến độ, file gửi tới (Nhận / Từ chối).
 - [x] UI thành viên: nhập mã / quét QR, chờ duyệt, chọn file, lưu file, "Gửi file cho host".
-- [x] Lưu nhiều file ([06 §4](../design/06-web-client.md#4-luồng-màn-hình)): lưu từng file trên mọi máy, hoặc lưu hết một lần (iPhone qua bảng chia sẻ, máy khác bằng .zip), vì Brave và Firefox Android chỉ lưu file đầu tiên khi tải nhiều file một lúc. Mới thử bằng Chromium, cần thử lại trên máy thật.
+- [x] Lưu nhiều file ([06 §4](../design/06-web-client.md#4-luồng-màn-hình)): lưu từng file trên mọi máy, hoặc lưu hết một lần (iPhone qua bảng chia sẻ, máy khác bằng .zip), vì Brave và Firefox Android chỉ lưu file đầu tiên khi tải nhiều file một lúc. Đã thử trên máy thật.
 
 **Tiêu chí hoàn thành:** truyền thật giữa 2–5 trình duyệt (desktop + Android + iOS) qua WS, E2EE bật, hash khớp, EXIF giữ nguyên.
 
@@ -92,7 +92,7 @@
 - [ ] *(Hoãn)* `transport/wt.rs` trong relay; chuyển đổi WT ↔ WS; `transport.wt_mode`.
 - [ ] *(Hoãn)* `WebTransportConn` theo [ADR-0009](../adr/0009-websocket-default-webtransport-opt-in.md) (WS mặc định, WT có điều kiện, không race) + ghi nhớ "WT hỏng".
 - [ ] *(Hoãn)* Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
-- [ ] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file.
+- [x] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file. *(Làm ở Giai đoạn 2; đã thử trên iPhone và Android qua Wi-Fi: tắt ngang trình duyệt khi đang gửi / đang nhận rồi tiếp tục.)*
 - [x] Bộ lệnh triển khai Docker sau Caddy ([`deploy/docker/`](../../deploy/docker/README.md)): cài đặt, start / stop, update có tự lùi bản, rollback.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.
 - [ ] Đo card mạng VPS bằng `iperf3`, chỉnh `global_egress` / `room_egress_max` theo [07](../design/07-limits-and-quota.md#vì-sao-trần-băng-thông-là-400--200-mbits).
@@ -103,7 +103,8 @@
 
 **Việc**
 - [x] Wake Lock, cảnh báo chuyển app, thông báo lỗi bằng lời cho người dùng.
-- [ ] Thử giao diện trên máy thật: iPhone (Safari, PWA), Android (Chrome), trình duyệt trong Zalo / Messenger.
+- [x] Thử giao diện bằng tay trên một iPhone và một máy Android qua Wi-Fi (2026-12-23): gửi / nhận, hủy gửi, rớt mạng, tắt ngang trình duyệt rồi tiếp tục. Các lỗi tìm thấy đã sửa trong PR #38.
+- [x] Thử bằng tay trên máy thật: bản cài lên màn hình chính (PWA), Chrome Android, trình duyệt trong Zalo / Messenger, lưu nhiều file một lúc (2026-12-23).
 - [ ] Load test 20 phòng × 5 người nhận; tinh chỉnh hàng đợi, giới hạn, quota. *Trên Mac đã đạt, kèm `per_room_inbound`: [2026-12-21](benchmarks/2026-12-21-load-20x5-mac.md); p99 độ trễ frame điều khiển 12 ms khi điều tiết, ~1 ms khi có người nhận chậm ([ADR-0010](../adr/0010-room-actor-never-waits-while-handling-a-command.md)); còn đo trên Oracle A1.*
 - [ ] Nâng cả bộ RustCrypto lên `digest` 0.11 (`sha2` 0.11, `hmac` 0.13, `hkdf` 0.13) trong một PR khi có `spake2` 0.5 bản ổn định, chạy lại test vectors crypto; tới lúc đó Dependabot bỏ qua các bản major của chúng (`.github/dependabot.yml`), vẫn nhận bản vá bảo mật.
 - [ ] Rà soát bảo mật theo [security-guidelines §7](../security/security-guidelines.md#7-checklist-bảo-mật-trước-release).
