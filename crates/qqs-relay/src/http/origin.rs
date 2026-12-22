@@ -21,18 +21,25 @@ pub async fn require(State(policy): State<OriginPolicy>, request: Request, next:
 }
 
 /// Middleware for the REST API: reject foreign origins, answer CORS
-/// preflights and add CORS headers to every allowed response.
+/// preflights and add CORS headers to every allowed response. A GET may come
+/// without `Origin`: browsers leave it out when the page and the relay share
+/// one origin. REST GETs only read public data.
 pub async fn cors(State(policy): State<OriginPolicy>, request: Request, next: Next) -> Response {
-    let Some(origin) = allowed_origin(&policy, request.headers()) else {
+    let origin = allowed_origin(&policy, request.headers());
+    let same_origin_read =
+        request.method() == Method::GET && !request.headers().contains_key(header::ORIGIN);
+    if origin.is_none() && !same_origin_read {
         return ApiError::origin_not_allowed().into_response();
-    };
+    }
     let mut response = if request.method() == Method::OPTIONS {
         preflight()
     } else {
         next.run(request).await
     };
     let headers = response.headers_mut();
-    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    if let Some(origin) = origin {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    }
     headers.insert(header::VARY, HeaderValue::from_static("Origin"));
     response
 }
