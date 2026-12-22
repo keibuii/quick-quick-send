@@ -42,7 +42,7 @@ function sendLabel(room: RoomState, sending: boolean) {
   if (sending) {
     return 'room.addFiles';
   }
-  return room.outgoing.size > 0 ? 'send.more' : 'room.pickFiles';
+  return room.outgoing.size > 0 ? 'send.files' : 'room.pickFiles';
 }
 
 function Approval({ peer }: { peer: Peer }) {

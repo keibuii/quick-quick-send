@@ -162,7 +162,7 @@ export const en: Messages = {
 
   'send.waitingFor': 'Waiting for {names}',
   'send.now': 'Send now',
-  'send.more': 'Send more',
+  'send.files': 'Send files',
   'send.toHost': 'Send files to the host',
   'send.toHostProgress': 'Sending to the host',
   'send.toHostDone': 'The host has received',

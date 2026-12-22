@@ -422,6 +422,8 @@ describe('resume', () => {
     expect(await host.session.reattachFile(fileId, other)).toBe(false);
     const copy = new File([data], file.name, { lastModified: Date.now() });
     expect(await host.session.reattachFile(fileId, copy)).toBe(true);
+    // Still waiting for an answer, and shown as such.
+    expect((await host.next('send_progress')).targets.get(2)?.state).toBe('pending');
   });
 
   it('stops sending a picked-again file whose later chunks changed', async () => {

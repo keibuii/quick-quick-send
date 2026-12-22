@@ -160,7 +160,7 @@ export const vi = {
 
   'send.waitingFor': 'Đang chờ {names}',
   'send.now': 'Gửi luôn',
-  'send.more': 'Gửi thêm',
+  'send.files': 'Gửi file',
   'send.toHost': 'Gửi file cho chủ phòng',
   'send.toHostProgress': 'Đang gửi cho chủ phòng',
   'send.toHostDone': 'Chủ phòng đã nhận',

@@ -197,20 +197,17 @@ export class RoomStore {
     }
   }
 
-  /** Matches picked files with those lost in a reload; returns how many are still missing. */
+  /** Matches picked files with those lost in a reload; returns how many picked files match none. */
   async reattach(missing: readonly FileId[], files: readonly File[]): Promise<number> {
     const left = [...files];
-    let unmatched = 0;
     for (const fileId of missing) {
       const match = await this.firstMatch(fileId, left);
-      if (match === undefined) {
-        unmatched += 1;
-      } else {
+      if (match !== undefined) {
         left.splice(left.indexOf(match), 1);
         this.change((s) => changeOutgoing(s, fileId, { needsSource: false }));
       }
     }
-    return unmatched;
+    return left.length;
   }
 
   /** Shown at once: while offline, the worker answers only after reconnecting. */
