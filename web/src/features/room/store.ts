@@ -213,11 +213,11 @@ export class RoomStore {
     return unmatched;
   }
 
+  /** Shown at once: while offline, the worker answers only after reconnecting. */
   async dropFiles(fileIds: readonly FileId[]): Promise<void> {
-    for (const fileId of fileIds) {
-      await this.client.call('cancel_file', { fileId });
-      this.change((s) => changeOutgoing(s, fileId, { stopped: true }));
-    }
+    const stopped = { stopped: true };
+    this.change((s) => fileIds.reduce((next, id) => changeOutgoing(next, id, stopped), s));
+    await Promise.all(fileIds.map((fileId) => this.client.call('cancel_file', { fileId })));
   }
 
   async openReceived(roomCode: string, fileId: FileId): Promise<File | null> {

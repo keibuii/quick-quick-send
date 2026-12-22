@@ -48,6 +48,19 @@ function fakeWorker(replies: Partial<Record<CommandName, unknown>> = {}) {
 }
 
 describe('RoomStore', () => {
+  it('shows files as stopped at once, even while the worker cannot tell anyone', async () => {
+    const { store, emit, calls } = fakeWorker({
+      create_room: CREATED,
+      cancel_file: new Promise(() => undefined),
+    });
+    await store.create();
+    emit({ type: 'file_announced', file: file('a'), targets: [2] });
+    emit({ type: 'file_announced', file: file('b'), targets: [2] });
+    void store.dropFiles([id('a'), id('b')]);
+    expect([...(store.get()?.outgoing.values() ?? [])].map((f) => f.stopped)).toEqual([true, true]);
+    expect(calls.filter(([name]) => name === 'cancel_file')).toHaveLength(2);
+  });
+
   it('keeps events that arrive before the room is open', async () => {
     const worker = fakeWorker({ resume_room: ok({ role: 'host', code: CODE }) });
     worker.emitDuringNextCall(peerJoined(2, 'Lan'), { type: 'peer_approved', peerId: 2 });

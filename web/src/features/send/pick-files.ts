@@ -1,11 +1,11 @@
-/**
- * Opens the system's file chooser. No `accept` filter: with one, iPhones hide
- * the Files app, the only way to the untouched HEIC photo
- * (docs/design/06-web-client.md, platform notes).
- */
-export function pickFiles(onPicked: (files: File[]) => void): void {
+/** What the system's file chooser shows; '' for everything. */
+export type Accept = '' | 'image/*,video/*';
+
+/** Opens the system's file chooser. */
+export function pickFiles(onPicked: (files: File[]) => void, accept: Accept = ''): void {
   const input = document.createElement('input');
   input.type = 'file';
+  input.accept = accept;
   input.multiple = true;
   input.hidden = true;
   input.onchange = () => {

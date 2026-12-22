@@ -83,9 +83,14 @@ function isDelivered({ targets }: OutgoingFile): boolean {
   return open.length > 0 && open.every((t) => t.state === 'verified');
 }
 
+/** Files somebody still waits for or is asked to take. */
+export function filesBeingSent(state: RoomState): OutgoingFile[] {
+  return [...state.outgoing.values()].filter((f) => isLive(f) && !f.needsSource && !isDelivered(f));
+}
+
 /** Files are on their way out: this page must stay open. */
 export function isSending(state: RoomState): boolean {
-  return [...state.outgoing.values()].some((f) => isLive(f) && !f.needsSource && !isDelivered(f));
+  return filesBeingSent(state).length > 0;
 }
 
 export function isReceiving(state: RoomState): boolean {

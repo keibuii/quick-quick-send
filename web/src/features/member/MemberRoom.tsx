@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { formatBytes } from '../../lib/format-bytes';
 import { formatClock } from '../../lib/format-time';
@@ -25,14 +25,16 @@ import { TransferLine } from '../room/TransferLine';
 import { useSecondsLeft } from '../room/use-now';
 import { useTimeLeft } from '../room/use-time-left';
 import { PickScreen } from '../send/PickScreen';
-import { pickFiles } from '../send/pick-files';
 import { ReselectScreen } from '../send/ReselectScreen';
+import { StopSendingSheet } from '../send/StopSendingSheet';
+import { useFilePicker } from '../send/use-file-picker';
 import { useSettings } from '../settings/context';
 import './member.css';
 
 export function MemberRoom({ room }: { room: RoomState }) {
   const [leaving, setLeaving] = useState(false);
   const [picked, setPicked] = useState<File[] | null>(null);
+  const { pick, chooser } = useFilePicker(setPicked);
   const offers = offeredFiles(room);
   const closePicker = () => {
     setPicked(null);
@@ -61,12 +63,8 @@ export function MemberRoom({ room }: { room: RoomState }) {
         />
       </Header>
       <MemberNotes room={room} />
-      <MemberBody
-        room={room}
-        onSend={() => {
-          pickFiles(setPicked);
-        }}
-      />
+      <MemberBody room={room} onSend={pick} />
+      {chooser}
       {leaving && (
         <LeaveSheet
           room={room}
@@ -188,12 +186,29 @@ function Receiving({ room }: { room: RoomState }) {
 }
 
 function SentBack({ room }: { room: RoomState }) {
+  const [stopping, setStopping] = useState(false);
+  const close = useCallback(() => {
+    setStopping(false);
+  }, []);
   const progress = sendProgress(room);
   if (progress.files === 0) {
     return null;
   }
   const done = progress.files === progress.filesDone;
   return (
-    <TransferLine label={t(done ? 'send.toHostDone' : 'send.toHostProgress')} progress={progress} />
+    <>
+      <TransferLine
+        label={t(done ? 'send.toHostDone' : 'send.toHostProgress')}
+        progress={progress}
+        onStop={
+          isSending(room)
+            ? () => {
+                setStopping(true);
+              }
+            : undefined
+        }
+      />
+      {stopping && <StopSendingSheet room={room} onClose={close} />}
+    </>
   );
 }

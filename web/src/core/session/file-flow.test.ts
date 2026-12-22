@@ -398,6 +398,32 @@ describe('resume', () => {
     expect(await received(r.member, r.fileId)).toEqual(r.data);
   });
 
+  // Android browsers may hand over a copy made just now, under another name.
+  it('takes the same bytes again whatever their name and time', async () => {
+    const r = await transferring(10, ({ host }) => {
+      void host.shut().then(() => host.open());
+    });
+    await r.host.next('file_needs_source');
+    const copy = new File([r.data], '1000012345.png', { lastModified: Date.now() });
+    expect(await r.host.session.reattachFile(r.fileId, copy)).toBe(true);
+    await r.member.next('file_received');
+    expect(await received(r.member, r.fileId)).toEqual(r.data);
+  });
+
+  it('goes by the name while no chunk was sent that could tell files apart', async () => {
+    const { host, member } = await room();
+    const { file, data } = fileOf('unsent.png', 3000);
+    await host.session.sendFiles([file]);
+    const { fileId } = (await member.next('file_offered')).file;
+    await host.shut();
+    await host.open();
+    await host.next('file_needs_source');
+    const other = fileOf('other.png', 3000).file;
+    expect(await host.session.reattachFile(fileId, other)).toBe(false);
+    const copy = new File([data], file.name, { lastModified: Date.now() });
+    expect(await host.session.reattachFile(fileId, copy)).toBe(true);
+  });
+
   it('stops sending a picked-again file whose later chunks changed', async () => {
     const r = await transferring(10, ({ host }) => {
       void host.shut().then(() => host.open());

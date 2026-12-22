@@ -137,6 +137,9 @@ export const vi = {
   'peer.away': 'Đang mất mạng',
   'peer.nothing': 'Chưa có file nào gửi cho {name}.',
 
+  'pick.what': 'Bạn muốn chọn gì?',
+  'pick.media': 'Ảnh và video',
+  'pick.anyFile': 'File bất kỳ',
   'pick.hint': 'iPhone: chọn qua ứng dụng Tệp để giữ ảnh gốc.',
   'pick.sendCount': 'Gửi {count} file',
   'pick.remove': 'Bỏ {name}',
@@ -164,6 +167,11 @@ export const vi = {
   'send.toHost': 'Gửi file cho chủ phòng',
   'send.toHostProgress': 'Đang gửi cho chủ phòng',
   'send.toHostDone': 'Chủ phòng đã nhận',
+  'stop.title': 'Hủy gửi file',
+  'stop.text': 'Người đã nhận đủ vẫn giữ file. Phần đang nhận dở sẽ bị xóa.',
+  'stop.one': 'Hủy gửi {name}',
+  'stop.all': 'Hủy gửi {count} file',
+  'stop.keep': 'Gửi tiếp',
   'reselect.title': 'Cần chọn lại {count} file',
   'reselect.text':
     'Trang vừa được tải lại nên app không còn mở được các file này. Phần đã gửi vẫn được giữ.',

@@ -89,16 +89,12 @@ export class OutgoingFiles {
    * The user picked a file again after a reload. `false` if it is not the same
    * one: encrypting other bytes with the old key is never allowed (crypto-spec §5).
    * Every chunk is checked again as it is read; the first one here already, so
-   * a wrong pick is refused at once rather than failing on the way.
+   * a wrong pick is refused at once rather than failing on the way. The time is
+   * not compared: Android browsers may hand over a copy made just now.
    */
   async reattach(fileId: FileId, file: File): Promise<boolean> {
     const record = this.detached.get(fileId);
-    if (
-      record?.name !== safeFileName(file.name) ||
-      file.size !== record.size ||
-      file.lastModified !== record.last_modified ||
-      !(await sameFirstChunk(this.deps.db, record, file))
-    ) {
+    if (record?.size !== file.size || !(await sameStart(this.deps.db, record, file))) {
       return false;
     }
     const key = await storageKey(this.deps.db);
@@ -300,12 +296,14 @@ export class OutgoingFiles {
   }
 }
 
-async function sameFirstChunk(db: IDBDatabase, record: OutgoingTransfer, file: File) {
-  if (record.total_chunks === 0) {
-    return true;
+/** By content, or by name while no chunk was encrypted that could tell files apart. */
+async function sameStart(db: IDBDatabase, record: OutgoingTransfer, file: File) {
+  const hashes = new ChunkHashes(db, record.file_id);
+  if (!(await hashes.knows(0))) {
+    return record.name === safeFileName(file.name);
   }
   const first = await blobChunkSource(file, record.chunk_size).read(0);
-  return new ChunkHashes(db, record.file_id).check(0, first).then(
+  return hashes.check(0, first).then(
     () => true,
     (error: unknown) => {
       if (error instanceof SourceChangedError) {

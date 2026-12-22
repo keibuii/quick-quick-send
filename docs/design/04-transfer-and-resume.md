@@ -81,7 +81,7 @@ Người **vào muộn**, người **tụt lại**, người **rớt mạng rồ
 * Chỉ khôi phục file của **lần vào phòng hiện tại** (`updated_at` ≥ `created_at` của phiên). File nhận ở lần vào trước chỉ còn trong màn hình "File tạm trong app": relay không coi ghế mới là đích của chúng nên sẽ trả `ERROR`.
 * Host gửi lại `PEER_APPROVE` cho thành viên đã duyệt vừa vào lại. Thành viên **chưa duyệt** vào lại thì ghép đôi lại từ đầu, không bao giờ được coi là đã duyệt.
 
-**Chủ file reload / tab bị hệ điều hành kill:** đối tượng `File` bị mất. App hiển thị "Chọn lại file để tiếp tục" và đối chiếu `name`, `size`, `last_modified`; hash cuối cùng sẽ xác nhận đúng file. Các chunk đã phát live chỉ được đọc lại để tính hash, không gửi lại.
+**Chủ file reload / tab bị hệ điều hành kill:** đối tượng `File` bị mất. App hiển thị "Chọn lại file để tiếp tục" và đối chiếu `size` và hash chunk 0 ([crypto-spec §5](../security/crypto-spec.md#5-mã-hóa-chunk)); `name` chỉ dùng khi chunk 0 chưa từng được mã hóa. Không so `last_modified`: trình duyệt Android có thể đưa một bản sao vừa tạo, mang thời gian (và có khi cả tên) khác. Hash từng chunk và hash cuối cùng xác nhận đúng file. Các chunk đã phát live chỉ được đọc lại để tính hash, không gửi lại.
 
 ## Hoàn tất & xác minh
 

@@ -9,7 +9,7 @@ import { Header, Message, Note, Spacer } from '../../ui/layout';
 import { useRoomStore } from '../room/context';
 import type { RoomState } from '../room/state';
 import { announcedSoFar, checkSelection, type Selection } from './check-selection';
-import { pickFiles } from './pick-files';
+import { useFilePicker } from './use-file-picker';
 
 /** Each preview decodes a full-size photo: phones run out of memory with hundreds. */
 const MAX_PREVIEWS = 48;
@@ -34,18 +34,16 @@ export function PickScreen({ room, initial, canSend, onClose, onSent }: PickScre
   const [selection, setSelection] = useState(() => check(initial));
   const { files } = selection;
   const total = files.reduce((sum, file) => sum + file.size, 0);
-  const add = () => {
-    pickFiles((more) => {
-      setSelection(check([...files, ...more]));
-    });
-  };
+  const { pick, chooser } = useFilePicker((more) => {
+    setSelection(check([...files, ...more]));
+  });
   return (
     <main className="screen">
       <Header
         title={t('common.files', { count: files.length })}
         back={{ label: t('common.back'), onClick: onClose }}
       >
-        <IconButton icon="plus" label={t('room.addFiles')} onClick={add} />
+        <IconButton icon="plus" label={t('room.addFiles')} onClick={pick} />
       </Header>
       {files.length > 0 ? (
         <p className="soft">{formatBytes(total)}</p>
@@ -74,6 +72,7 @@ export function PickScreen({ room, initial, canSend, onClose, onSent }: PickScre
           {t('pick.sendCount', { count: files.length })}
         </Button>
       </div>
+      {chooser}
     </main>
   );
 }

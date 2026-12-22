@@ -136,6 +136,9 @@ export const en: Messages = {
   'peer.away': 'Connection lost',
   'peer.nothing': 'No files for {name} yet.',
 
+  'pick.what': 'What do you want to choose?',
+  'pick.media': 'Photos and videos',
+  'pick.anyFile': 'Any file',
   'pick.hint': 'iPhone: choose through the Files app to keep original photos.',
   'pick.sendCount': 'Send {count} file | Send {count} files',
   'pick.remove': 'Remove {name}',
@@ -166,6 +169,11 @@ export const en: Messages = {
   'send.toHost': 'Send files to the host',
   'send.toHostProgress': 'Sending to the host',
   'send.toHostDone': 'The host has received',
+  'stop.title': 'Stop sending',
+  'stop.text': 'Whoever has a complete file keeps it. Unfinished ones are deleted.',
+  'stop.one': 'Stop sending {name}',
+  'stop.all': 'Stop sending {count} file | Stop sending {count} files',
+  'stop.keep': 'Keep sending',
   'reselect.title': 'Choose {count} file again | Choose {count} files again',
   'reselect.text':
     'The page was reloaded, so the app can no longer open these files. What was sent is kept.',

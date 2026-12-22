@@ -74,9 +74,9 @@ interface Transport {
 
 Ứng dụng có ba lối vào: **Tạo phòng**, **Quét QR**, **Nhập mã**; mở link mời thì vào thẳng bước xác nhận. Mockup đã duyệt ngày 2026-12-18 (bàn tròn, màu chính `#00796b`, nền trắng, chưa có chế độ tối).
 
-**Host:** Tạo phòng → bàn tròn 5 chỗ, mã chung `4821-913507` ở giữa, nút **Hiện QR** / **Chép link** → thành viên vào hiện ở một chỗ, thẻ duyệt hiện SAS → **Chọn file** (bỏ file vượt `limits` và nói rõ lý do) → **Gửi** → vòng giữa là phần đã gửi (% và số file), vòng mỗi người là phần người đó đã nhận; **Gửi luôn** để không chờ người chưa trả lời. Cài đặt phòng: khóa phòng, bật / tắt mã chung, **Mời riêng** (tên → link, tự duyệt mặc định tắt), đóng phòng. Bấm vào một người để xem chi tiết hoặc mời ra. File thành viên gửi tới mở bảng Nhận / Từ chối.
+**Host:** Tạo phòng → bàn tròn 5 chỗ, mã chung `4821-913507` ở giữa, nút **Hiện QR** / **Chép link** → thành viên vào hiện ở một chỗ, thẻ duyệt hiện SAS → **Chọn file** (bỏ file vượt `limits` và nói rõ lý do) → **Gửi** → vòng giữa là phần đã gửi (% và số file), vòng mỗi người là phần người đó đã nhận; **Gửi luôn** để không chờ người chưa trả lời; nút **×** cạnh đó (và cạnh **Thêm file** khi đang gửi) để hủy từng file hoặc tất cả. Cài đặt phòng: khóa phòng, bật / tắt mã chung, **Mời riêng** (tên → link, tự duyệt mặc định tắt), đóng phòng. Bấm vào một người để xem chi tiết hoặc mời ra. File thành viên gửi tới mở bảng Nhận / Từ chối.
 
-**Thành viên:** Nhập mã / quét QR / mở link → xác nhận tên máy → SAS thật to, chờ host duyệt → danh sách file (tick chọn, hiện dung lượng trống) → tiến độ → Lưu. Nút **Gửi file cho chủ phòng** chỉ hiện khi `send_policy = host_and_members`.
+**Thành viên:** Nhập mã / quét QR / mở link → xác nhận tên máy → SAS thật to, chờ host duyệt → danh sách file (tick chọn, hiện dung lượng trống) → tiến độ → Lưu. Nút **Gửi file cho chủ phòng** chỉ hiện khi `send_policy = host_and_members`; đang gửi thì có nút **×** để hủy như phía host.
 
 * Tiến độ đếm **file**, không đếm ảnh: `24/48`.
 * Link được đọc xong thì phần `#secret` bị xóa khỏi thanh địa chỉ.
@@ -140,7 +140,7 @@ Chỉ có một file thì còn một nút **Lưu 1 file** (iPhone / iPad: qua b�
 * **Ảnh: hệ điều hành có thể sửa file trước khi trình duyệt đọc** (đã đo, [spike 0.4](../plan/spikes/2026-12-17-pake-and-photos.md)). App chỉ cam kết được *giữ nguyên từng byte của file trình duyệt nhận được* (kiểm bằng SHA-256 đầu-cuối):
   * **iOS, chọn từ Thư viện ảnh:** ảnh HEIC bị **chuyển sang JPEG** (giữ vị trí). **Chọn qua Tệp** thì nhận **HEIC gốc, đủ GPS**.
   * **Android (Chrome và Firefox):** chọn từ thư viện hay Files đều nhận file đã bị **xoá toạ độ GPS** (ghi đè về 0, giữ kích thước) — cơ chế `ACCESS_MEDIA_LOCATION` của Android, web app không xin được quyền này.
-  * Hướng xử lý: không đặt `accept` cho input chọn file; UI gợi ý "Muốn gửi ảnh gốc trên iPhone: chọn qua **Tệp**"; nói rõ trong trợ giúp rằng Android có thể bỏ vị trí khỏi ảnh. Video và file khác không bị ảnh hưởng.
+  * Hướng xử lý: không đặt `accept` cho input chọn file, trừ Android: ở đó hộp chọn không lọc có thể thiếu bộ sưu tập (Firefox chỉ hiện máy ảnh, máy quay và Files), nên app hỏi trước **Ảnh và video** (`accept="image/*,video/*"`) hay **File bất kỳ** (không lọc); UI gợi ý "Muốn gửi ảnh gốc trên iPhone: chọn qua **Tệp**"; nói rõ trong trợ giúp rằng Android có thể bỏ vị trí khỏi ảnh. Video và file khác không bị ảnh hưởng.
 * **iOS PWA chạy nền:** kết nối bị treo gần như ngay khi chuyển app → bù chunk / resume là bắt buộc; hiển thị cảnh báo "giữ màn hình mở" + Wake Lock. Đặc biệt quan trọng khi **host là iPhone**: host vào nền thì cả phòng dừng.
 * **Lưu trên iOS:** không có `showSaveFilePicker`; quota OPFS hạn chế → kiểm tra dung lượng trước khi `FILE_ACCEPT`.
 * **`lastModified`** của file không được giữ khi tải về (giới hạn trình duyệt) — nội dung byte và EXIF vẫn nguyên vẹn.
