@@ -98,7 +98,7 @@ Cột *Chiều* dùng: **H** = host, **M** = thành viên, **O** = chủ file, *
 | `0x27` | `RESUME_REQUEST` | T → O | rõ: `file_id`, `missing` | Yêu cầu gửi lại chunk còn thiếu |
 | `0x28` | `FILE_DONE` | O → subscriber(s) | `file_id` rõ + SHA-256 mã hóa bằng `file_key` | Chủ file đã gửi hết |
 | `0x29` | `FILE_VERIFIED` | T → O | rõ: `file_id`, `ok` | T xác nhận hash khớp |
-| `0x30` | `CANCEL` | O hoặc T | rõ: `file_id?`, `reason` | O hủy file (cho mọi đích) / T ngừng nhận (relay unsubscribe T) |
+| `0x30` | `CANCEL` | O hoặc T | rõ: `file_id?`, `reason` | O hủy file (cho mọi đích) / T ngừng nhận (relay unsubscribe T). `DATA_CHUNK` đang trên đường tới sau khi file bị hủy hoặc dừng thì relay lặng lẽ bỏ, không trả `ERROR` |
 | `0x3F` | `ERROR` | bất kỳ | rõ: `code`, `message`, `file_id?` | Mã lỗi: [07-limits-and-quota](07-limits-and-quota.md#mã-lỗi) |
 
 > "Khóa cặp O–T": trong `host_only` / `host_and_members` luôn là `pair_key` giữa host và thành viên (một trong hai bên là host). Trong `mesh` (tương lai), giữa 2 thành viên là khóa dẫn xuất từ ECDH khóa danh tính ([crypto-spec](../security/crypto-spec.md#8-tương-lai-khóa-danh-tính-cho-mesh)).

@@ -191,6 +191,11 @@ async fn cancel_by_owner_reaches_every_target_and_stops_the_data() {
     }
     let file = &actor.files[&FILE];
     assert!(file.subscribers.is_empty() && !file.sending);
+
+    // Sent before the owner's CANCEL took effect on its side.
+    actor.on_frame(HOST, data_chunk()).await;
+    assert!(host.msg_types().is_empty(), "a late chunk is no error");
+    assert!(a.msg_types().is_empty(), "and goes nowhere");
 }
 
 #[tokio::test]

@@ -300,7 +300,7 @@ async fn a_stopped_file_cannot_be_restarted() {
     assert!(member.received().is_empty(), "no KEY_WRAP is forwarded");
     actor.on_frame(HOST, data_chunk()).await;
     assert_eq!(member.data_frames(), 0, "no data after the stop");
-    assert_eq!(host.error_code(), Some(ErrorCode::ProtocolViolation));
+    assert_eq!(host.error_code(), None, "it may have been on its way");
 }
 
 /// The owner's own `CANCEL` also ends the file for good.

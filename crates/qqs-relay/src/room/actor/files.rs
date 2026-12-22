@@ -97,16 +97,14 @@ impl RoomActor {
     }
 
     /// Who gets the owner's `DATA_CHUNK`: every subscriber for a broadcast,
-    /// else the one subscriber it is addressed to.
+    /// else the one subscriber it is addressed to. Nobody once the file is
+    /// halted: chunks already on their way then are normal, not an error.
     pub(super) fn chunk_route(&self, from: u32, frame: &Frame) -> Result<ChunkRoute, Refusal> {
         let chunk = DataChunk::decode(&frame.payload)
             .map_err(|_| (ErrorCode::ProtocolViolation, "bad DATA_CHUNK"))?;
         let file = self.files.get(&chunk.file_id).ok_or(UNKNOWN_FILE)?;
         if file.owner != from {
             return Err(NOT_OWNER);
-        }
-        if file.halted {
-            return Err(HALTED);
         }
         if chunk.chunk_index >= file.total_chunks {
             return Err((ErrorCode::ProtocolViolation, "chunk_index out of range"));
