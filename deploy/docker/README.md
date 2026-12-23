@@ -70,7 +70,7 @@ To go back to a Caddy on this server: `./qqs.sh config listen= caddy-ip=`.
 
 `update` downloads while the old version keeps running, so people are cut off only for the few seconds of the switch. If the new version does not become healthy, the old one is started again.
 
-When a release candidate is out, `update` and the first `start` name it and ask whether to install it. The default is no: you then get the newest final version, or stay where you are if you already run a newer candidate. `--yes` never installs a candidate. Once the final version is out, `update` installs that one.
+When a release candidate is out, `update` and the first `start` name it and ask whether to install it. The default is no: you then get the newest final version, or stay where you are if you already run a newer candidate. Before the first final version there is nothing else to install, and the first `start` stops with a message saying so. `--yes` never installs a candidate. Once the final version is out, `update` installs that one.
 
 Rooms live in memory, so stopping or switching versions **ends the open rooms**. The commands that do so say how many are open and ask first; `--yes` skips the question.
 

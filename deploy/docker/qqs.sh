@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 readonly IMAGES=(quickquicksend-relay quickquicksend-web)
 readonly EDGE_NETWORK=quickquicksend-edge
 assume_yes=false
+refused_candidate="" # its version, once the owner has said no to it
 # shellcheck source=deploy/docker/settings.sh
 source ./settings.sh
 
@@ -233,13 +234,29 @@ fetch() {
   [[ -n "$source" ]] || die "QQS_IMAGE is not set in .env"
   if wants_candidate "$source-relay:rc"; then tag=rc; fi
   for image in relay web; do
-    docker pull "$source-$image:$tag" ||
-      die "cannot download; if the images are private, run: docker login ghcr.io"
+    pull "$source-$image:$tag"
     if [[ "$image" == relay ]]; then keep_newer "$source-relay:$tag"; fi
     docker tag "$source-$image:$tag" "quickquicksend-$image:next"
     docker rmi "$source-$image:$tag" >/dev/null
   done
   docker run --rm quickquicksend-web:next tar -cC /kit . | tar -x
+}
+
+# Leaves the script when there is nothing to download, saying why.
+pull() {
+  local error
+  # Only the errors are caught: the progress still goes to the terminal.
+  if { error="$(docker pull "$1" 2>&1 >&3)"; } 3>&1; then return 0; fi
+  # "Not found" can also mean "no access", but not right after the candidate
+  # was downloaded from the same place.
+  if [[ -z "$refused_candidate" || ! "$error" =~ not\ found|manifest\ unknown ]]; then
+    echo "$error" >&2
+    die "cannot download; if the images are private, run: docker login ghcr.io"
+  elif is_installed; then
+    echo "Staying on $(version); there is no final version yet."
+    exit 0
+  fi
+  die "there is no final version yet; to install $refused_candidate, run ./qqs.sh start in a terminal and answer y"
 }
 
 # `rc` is the newest version of any kind: a release candidate only until the
@@ -259,6 +276,7 @@ wants_candidate() {
       echo "Not installing it: run ./qqs.sh update in a terminal to choose it."
     fi
     [[ "$answer" != [yY]* ]] || return 0
+    refused_candidate="$candidate"
   fi
   docker rmi "$image" >/dev/null
   return 1
