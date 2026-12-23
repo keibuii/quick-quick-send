@@ -6,6 +6,7 @@
 # The Docker base images are pinned by digest, so a build uses exactly what
 # was reviewed; Dependabot moves the digests (and so the security fixes of
 # the images) forward weekly.
+# Actions are pinned by commit for the same reason.
 version: 2
 
 updates:
