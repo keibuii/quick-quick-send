@@ -1,4 +1,9 @@
-# QuickQuickSend
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-on-dark.svg">
+    <img src="docs/images/logo.svg" alt="QuickQuickSend" width="400">
+  </picture>
+</h1>
 
 > *Send original photos and files, quick quick.*
 

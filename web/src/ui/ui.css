@@ -166,6 +166,23 @@
   flex: 1;
 }
 
+.logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  fill: #3dbda7;
+}
+
+.logo-room {
+  fill: none;
+  stroke: var(--main);
+  stroke-linecap: round;
+}
+
+.app-name-send {
+  color: var(--main);
+}
+
 .spacer {
   flex: 1;
   min-height: 12px;

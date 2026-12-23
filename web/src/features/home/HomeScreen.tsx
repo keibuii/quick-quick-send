@@ -5,6 +5,7 @@ import { t } from '../../lib/i18n';
 import { Button, IconButton } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { Header, Spacer } from '../../ui/layout';
+import { AppName } from '../../ui/Logo';
 import { useRoomStore } from '../room/context';
 import './home.css';
 
@@ -79,7 +80,7 @@ export function SavedRoomScreen({ room, onReturn, onLeft, onSettings }: SavedRoo
 
 function HomeHeader({ onSettings }: Pick<HomeScreenProps, 'onSettings'>) {
   return (
-    <Header title={t('app.title')}>
+    <Header logo title={<AppName />}>
       <IconButton icon="gear" label={t('home.settings')} onClick={onSettings} />
     </Header>
   );
