@@ -147,6 +147,7 @@ fn registry(args: &BenchArgs, stats: Arc<Stats>, quotas: Quotas) -> Registry {
                 chunk_size_max: args.chunk_size,
             },
             max_room_egress: u64::MAX,
+            max_room_control_egress: u64::MAX,
             retransmit_allowance: f64::MAX,
         },
         saver: SaverLimits {

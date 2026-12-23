@@ -106,7 +106,7 @@ Response `200 OK`:
 | `lost` | Phòng có mã này đang mở nhưng token không có chỗ (vắng mặt quá `disconnect_grace`, đã rời, bị kick, hoặc mã đã cấp cho phòng khác) |
 | `closed` | Không có phòng nào mang mã này |
 
-Mỗi lần hỏi tính là một lần vào phòng của `per_ip.join_rate` (vượt → `429 RATE_LIMITED`); body sai → `400 PROTOCOL_VIOLATION`.
+Mỗi lần hỏi tính là một lần vào phòng của `per_ip.join_rate`, và `closed` tính vào `capacity.failed_lookup_rate` (vượt một trong hai → `429 RATE_LIMITED`); body sai → `400 PROTOCOL_VIOLATION`.
 
 ### Lời mời riêng (không có REST riêng)
 

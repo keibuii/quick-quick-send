@@ -1,6 +1,7 @@
 //! Room actor behaviour, driven without sockets. Shared helpers live here;
 //! the tests are split by topic.
 
+mod control;
 mod fanout;
 mod files;
 mod invites;

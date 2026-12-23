@@ -145,6 +145,10 @@ pub struct File {
 pub struct Room {
     pub max_receivers: u32,
     pub max_room_egress: ByteSize,
+    /// Control frames, not counted in `max_room_egress`; past it the room
+    /// closes. Optional, so a `relay.toml` from before it still loads.
+    #[serde(default = "default_room_control_egress")]
+    pub max_room_control_egress: ByteSize,
     pub max_room_lifetime: Dur,
     /// Room closes if the host approved no member within this time.
     pub idle_ttl: Dur,
@@ -160,6 +164,10 @@ pub struct Room {
     pub max_concurrent_senders: u32,
     pub max_invites: u32,
     pub default_send_policy: SendPolicy,
+}
+
+fn default_room_control_egress() -> ByteSize {
+    ByteSize(64 << 20)
 }
 
 #[derive(Debug, Clone, Deserialize)]

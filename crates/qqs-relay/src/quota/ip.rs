@@ -1,7 +1,7 @@
 //! `QuotaManager`: what one network (IPv4 address or IPv6 `/64`) may use
 //! per 24-hour window, how many rooms it may keep open, and how fast it may
 //! create or join rooms (docs/design/07-limits-and-quota.md, `[per_ip]`).
-//! Open rooms and rates are also counted per IPv6 block ([`Ipv6Blocks`]).
+//! All of it is also counted per IPv6 block ([`Ipv6Blocks`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -120,7 +120,7 @@ impl QuotaManager {
         available.map_err(|retry_after| QuotaError::RateLimited { retry_after })
     }
 
-    /// Counts a `JOIN_ROOM` that named no open room.
+    /// Counts a `JOIN_ROOM` or seat check that named no open room.
     pub fn lookup_failed(&self, now: Instant) {
         // Past the limit there is nothing more to take: lookups already wait.
         let _ = self.failed_lookups.acquire(EVERYONE, now);
@@ -159,30 +159,50 @@ impl QuotaManager {
         egress: u64,
         now: Instant,
     ) -> Result<(), QuotaError> {
+        let limits = &self.limits;
         let mut usage = self.lock();
-        let entry = usage.entry(ip).or_insert_with(|| Usage::new(now));
-        entry.roll(now);
-        let fits = entry.upload.saturating_add(size) <= self.limits.daily_upload
-            && entry.egress.saturating_add(egress) <= self.limits.daily_egress;
-        if !fits {
-            let retry_after = entry.window_left(now);
+        let mut retry_after = None;
+        for (key, factor) in limits.ipv6_blocks.scopes(ip) {
+            let entry = usage.entry(key).or_insert_with(|| Usage::new(now));
+            entry.roll(now);
+            let factor = u64::from(factor);
+            let fits = entry.upload.saturating_add(size)
+                <= limits.daily_upload.saturating_mul(factor)
+                && entry.egress.saturating_add(egress)
+                    <= limits.daily_egress.saturating_mul(factor);
+            if !fits {
+                retry_after = retry_after.max(Some(entry.window_left(now)));
+            }
+        }
+        if let Some(retry_after) = retry_after {
             return Err(QuotaError::IpQuotaExceeded { retry_after });
         }
-        entry.upload += size;
+        for (key, _) in limits.ipv6_blocks.scopes(ip) {
+            if let Some(entry) = usage.get_mut(&key) {
+                entry.upload += size;
+            }
+        }
         Ok(())
     }
 
-    /// Counts bytes sent out for a file `ip` owns; fails once over the limit.
+    /// Counts bytes sent out for a file `ip` owns; fails once over the limit
+    /// of the network or of a block around it.
     pub fn add_egress(&self, ip: IpPrefix, bytes: u64, now: Instant) -> Result<(), QuotaError> {
+        let limits = &self.limits;
         let mut usage = self.lock();
-        let entry = usage.entry(ip).or_insert_with(|| Usage::new(now));
-        entry.roll(now);
-        entry.egress = entry.egress.saturating_add(bytes);
-        if entry.egress > self.limits.daily_egress {
-            let retry_after = entry.window_left(now);
-            return Err(QuotaError::IpQuotaExceeded { retry_after });
+        let mut retry_after = None;
+        for (key, factor) in limits.ipv6_blocks.scopes(ip) {
+            let entry = usage.entry(key).or_insert_with(|| Usage::new(now));
+            entry.roll(now);
+            entry.egress = entry.egress.saturating_add(bytes);
+            if entry.egress > limits.daily_egress.saturating_mul(u64::from(factor)) {
+                retry_after = retry_after.max(Some(entry.window_left(now)));
+            }
         }
-        Ok(())
+        match retry_after {
+            Some(retry_after) => Err(QuotaError::IpQuotaExceeded { retry_after }),
+            None => Ok(()),
+        }
     }
 
     /// Forgets networks with no open room whose window is over.
@@ -330,6 +350,28 @@ mod tests {
         let now = Instant::now();
         assert!(quota.add_egress(ip(), 40 * GIB, now).is_ok());
         assert!(quota.add_egress(ip(), 1, now).is_err());
+    }
+
+    #[test]
+    fn networks_of_one_56_share_its_daily_bytes() {
+        let quota = QuotaManager::new(IpLimits {
+            daily_upload: 10 * GIB,
+            daily_egress: 40 * GIB,
+            ipv6_blocks: Ipv6Blocks {
+                per_56: 2,
+                per_48: 100,
+            },
+            ..IpLimits::unlimited()
+        });
+        let net = |n: u16| IpPrefix::from(IpAddr::from([0x2001, 0xdb8, 0, n, 0, 0, 0, 1]));
+        let now = Instant::now();
+        for n in 1..=2 {
+            assert!(quota.reserve_file(net(n), 10 * GIB, 0, now).is_ok());
+            assert!(quota.add_egress(net(n), 40 * GIB, now).is_ok());
+        }
+        assert!(quota.reserve_file(net(3), GIB, 0, now).is_err());
+        assert!(quota.add_egress(net(3), 1, now).is_err());
+        assert!(quota.reserve_file(net(0x100), GIB, 0, now).is_ok());
     }
 
     #[test]

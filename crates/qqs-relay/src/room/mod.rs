@@ -62,6 +62,8 @@ pub struct RoomConfig {
     pub files: FileLimits,
     /// Bytes the relay may send out for the room over its life.
     pub max_room_egress: u64,
+    /// Control bytes its approved peers may have the relay send.
+    pub max_room_control_egress: u64,
     /// Owners may upload `1 + retransmit_allowance` times each file's size times
     /// its targets.
     pub retransmit_allowance: f64,
@@ -270,6 +272,7 @@ impl RoomConfig {
                 chunk_size_max: 1 << 20,
             },
             max_room_egress: 4 << 30,
+            max_room_control_egress: 1 << 20,
             retransmit_allowance: 0.5,
         }
     }

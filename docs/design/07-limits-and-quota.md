@@ -30,6 +30,7 @@ retransmit_allowance = 0.5          # chủ file được upload tối đa 1,5 �
 [room]
 max_receivers         = 5           # đã đo: 1 → 5 dư CPU cả WS và WT (docs/plan/benchmarks/2026-12-17-docker-mac.md)
 max_room_egress       = "30GiB"     # 5 GiB × 5 người + phần gửi lại
+max_room_control_egress = "64MiB"   # bản tin điều khiển (manifest, ack, ...) tính riêng; vượt → đóng phòng. Phòng 5 GiB chỉ tốn vài MiB
 max_room_lifetime     = "3h"
 idle_ttl              = "15m"       # host chưa duyệt thành viên nào
 disconnect_grace      = "10m"       # mất kết nối được giữ chỗ để resume (thành viên chưa duyệt thì mất chỗ ngay)
@@ -75,7 +76,7 @@ daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
 room_create_rate     = "10/hour"
 join_rate            = "30/min"
-# Một thuê bao thường có cả một IPv6 /56 (256 mạng) hoặc /48: số phòng mở, số kết nối và cả hai tần suất
+# Một thuê bao thường có cả một IPv6 /56 (256 mạng) hoặc /48: số phòng mở, số kết nối, dung lượng theo ngày và cả hai tần suất
 # còn được đếm cho cả /56 và /48, tối đa bằng chừng này lần giới hạn của một mạng.
 # Nhà mạng di động có thể xếp nhiều người lạ chung một /48: tăng lên nếu người dùng thật bị chặn.
 ipv6_56_factor       = 4
@@ -132,11 +133,12 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 ## Kiểm tra ở nhiều lớp
 1. **Client (trải nghiệm):** app của host chặn file vượt giới hạn **ngay khi chọn file** và báo rõ lý do ("File tối đa 2 GB"), không đợi upload rồi mới lỗi.
 2. **Relay khi nhận `FILE_ANNOUNCE`:** kiểm tra `size ≤ max_file_size`, số file, tổng dung lượng phòng, quota IP, chế độ ngân sách; kiểm tra `total_chunks = ceil(size / chunk_size)` và `chunk_size` nằm trong `[chunk_size_min, chunk_size_max]`. Vượt → `FILE_ANNOUNCE_ACK(ok = false, code)` kèm mã lỗi bên dưới, file không được phép gửi. Số file và tổng dung lượng cộng dồn trên cả đời phòng.
-   * Phòng chưa có file nào đang gửi thì cần một chỗ trong `max_active_transfer_rooms`; hết chỗ, hoặc dữ liệu đang chờ (hàng đợi của mọi người nhận cộng chunk chờ vào các phòng, tối đa `per_room_inbound` mỗi phòng) đã chạm `global_buffer`, → `SERVER_BUSY`. Phòng trả chỗ khi không còn file nào đang gửi (sau `FILE_DONE` / `CANCEL` / file bị dừng / chủ file rời đi) và không còn chunk nào chờ điều tiết. Phòng đang truyền vẫn announce thêm file được: chỉ chặn việc *bắt đầu* truyền, không cắt ngang. `/metrics` có `qqs_transfer_rooms` và `qqs_buffered_bytes`.
+   * Phòng chưa có file nào đang gửi thì cần một chỗ trong `max_active_transfer_rooms`; hết chỗ, hoặc dữ liệu đang chờ (hàng đợi dữ liệu và điều khiển của mọi người nhận cộng chunk chờ vào các phòng, tối đa `per_room_inbound` mỗi phòng) đã chạm `global_buffer`, → `SERVER_BUSY`. Phòng trả chỗ khi không còn file nào đang gửi (sau `FILE_DONE` / `CANCEL` / file bị dừng / chủ file rời đi) và không còn chunk nào chờ điều tiết. Phòng đang truyền vẫn announce thêm file được: chỉ chặn việc *bắt đầu* truyền, không cắt ngang. `/metrics` có `qqs_transfer_rooms` và `qqs_buffered_bytes`.
 3. **Relay trong lúc truyền (không tin client):**
    * Chỉ chấp nhận `DATA_CHUNK` có `file_id` đã announce và `chunk_index < total_chunks`; `length ≤ chunk_size + 16 + 20`.
    * Đếm byte upload thực tế (phần mã hóa của `DATA_CHUNK`, không tính tag) và byte gửi ra (egress, cả frame) theo phòng, theo IP của chủ file và theo ngày/tháng của server.
    * Upload thật của phòng vượt `(1 + retransmit_allowance) ×` tổng (dung lượng × số đích) của các file đã announce (người bấm nhận sau khi phát xong cần riêng một bản, nên phải tính theo số đích; egress không tăng so với khi mọi người nhận cùng lúc và vẫn bị `max_room_egress` chặn), vượt `max_room_egress`, hoặc IP của chủ file vượt `per_ip.daily_egress` → relay dừng **file đó**: `CANCEL(file_id, reason = "quota")` từ relay (`peer_id = 0`) tới mọi đích, `ERROR` (`ROOM_QUOTA_EXCEEDED` / `IP_QUOTA_EXCEEDED`, kèm `file_id`, `retry_after` nếu có) tới chủ file. Phòng vẫn mở. File đã dừng thì dừng hẳn: relay từ chối mọi `KEY_WRAP` và `DATA_CHUNK` sau đó của file này (`PROTOCOL_VIOLATION`), muốn gửi lại phải announce một `file_id` mới.
+   * **Bản tin điều khiển** (`MANIFEST`, `KEY_WRAP`, `CHUNK_ACK`, `ERROR`, ...) cũng tính vào ngân sách ngày/tháng của server và vào `daily_egress` của mạng người gây ra, nhưng không dừng file. Tổng do host và thành viên **đã duyệt** gây ra bị `max_room_control_egress` chặn: vượt → relay đóng phòng (`ROOM_CLOSED`, `reason = "quota"`). Người **chưa duyệt** không tính vào phòng (người lạ biết mã không làm phòng đóng được): gây ra quá 64 KiB thì chính kết nối của họ bị đóng. `CANCEL` của chủ file cho file đã dừng không được chuyển lại.
    * Ngân sách server chỉ chặn **phòng mới** (chế độ tạm dừng); phòng đang truyền chạy tiếp trong giới hạn `max_room_egress`.
    * Băng thông gửi ra được điều tiết bằng token bucket (`global_egress`, `room_egress_max`); điều tiết tạo backpressure ngược về host thay vì rớt dữ liệu:
      * Mỗi phòng **đang gửi dữ liệu** (có `DATA_CHUNK` trong 1 s gần nhất) nhận `min(room_egress_max, global_egress / số phòng đang gửi)`, tính theo byte gửi ra (một chunk × số người nhận).
@@ -146,10 +148,11 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 
 **Theo IP** (IPv4 theo địa chỉ, IPv6 theo `/64`; không bao giờ ghi log IP):
 * Cửa sổ 24 giờ cố định, bắt đầu từ lần dùng đầu tiên của mạng đó; hết cửa sổ thì `daily_upload` / `daily_egress` về 0.
+* Với IPv6, `daily_upload` / `daily_egress` còn đếm cho cả `/56` và `/48`, tối đa `ipv6_56_factor` / `ipv6_48_factor` lần giới hạn của một mạng.
 * `daily_upload` tính **lúc `FILE_ANNOUNCE`** (theo `size`); cùng lúc relay ước tính egress `size × số đích` và từ chối nếu vượt `daily_egress` → `FILE_ANNOUNCE_ACK(ok = false, IP_QUOTA_EXCEEDED)`.
 * `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng. Vượt → `POST /api/v1/rooms` trả `429 IP_QUOTA_EXCEEDED`. Đây là lý do duy nhất của mã này khi chưa ở trong phòng (hạn mức theo ngày chỉ chặn file), nên app báo “Đang mở quá nhiều phòng” chứ không báo hết lượt trong ngày.
 * `max_connections`: số kết nối WS/WT đang mở từ mạng đó, cùng với `capacity.max_connections` cho cả relay. Đếm **trước** khi kết nối tốn gì (task, hàng đợi), nên mở hàng loạt socket không làm cạn máy. Vượt → WS upgrade trả `503 SERVER_BUSY` kèm `Retry-After`, WT trả `429`. Kết nối không gửi `HELLO` / `JOIN_ROOM` trong 5 s bị đóng và trả chỗ.
-* `failed_lookup_rate`: mã phòng chỉ có 4 chữ số, nên nhiều mạng cùng đoán (mỗi mạng vẫn dưới `join_rate`) có thể dò ra phòng đang mở. Relay đếm chung mọi `JOIN_ROOM` tới mã không có phòng; khi vượt ngưỡng, mọi `JOIN_ROOM` nhận `ERROR RATE_LIMITED` kèm `retry_after` cho tới khi bucket hồi lại. Đánh đổi: kẻ tấn công có nhiều IP có thể làm người thật phải chờ vào phòng một lúc, nhưng không dò được phòng nào; ngưỡng đặt rộng để người gõ nhầm mã không chạm tới.
+* `failed_lookup_rate`: mã phòng chỉ có 4 chữ số, nên nhiều mạng cùng đoán (mỗi mạng vẫn dưới `join_rate`) có thể dò ra phòng đang mở. Relay đếm chung mọi `JOIN_ROOM` và `POST /rooms/{code}/seat` tới mã không có phòng; khi vượt ngưỡng, mọi `JOIN_ROOM` nhận `ERROR RATE_LIMITED` (API `seat`: `429`) kèm `retry_after` cho tới khi bucket hồi lại. Đánh đổi: kẻ tấn công có nhiều IP có thể làm người thật phải chờ vào phòng một lúc, nhưng không dò được phòng nào; ngưỡng đặt rộng để người gõ nhầm mã không chạm tới.
 * `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu); với IPv6, mạng `/64` và khối `/56`, `/48` chứa nó đều phải còn token (khối `/56` có `ipv6_56_factor × count`, `/48` có `ipv6_48_factor × count`). Vì vậy một thuê bao có cả `/56` không có gấp 256 lần quota. Đếm số mạng bị từ chối ghép đôi (`max_pake_failures`) thì cả `/48` tính là một mạng. `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.
 4. **Người nhận:** kiểm tra dung lượng trống (`navigator.storage.estimate()`) trước khi `FILE_ACCEPT`; không đủ → `FILE_REJECT` với lý do `insufficient_storage`.
 

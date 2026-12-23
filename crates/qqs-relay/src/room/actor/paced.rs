@@ -8,11 +8,12 @@
 //!
 //! The one control frame kept in order is the owner's `FILE_DONE`: receivers
 //! ask for what they lack shortly after it, which would resend chunks that
-//! are only held back.
+//! are only held back. A repeated one replaces the one that waits, so an
+//! owner cannot fill the queue with them.
 
 use std::collections::VecDeque;
 
-use qqs_protocol::{Frame, HEADER_LEN, MsgType};
+use qqs_protocol::{FileId, Frame, HEADER_LEN, MsgType};
 use tokio::time::Instant;
 
 use super::RoomActor;
@@ -43,6 +44,11 @@ impl PacedQueue {
         self.0.is_empty()
     }
 
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
     /// When `from`'s last held-back frame goes, if it has any.
     fn last_from(&self, from: u32) -> Option<Instant> {
         self.0
@@ -50,6 +56,15 @@ impl PacedQueue {
             .rev()
             .find(|p| p.from == from)
             .map(|p| p.send_at)
+    }
+
+    /// Removes the `FILE_DONE` that waits for the same file and receivers.
+    fn drop_file_done(&mut self, frame: &Frame) {
+        self.0.retain(|p| {
+            p.frame.msg_type != MsgType::FileDone
+                || p.frame.peer_id != frame.peer_id
+                || p.frame.payload.get(..FileId::LEN) != frame.payload.get(..FileId::LEN)
+        });
     }
 
     fn pop_due(&mut self, now: Instant) -> Option<Paced> {
@@ -100,6 +115,10 @@ impl RoomActor {
             None if delivering => Instant::now(),
             None => return self.on_file_done(from, &frame),
         };
+        if let Err(refusal) = self.check_file_done(from, &frame) {
+            return self.refuse(from, refusal);
+        }
+        self.paced.drop_file_done(&frame);
         self.paced.0.push_back(Paced {
             from,
             frame,
@@ -116,7 +135,9 @@ impl RoomActor {
             && let Some(paced) = self.paced.pop_due(Instant::now())
         {
             if paced.frame.msg_type == MsgType::FileDone {
+                let before = self.usage.control_sent();
                 self.on_file_done(paced.from, &paced.frame);
+                self.charge_control(paced.from, before);
             } else if let Ok(route) = self.chunk_route(paced.from, &paced.frame)
                 && !route.receivers.is_empty()
             {

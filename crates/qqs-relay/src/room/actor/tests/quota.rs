@@ -102,7 +102,8 @@ async fn room_egress_is_capped() {
 async fn egress_counts_against_the_owner_network_and_the_budget() {
     let quotas = Quotas {
         per_ip: Arc::new(QuotaManager::new(IpLimits {
-            daily_egress: 100,
+            // Room for the control frames too, which also count.
+            daily_egress: 1000,
             ..IpLimits::unlimited()
         })),
         budget: Arc::new(BudgetManager::new(BudgetLimits {
@@ -118,14 +119,16 @@ async fn egress_counts_against_the_owner_network_and_the_budget() {
     let budget = quotas.budget.clone();
     // Resends are allowed here, so only the network's egress can stop the file.
     let config = RoomConfig {
-        retransmit_allowance: 10.0,
+        retransmit_allowance: 100.0,
         ..RoomConfig::for_tests()
     };
     let (mut actor, mut host, mut member) = sending_room(config, quotas).await;
     actor.on_frame(HOST, data_chunk()).await;
     assert_eq!(member.data_frames(), 1);
     assert!(budget.used().0 > 0);
-    actor.on_frame(HOST, data_chunk()).await;
+    for _ in 0..20 {
+        actor.on_frame(HOST, data_chunk()).await;
+    }
     assert_eq!(
         stopped_with(&mut host, &mut member),
         Some(ErrorCode::IpQuotaExceeded)

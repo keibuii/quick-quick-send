@@ -119,11 +119,20 @@ impl RoomActor {
         })
     }
 
-    pub(super) fn on_file_done(&mut self, from: u32, frame: &Frame) {
+    /// The file a `FILE_DONE` names, if it is `from`'s own.
+    pub(super) fn check_file_done(
+        &mut self,
+        from: u32,
+        frame: &Frame,
+    ) -> Result<&mut FileEntry, Refusal> {
         let Ok(Message::FileDone(done)) = frame.message() else {
-            return self.send_error(from, ErrorCode::ProtocolViolation, "bad FILE_DONE");
+            return Err((ErrorCode::ProtocolViolation, "bad FILE_DONE"));
         };
-        let receivers = match self.owned_file(from, done.file_id) {
+        self.owned_file(from, done.file_id)
+    }
+
+    pub(super) fn on_file_done(&mut self, from: u32, frame: &Frame) {
+        let receivers = match self.check_file_done(from, frame) {
             Ok(file) => {
                 file.sending = false;
                 addressed(&file.subscribers, frame.peer_id)
@@ -206,9 +215,10 @@ impl RoomActor {
     }
 
     /// Stops a file's data for good: it no longer counts as sending, nobody
-    /// is subscribed and nobody can be again. Returns its owner and targets.
+    /// is subscribed and nobody can be again. Returns its owner and targets,
+    /// or `None` if it was stopped before: they have been told already.
     pub(super) fn halt_file(&mut self, file_id: FileId) -> Option<(u32, Vec<u32>)> {
-        let file = self.files.get_mut(&file_id)?;
+        let file = self.files.get_mut(&file_id).filter(|f| !f.halted)?;
         file.sending = false;
         file.halted = true;
         file.subscribers.clear();

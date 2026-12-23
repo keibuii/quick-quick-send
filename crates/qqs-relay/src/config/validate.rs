@@ -81,6 +81,11 @@ impl Config {
             room.max_concurrent_senders > 0,
             "room.max_concurrent_senders must be > 0",
         );
+        // One full room's manifests must fit several times over.
+        p.check(
+            room.max_room_control_egress.0 >= 4 << 20,
+            "room.max_room_control_egress must be >= 4MiB",
+        );
         // One pairing takes a PAKE_MSG and a KEY_CONFIRM.
         p.check(
             room.max_pairing_frames >= 2,
