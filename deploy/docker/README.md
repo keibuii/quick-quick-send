@@ -20,7 +20,7 @@ Needs Docker with the Compose plugin, and a domain that points to the server. Po
 2. Add that block to your Caddyfile and reload Caddy.
 3. `./qqs.sh start`
 
-Both services listen only on a network of their own that `qqs.sh` shares with the Caddy container (`quickquicksend-edge`), or on `127.0.0.1` when Caddy runs on the host.
+Both services listen only on a network of their own that `qqs.sh` shares with the Caddy container (`quickquicksend-edge`), on `127.0.0.1` when Caddy runs on the host, or on a private IP when it runs [on another server](#caddy-on-another-server).
 
 ### Caddy in a container
 
@@ -34,6 +34,23 @@ networks:
   quickquicksend-edge:
     external: true
 ```
+
+### Caddy on another server
+
+The two servers need a private network between them: that of your provider, or WireGuard or Tailscale. Say yes to "Does Caddy run on another server?" in `setup`, or later:
+
+```bash
+./qqs.sh config network= listen=10.0.0.5 caddy-ip=10.0.0.2   # this server, the one with Caddy
+```
+
+Put the printed block in the Caddyfile of the other server. The relay then listens on `listen` only and believes the visitor addresses sent by `caddy-ip` only.
+
+* **Firewall:** let only `caddy-ip` reach ports 8480 and 8481, in the firewall of your provider. Docker's ports get past `ufw`.
+* **Encryption:** Caddy talks to this server over plain HTTP. File contents and names are end-to-end encrypted anyway, but session tokens and file sizes are not: use WireGuard or Tailscale if others share the private network.
+* **Traffic:** every file passes through both servers.
+* **Reboot:** with a VPN, Docker has to start after it, or the address does not exist yet. `./qqs.sh start` fixes it by hand.
+
+To go back to a Caddy on this server: `./qqs.sh config listen= caddy-ip=`.
 
 ## Commands
 
@@ -65,7 +82,8 @@ Two files next to the script; `setup` creates them and updates leave them alone.
 | :--- | :--- | :--- |
 | `domain` | `domain=send.example.com` | The Caddyfile needs the new block too |
 | `network` | `network=caddy_default` | `network=` when Caddy runs on the host |
-| `relay-port`, `web-port` | `web-port=9001` | Only for a Caddy on the host |
+| `listen`, `caddy-ip` | `listen=10.0.0.5 caddy-ip=10.0.0.2` | Only for a [Caddy on another server](#caddy-on-another-server); set both or neither |
+| `relay-port`, `web-port` | `web-port=9001` | Not for a Caddy container on this server |
 | `traffic` | `traffic=500GB` | Per month; also sets the limit per day |
 | `speed` | `speed=200` | Mbit/s; one room gets at most half |
 | `file-size` | `file-size=5` | GiB, 1 to 5 |

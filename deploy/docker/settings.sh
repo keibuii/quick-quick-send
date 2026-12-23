@@ -8,6 +8,9 @@ readonly NUMBER='[1-9][0-9]{0,7}'
 # What the settings with a name of their own accept.
 readonly DOMAIN_PATTERN='[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
 readonly NETWORK_PATTERN='[A-Za-z0-9_.-]+'
+# Private networks, and 100.64.0.0/10 for Tailscale: the relay must not be public.
+readonly OCTET='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+readonly PRIVATE_IP_PATTERN="(10\.$OCTET|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.$OCTET\.$OCTET"
 readonly TRAFFIC_PATTERN="$NUMBER(GB|TB)"
 readonly SPEED_PATTERN="$NUMBER(Mbit/s)?"
 readonly FILE_SIZE_PATTERN='[1-5](GiB)?'
@@ -30,6 +33,18 @@ setup() {
   caddy
   echo
   echo "2. ./qqs.sh start"
+  firewall_note
+}
+
+firewall_note() {
+  local caddy_ip
+  caddy_ip="$(setting QQS_CADDY_IP)"
+  [[ -n "$caddy_ip" ]] || return 0
+  cat <<TEXT
+
+Caddy is on another server: in the firewall of your provider, let only $caddy_ip
+reach ports $(setting QQS_RELAY_PORT) and $(setting QQS_WEB_PORT) of this one. Docker's ports get past ufw.
+TEXT
 }
 
 # config                  asks the setup questions again
@@ -54,11 +69,13 @@ config() {
     echo "Nothing changed."
     return 0
   fi
-  if is_installed; then check_config relay.toml.new; fi
+  check_addresses .env.new
+  if is_installed; then check_config relay.toml.new .env.new; fi
   save_draft
   if [[ "$(caddy)" != "$caddy_before" ]]; then
     printf '\nReplace the block in your Caddyfile with this one and reload Caddy:\n\n'
     caddy
+    firewall_note
     echo
   fi
   apply_settings
@@ -79,6 +96,8 @@ list_settings() {
   cat <<TEXT
 domain=$(setting QQS_DOMAIN)
 network=$(setting QQS_CADDY_NETWORK)
+listen=$(setting QQS_LISTEN_IP)
+caddy-ip=$(setting QQS_CADDY_IP)
 relay-port=$(setting QQS_RELAY_PORT)
 web-port=$(setting QQS_WEB_PORT)
 traffic=$(limit budget.monthly_egress)
@@ -134,7 +153,9 @@ ask_settings() {
   local answer
   answer="$(ask "Domain people will open, e.g. send.example.com" "$(setting QQS_DOMAIN .env.new)" "$DOMAIN_PATTERN")"
   change_setting domain "$answer"
-  answer="$(ask_caddy_network)"
+  ask_caddy_server
+  answer=""
+  if [[ -z "$(setting QQS_CADDY_IP .env.new)" ]]; then answer="$(ask_caddy_network)"; fi
   change_setting network "$answer"
   if [[ -z "$answer" ]]; then
     answer="$(ask "Free local port for the relay" "$(setting QQS_RELAY_PORT .env.new)" "$NUMBER")"
@@ -154,6 +175,19 @@ ask_limit() {
   old="$(limit "$2")"
   new="$(ask "$4" "$old" "$3")"
   [[ "$new" == "$old" ]] || change_setting "$1" "$new"
+}
+
+ask_caddy_server() {
+  local current elsewhere=n listen="" caddy_ip=""
+  current="$(setting QQS_CADDY_IP .env.new)"
+  [[ -z "$current" ]] || elsewhere=y
+  elsewhere="$(ask "Does Caddy run on another server? y/n" "$elsewhere" '[yYnN]')"
+  if [[ "$elsewhere" == [yY] ]]; then
+    listen="$(ask "Private IP of this server" "$(setting QQS_LISTEN_IP .env.new)" "$PRIVATE_IP_PATTERN")"
+    caddy_ip="$(ask "Private IP of the server with Caddy" "$current" "$PRIVATE_IP_PATTERN")"
+  fi
+  change_setting listen "$listen"
+  change_setting caddy-ip "$caddy_ip"
 }
 
 ask_caddy_network() {
@@ -204,6 +238,8 @@ change_setting() {
       [[ -z "$2" ]] || network_exists "$2" || die "there is no Docker network \"$2\""
       set_address QQS_CADDY_NETWORK "$2"
       ;;
+    listen) set_private_ip QQS_LISTEN_IP "$@" ;;
+    caddy-ip) set_private_ip QQS_CADDY_IP "$@" ;;
     relay-port) need "$1" "$2" "$NUMBER" && set_address QQS_RELAY_PORT "$2" ;;
     web-port) need "$1" "$2" "$NUMBER" && set_address QQS_WEB_PORT "$2" ;;
     traffic) need "$1" "$2" "$TRAFFIC_PATTERN" && set_monthly_traffic "$2" ;;
@@ -224,6 +260,25 @@ change_setting() {
 
 need() {
   [[ "$2" =~ ^($3)$ ]] || die "\"$2\" does not fit $1"
+}
+
+# set_private_ip <variable> <name> <value>; empty: Caddy runs on this server.
+set_private_ip() {
+  [[ -z "$3" ]] || need "$2" "$3" "$PRIVATE_IP_PATTERN"
+  set_address "$1" "$3"
+}
+
+# The settings that say where Caddy is have to agree with each other.
+check_addresses() {
+  local listen caddy_ip
+  listen="$(setting QQS_LISTEN_IP "$1")"
+  caddy_ip="$(setting QQS_CADDY_IP "$1")"
+  [[ -n "$listen$caddy_ip" ]] || return 0
+  [[ -n "$listen" && -n "$caddy_ip" ]] || die "set both listen and caddy-ip, or neither"
+  need listen "$listen" "$PRIVATE_IP_PATTERN"
+  need caddy-ip "$caddy_ip" "$PRIVATE_IP_PATTERN"
+  [[ -z "$(setting QQS_CADDY_NETWORK "$1")" ]] ||
+    die "network is for a Caddy on this server; with caddy-ip, set network= too"
 }
 
 set_monthly_traffic() {

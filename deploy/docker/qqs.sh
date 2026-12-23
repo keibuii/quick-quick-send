@@ -31,9 +31,12 @@ Change settings
                                ./qqs.sh config traffic=2TB speed=300
   config list                show every name and its value
 
-  Names: domain, network, relay-port, web-port, traffic (per month), speed
-  (Mbit/s), file-size (GiB), healthcheck-url, or any limit of relay.toml, for
-  example per_ip.max_open_rooms.
+  Names: domain, network, listen, caddy-ip, relay-port, web-port, traffic (per
+  month), speed (Mbit/s), file-size (GiB), healthcheck-url, or any limit of
+  relay.toml, for example per_ip.max_open_rooms.
+
+  Caddy on another server, over a private network:
+    ./qqs.sh config listen=<private IP here> caddy-ip=<private IP of Caddy>
 
 Versions
   update           download the newest version and switch over; goes back by
@@ -65,10 +68,16 @@ need_setup() {
 }
 
 compose() {
-  local placement=compose.ports.yaml
+  local placement=compose.ports.yaml caddy_ip
+  caddy_ip="$(setting QQS_CADDY_IP)"
+  # `config` calls this before and after a change; the old Caddy must not stay trusted.
+  unset QQS_TRUSTED_PROXIES
   if [[ -n "$(setting QQS_CADDY_NETWORK)" ]]; then
     placement=compose.network.yaml
     connect_edge
+  elif [[ -n "$caddy_ip" ]]; then
+    # Other machines of the private network could fake X-Forwarded-For.
+    export QQS_TRUSTED_PROXIES="[\"$caddy_ip/32\"]"
   fi
   docker compose -f compose.yaml -f "$placement" "$@"
 }
@@ -98,8 +107,10 @@ caddy() {
   need_setup
   local relay=qqs-relay:8480 web=qqs-web:8481
   if [[ -z "$(setting QQS_CADDY_NETWORK)" ]]; then
-    relay="127.0.0.1:$(setting QQS_RELAY_PORT)"
-    web="127.0.0.1:$(setting QQS_WEB_PORT)"
+    local ip
+    ip="$(setting QQS_LISTEN_IP)"
+    relay="${ip:-127.0.0.1}:$(setting QQS_RELAY_PORT)"
+    web="${ip:-127.0.0.1}:$(setting QQS_WEB_PORT)"
   fi
   cat <<TEXT
 $(setting QQS_DOMAIN) {
@@ -157,10 +168,21 @@ stop() {
 }
 
 # A typo must not take a running server down.
+# check_config [relay.toml] [.env]
 check_config() {
+  check_addresses "${2:-.env}"
+  check_listen_ip "$(setting QQS_LISTEN_IP "${2:-.env}")"
   compose run --rm --no-deps -T qqs-relay --config /dev/stdin --check-config \
     < "${1:-relay.toml}" >/dev/null ||
     die "the limits have a mistake (see above); nothing was changed"
+}
+
+# Docker notices only after stopping the old container that it cannot listen on
+# an address, so try it on a free port first.
+check_listen_ip() {
+  [[ -z "$1" ]] ||
+    docker run --rm -p "$1::8480" --entrypoint true quickquicksend-relay:latest ||
+    die "this server cannot listen on $1 (see above); nothing was changed"
 }
 
 restart() {
