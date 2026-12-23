@@ -22,7 +22,7 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       // Pairing must work offline after the first visit: precache the SPAKE2 WASM too.
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm,woff2}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wasm,woff2,txt}'] },
       manifest: {
         name: vi['app.title'],
         // Home screens cut longer names; index.html repeats it for iOS.
