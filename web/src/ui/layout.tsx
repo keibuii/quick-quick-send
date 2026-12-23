@@ -2,18 +2,22 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 
 import { IconButton } from './controls';
 import { Icon, type IconName } from './Icon';
+import { Logo } from './Logo';
 
 interface HeaderProps {
   title: string;
   back?: { label: string; onClick: () => void };
+  /** Shows the app's logo before the title. */
+  logo?: boolean;
   /** Icon buttons on the right. */
   children?: ReactNode;
 }
 
-export function Header({ title, back, children }: HeaderProps) {
+export function Header({ title, back, logo, children }: HeaderProps) {
   return (
     <header className="header">
       {back !== undefined && <IconButton icon="back" {...back} />}
+      {logo === true && <Logo />}
       <h1>{title}</h1>
       {children}
     </header>

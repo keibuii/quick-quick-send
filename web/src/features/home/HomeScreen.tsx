@@ -79,7 +79,7 @@ export function SavedRoomScreen({ room, onReturn, onLeft, onSettings }: SavedRoo
 
 function HomeHeader({ onSettings }: Pick<HomeScreenProps, 'onSettings'>) {
   return (
-    <Header title={t('app.title')}>
+    <Header logo title={t('app.title')}>
       <IconButton icon="gear" label={t('home.settings')} onClick={onSettings} />
     </Header>
   );
