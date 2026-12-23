@@ -208,6 +208,12 @@ impl RoomActor {
 
     /// A frame from `from`; `held` is a `DATA_CHUNK`'s room in the inbound budget.
     async fn receive(&mut self, from: u32, frame: Frame, held: Option<Held>) {
+        let before = self.usage.control_sent();
+        self.check_and_dispatch(from, frame, held).await;
+        self.charge_control(from, before);
+    }
+
+    async fn check_and_dispatch(&mut self, from: u32, frame: Frame, held: Option<Held>) {
         let Some(sender) = self.party(from) else {
             return;
         };
@@ -278,6 +284,8 @@ impl RoomActor {
         let len = bytes.len();
         if peer.out.push_control(bytes).is_ok() {
             self.stats.add_out(len);
+            self.usage.add_control(len as u64);
+            self.quotas.budget.add_egress(len as u64);
         } else {
             // A full control lane means the peer reads nothing: dropping
             // the frame would leave it out of step with the room for good.

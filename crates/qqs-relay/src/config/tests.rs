@@ -154,3 +154,20 @@ fn validation_reports_every_problem() {
         assert!(msg.contains(needle), "missing {needle}: {msg}");
     }
 }
+
+/// `qqs.sh update` keeps the server's own `relay.toml`, which may be older.
+#[test]
+fn a_config_without_the_control_egress_limit_still_loads() {
+    let old: String = EXAMPLE
+        .lines()
+        .filter(|line| !line.starts_with("max_room_control_egress"))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    assert_ne!(old.lines().count(), EXAMPLE.lines().count());
+    let config = Config::from_toml(&old, no_env()).expect("old config");
+    let current = Config::from_toml(EXAMPLE, no_env()).expect("example");
+    assert_eq!(
+        config.room.max_room_control_egress,
+        current.room.max_room_control_egress
+    );
+}

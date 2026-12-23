@@ -24,7 +24,8 @@ pub struct SeatResponse {
     seat: SeatState,
 }
 
-/// Counts as a join: like one, it tells whether a room exists.
+/// Counts as a join, and as a failed lookup if there is no such room: like a
+/// join, it tells whether a room exists.
 pub async fn check(
     State(state): State<ApiState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -34,7 +35,12 @@ pub async fn check(
     let Json(request) = body.map_err(|e| ApiError::bad_request(e.body_text()))?;
     let client = IpPrefix::from(peer.ip());
     let now = std::time::Instant::now();
-    state.quotas.per_ip.check_join_rate(client, now)?;
+    let quota = &state.quotas.per_ip;
+    quota.check_join_rate(client, now)?;
+    quota.check_lookups(now)?;
     let seat = state.registry.seat(&code, request.session_token).await;
+    if seat == SeatState::Closed {
+        quota.lookup_failed(now);
+    }
     Ok(Json(SeatResponse { seat }))
 }

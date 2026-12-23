@@ -30,6 +30,8 @@ pub(super) struct Peer {
     pub(super) invite_id: Option<String>,
     /// `PAKE_MSG` / `KEY_CONFIRM` frames sent while not approved.
     pub(super) pairing_frames: u32,
+    /// Control bytes the relay sent on its account while not approved.
+    pub(super) pending_control: u64,
     pub(super) flow: Flow,
 }
 
@@ -66,6 +68,7 @@ impl Peer {
             approval_deadline: None,
             invite_id: None,
             pairing_frames: 0,
+            pending_control: 0,
             flow: Flow::default(),
         }
     }

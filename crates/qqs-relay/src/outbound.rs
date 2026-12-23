@@ -13,10 +13,13 @@ use tokio::sync::{Notify, mpsc};
 
 /// Max queued control frames per peer; control traffic is tiny.
 const CONTROL_CAPACITY: usize = 256;
+/// Max queued control bytes per peer: several times the largest honest burst,
+/// a full room's manifests sent again after a reconnect.
+const CONTROL_LIMIT: usize = 1 << 20;
 /// Frame-count bound for the data channel; the real bound is `limit` bytes.
 const DATA_CAPACITY: usize = 4096;
 
-/// Data bytes queued across every connection sharing it, for
+/// Bytes queued across every connection sharing it, for
 /// `capacity.global_buffer`.
 #[derive(Debug, Default)]
 pub struct BufferGauge(AtomicUsize);
@@ -70,6 +73,7 @@ impl Shutdown {
 #[derive(Debug, Clone)]
 pub struct Outbound {
     control: mpsc::Sender<Bytes>,
+    control_queued: Arc<AtomicUsize>,
     data: mpsc::Sender<Bytes>,
     queued: Arc<AtomicUsize>,
     gauge: Arc<BufferGauge>,
@@ -82,6 +86,7 @@ pub struct Outbound {
 #[derive(Debug)]
 pub struct OutboundRx {
     control: mpsc::Receiver<Bytes>,
+    control_queued: Arc<AtomicUsize>,
     data: mpsc::Receiver<Bytes>,
     queued: Arc<AtomicUsize>,
     gauge: Arc<BufferGauge>,
@@ -116,12 +121,14 @@ pub fn channel(limit: usize) -> (Outbound, OutboundRx) {
 pub fn channel_in(limit: usize, gauge: Arc<BufferGauge>) -> (Outbound, OutboundRx) {
     let (control_tx, control_rx) = mpsc::channel(CONTROL_CAPACITY);
     let (data_tx, data_rx) = mpsc::channel(DATA_CAPACITY);
+    let control_queued = Arc::new(AtomicUsize::new(0));
     let queued = Arc::new(AtomicUsize::new(0));
     let drained = Arc::new(Notify::new());
     let shutdown = Arc::new(Shutdown::default());
     (
         Outbound {
             control: control_tx,
+            control_queued: control_queued.clone(),
             data: data_tx,
             queued: queued.clone(),
             gauge: gauge.clone(),
@@ -131,6 +138,7 @@ pub fn channel_in(limit: usize, gauge: Arc<BufferGauge>) -> (Outbound, OutboundR
         },
         OutboundRx {
             control: control_rx,
+            control_queued,
             data: data_rx,
             queued,
             gauge,
@@ -144,7 +152,15 @@ impl Outbound {
     /// Queues a control frame. Control frames are never dropped for space;
     /// a full control lane means the peer is stuck and is reported as closed.
     pub fn push_control(&self, frame: Bytes) -> Result<(), PushError> {
-        self.control.try_send(frame).map_err(|_| PushError::Closed)
+        let len = frame.len();
+        let queued = self.control_queued.fetch_add(len, Ordering::AcqRel);
+        self.gauge.add(len);
+        if queued + len <= CONTROL_LIMIT && self.control.try_send(frame).is_ok() {
+            return Ok(());
+        }
+        self.control_queued.fetch_sub(len, Ordering::AcqRel);
+        self.gauge.sub(len);
+        Err(PushError::Closed)
     }
 
     /// Queues a data frame if it fits in the byte budget. An empty queue always
@@ -235,12 +251,22 @@ impl OutboundRx {
     pub async fn next(&mut self) -> Option<Outgoing> {
         tokio::select! {
             biased;
-            Some(c) = self.control.recv() => Some(Outgoing::Control(c)),
+            Some(c) = self.control.recv() => {
+                self.control_taken(c.len());
+                Some(Outgoing::Control(c))
+            }
             () = self.shutdown.requested() => None,
             // `None` here means every sender is gone; queued control frames
             // were taken first, since `biased` polls the control lane first.
             data = self.data.recv() => data.map(Outgoing::Data),
         }
+    }
+
+    /// A control frame leaves the count when the writer takes it, so at most
+    /// one frame per connection goes uncounted.
+    fn control_taken(&self, len: usize) {
+        self.control_queued.fetch_sub(len, Ordering::AcqRel);
+        self.gauge.sub(len);
     }
 
     /// Call after a data frame of `len` bytes has been written.
@@ -251,10 +277,14 @@ impl OutboundRx {
     }
 }
 
-/// Data never written leaves the gauge with the connection. Closing first
+/// Frames never written leave the gauge with the connection. Closing first
 /// means nothing more gets in, so what is left can be counted exactly.
 impl Drop for OutboundRx {
     fn drop(&mut self) {
+        self.control.close();
+        while let Ok(frame) = self.control.try_recv() {
+            self.control_taken(frame.len());
+        }
         self.data.close();
         while let Ok(frame) = self.data.try_recv() {
             self.queued.fetch_sub(frame.len(), Ordering::AcqRel);
@@ -297,15 +327,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_gauge_counts_queued_data_until_written_or_dropped() {
+    async fn the_gauge_counts_queued_frames_until_written_or_dropped() {
         let gauge = Arc::new(BufferGauge::default());
         let (a, mut a_rx) = channel_in(100, gauge.clone());
         let (b, b_rx) = channel_in(100, gauge.clone());
         a.try_push_data(Bytes::from_static(&[0; 6])).unwrap();
         b.try_push_data(Bytes::from_static(&[0; 4])).unwrap();
         a.push_control(Bytes::from_static(b"ctl")).unwrap();
-        assert_eq!(gauge.bytes(), 10, "data only");
+        assert_eq!(gauge.bytes(), 13);
         a_rx.next().await;
+        assert_eq!(gauge.bytes(), 10, "the control frame was taken");
         let Some(Outgoing::Data(sent)) = a_rx.next().await else {
             panic!("expected data")
         };
@@ -333,6 +364,24 @@ mod tests {
         out.push_control(Bytes::from_static(b"ctl")).unwrap();
         assert!(matches!(rx.next().await, Some(Outgoing::Control(_))));
         assert!(matches!(rx.next().await, Some(Outgoing::Data(_))));
+    }
+
+    #[tokio::test]
+    async fn control_bytes_are_bounded_and_counted_until_taken_or_dropped() {
+        const FRAME: usize = 64 * 1024;
+        let gauge = Arc::new(BufferGauge::default());
+        let (out, mut rx) = channel_in(8, gauge.clone());
+        let frame = Bytes::from_static(&[0; FRAME]);
+        for _ in 0..CONTROL_LIMIT / FRAME {
+            out.push_control(frame.clone()).expect("fits");
+        }
+        assert_eq!(out.push_control(frame.clone()), Err(PushError::Closed));
+        assert_eq!(gauge.bytes(), CONTROL_LIMIT);
+        rx.next().await.expect("control frame");
+        assert_eq!(gauge.bytes(), CONTROL_LIMIT - FRAME);
+        out.push_control(frame).expect("fits again");
+        drop(rx);
+        assert_eq!(gauge.bytes(), 0);
     }
 
     #[tokio::test]

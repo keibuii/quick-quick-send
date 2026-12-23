@@ -183,6 +183,7 @@ fn registry_config(config: &Config) -> anyhow::Result<RegistryConfig> {
                 chunk_size_max: u32::try_from(config.frame.chunk_size_max.0)?,
             },
             max_room_egress: config.room.max_room_egress.0,
+            max_room_control_egress: config.room.max_room_control_egress.0,
             retransmit_allowance: config.file.retransmit_allowance,
         },
         saver: SaverLimits {

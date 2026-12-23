@@ -265,6 +265,21 @@ async fn seat_checks_are_rate_limited_like_joins() {
 }
 
 #[tokio::test]
+async fn seat_checks_of_closed_rooms_count_as_failed_lookups() {
+    let app = app(&config(&[("QQS_CAPACITY__FAILED_LOOKUP_RATE", "2/hour")]));
+    let created = json_body(send(&app, post_room(Some(ORIGIN), "{}")).await).await;
+    let open = created["room_code"].as_str().expect("room_code");
+    let closed = if open == "0000" { "0001" } else { "0000" };
+    let token = r#"{"session_token": "c2Vzc2lvbg"}"#;
+    for code in [closed, open, closed] {
+        let response = send(&app, check_seat(code, token)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let response = send(&app, check_seat(open, token)).await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn open_rooms_are_capped_per_network() {
     let config = config(&[("QQS_PER_IP__MAX_OPEN_ROOMS", "1")]);
     let server = server::build(&config).expect("app");
