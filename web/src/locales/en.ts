@@ -185,6 +185,8 @@ export const en: Messages = {
   'offer.free': '{size} free',
   'offer.accept': 'Receive {size}',
   'offer.decline': 'Decline',
+  'offer.executable':
+    '{names} can run a program on your device. Open only if you trust the sender.',
   'offer.noSpace': 'Not enough space: {need} needed, {free} free. Choose fewer files.',
 
   'member.compare': 'Does the host see these 4 pictures?',

@@ -183,6 +183,7 @@ export const vi = {
   'offer.free': 'trống {size}',
   'offer.accept': 'Nhận {size}',
   'offer.decline': 'Không nhận',
+  'offer.executable': '{names} có thể chạy chương trình trên máy. Chỉ mở nếu bạn tin người gửi.',
   'offer.noSpace': 'Máy không đủ chỗ: cần {need}, còn trống {free}. Hãy bỏ bớt file.',
 
   'member.compare': 'Chủ phòng có thấy 4 hình này không?',

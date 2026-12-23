@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { FileId } from '../../core/protocol';
 import type { FileInfo } from '../../core/session';
+import { isExecutable } from '../../lib/executable';
 import { formatBytes } from '../../lib/format-bytes';
 import { t } from '../../lib/i18n';
 import { Button, IconButton } from '../../ui/controls';
@@ -43,6 +44,7 @@ export function OfferPicker({ offers }: { offers: readonly IncomingFile[] }) {
   const ids = offers.map((f) => f.info.fileId);
   const chosen = offers.filter((f) => !declined.has(f.info.fileId));
   const size = chosen.reduce((sum, f) => sum + f.info.size, 0);
+  const programs = chosen.filter((f) => isExecutable(f.info.name));
   const fits = free === null || size <= free;
   const toggle = (fileId: FileId) => {
     const next = new Set(declined);
@@ -65,6 +67,11 @@ export function OfferPicker({ offers }: { offers: readonly IncomingFile[] }) {
           />
         ))}
       </ul>
+      {programs.length > 0 && (
+        <Note icon="alert">
+          {t('offer.executable', { names: programs.map((f) => f.info.name).join(', ') })}
+        </Note>
+      )}
       {!fits && (
         <Note icon="disk">
           {t('offer.noSpace', { need: formatBytes(size), free: formatBytes(free) })}
