@@ -2,7 +2,7 @@ import { t } from '../../lib/i18n';
 import { wholeMinutes } from '../../lib/format-time';
 import type { IconName } from '../../ui/Icon';
 import { Message } from '../../ui/layout';
-import { joinErrorText } from './errors';
+import { entryErrorText } from './errors';
 import type { RoomEnd, RoomState } from './state';
 
 interface RoomEndedProps {
@@ -34,7 +34,7 @@ function describe(room: RoomState, end: RoomEnd): Ending {
   const alert = { icon: 'alert', warning: true } as const;
   switch (end.kind) {
     case 'refused': {
-      const { title, text } = joinErrorText(end.code);
+      const { title, text } = entryErrorText(end.code);
       return { ...alert, title: t(title), text: t(text) };
     }
     case 'rejected':

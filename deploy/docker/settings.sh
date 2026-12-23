@@ -314,17 +314,17 @@ limit() {
 
 # The same key can exist in two sections. Quotes stay as they are in the file.
 # Lists the limits an update brought in relay.toml, as commented-out defaults,
-# so `config <name>=<value>` finds them. Only comments are added: what the
-# relay runs with does not change.
+# so `config <name>=<value>` finds them, and renews the defaults shown there.
+# Only comments change: what the relay runs with does not.
 add_new_limits() {
   local merged
   merged="$(awk "$MERGE_LIMITS" <(default_limits) relay.toml)"
   [[ "$merged" == "$(cat relay.toml)" ]] || echo "$merged" > relay.toml
 }
 
-# awk over the defaults, then relay.toml: prints relay.toml with the default
-# lines of keys it lacks, at the end of their section, and whole sections it
-# lacks at the end.
+# awk over the defaults, then relay.toml: prints relay.toml with its commented
+# lines renewed, the default lines of keys it lacks at the end of their section,
+# and whole sections it lacks at the end.
 # shellcheck disable=SC2016 # awk code, not shell
 readonly MERGE_LIMITS='
 function section(text) { match(text, /^\[[a-z_.]+\]/); return substr(text, 1, RLENGTH) }
@@ -345,7 +345,11 @@ FNR == NR {
 /^$/ { blanks++; next }
 {
   for (; blanks > 0; blanks--) print ""
-  if (current != "" && /^(# )?[a-z_]+ *=/) seen[current, key($0)] = 1
+  if (current != "" && /^(# )?[a-z_]+ *=/) {
+    k = key($0)
+    seen[current, k] = 1
+    if (/^# / && (current, k) in lines) $0 = lines[current, k]
+  }
   print
 }
 END {

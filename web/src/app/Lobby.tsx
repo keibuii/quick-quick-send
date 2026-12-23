@@ -8,7 +8,7 @@ import { ConfirmScreen, SwitchRoomScreen } from '../features/join/ConfirmScreen'
 import { ScanScreen } from '../features/join/ScanScreen';
 import { ReceivedFilesScreen } from '../features/receive/ReceivedFilesScreen';
 import { useRoomStore } from '../features/room/context';
-import { joinErrorText } from '../features/room/errors';
+import { entryErrorText } from '../features/room/errors';
 import type { RoomTarget } from '../features/room/invite-url';
 import type { EndedRoom } from '../features/room/store';
 import {
@@ -216,7 +216,7 @@ function Confirm(props: LobbyScreenProps & { target: RoomTarget }) {
 }
 
 function FailedScreen({ code, onRetry }: { code: CommandFailure['code']; onRetry: () => void }) {
-  const { title, text } = joinErrorText(code);
+  const { title, text } = entryErrorText(code);
   return (
     <main className="screen">
       <Message warning icon="alert" title={t(title)}>

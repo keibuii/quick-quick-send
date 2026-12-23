@@ -42,9 +42,16 @@ export function errorText(code: CommandFailure['code']): ErrorText {
   return textOf(TOPICS[code]);
 }
 
-/** While joining, the relay answers PROTOCOL_VIOLATION for a room it does not have. */
-export function joinErrorText(code: CommandFailure['code']): ErrorText {
-  return code === 'PROTOCOL_VIOLATION' ? textOf('error.NO_SUCH_ROOM') : errorText(code);
+/** Codes that have one cause only until a room is entered. */
+const ENTRY_TOPICS: Partial<typeof TOPICS> = {
+  PROTOCOL_VIOLATION: 'error.NO_SUCH_ROOM',
+  // The daily limits of a network stop files, not rooms.
+  IP_QUOTA_EXCEEDED: 'error.TOO_MANY_ROOMS',
+};
+
+/** For failures to create, join or return to a room. */
+export function entryErrorText(code: CommandFailure['code']): ErrorText {
+  return textOf(ENTRY_TOPICS[code] ?? TOPICS[code]);
 }
 
 function textOf(topic: Topic): ErrorText {

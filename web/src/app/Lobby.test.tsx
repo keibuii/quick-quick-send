@@ -20,14 +20,9 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
-
-it('goes home from the code screen when the camera was refused', async () => {
+function renderLobby(store: Partial<RoomStore>) {
   render(
-    <RoomStoreContext value={{} as unknown as RoomStore}>
+    <RoomStoreContext value={store as RoomStore}>
       <Lobby
         entry={{ target: null, saved: null, ended: null }}
         onEntered={() => undefined}
@@ -35,10 +30,28 @@ it('goes home from the code screen when the camera was refused', async () => {
       />
     </RoomStoreContext>,
   );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('goes home from the code screen when the camera was refused', async () => {
+  renderLobby({});
   click('Quét QR');
   await screen.findByText('App chưa dùng được camera. Nhập mã cũng vào được phòng.');
   click('Quay lại');
   await act(() => Promise.resolve());
   expect(screen.getByRole('button', { name: 'Tạo phòng' })).toBeDefined();
   expect(startCamera).toHaveBeenCalledOnce();
+});
+
+it('says that too many rooms are open, not that the day is used up', async () => {
+  renderLobby({
+    create: () => Promise.resolve({ code: 'IP_QUOTA_EXCEEDED', message: 'too many open rooms' }),
+  });
+  click('Tạo phòng');
+  await screen.findByText('Đang mở quá nhiều phòng');
+  expect(screen.queryByText('Hết lượt gửi hôm nay')).toBeNull();
 });

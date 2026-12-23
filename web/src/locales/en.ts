@@ -265,6 +265,9 @@ export const en: Messages = {
   'error.ROOM_QUOTA_EXCEEDED.text': 'Create a new room to send more.',
   'error.DAILY_LIMIT': 'Daily limit reached',
   'error.DAILY_LIMIT.text': 'This network or the server used up its data. Try again later.',
+  'error.TOO_MANY_ROOMS': 'Too many open rooms',
+  'error.TOO_MANY_ROOMS.text':
+    'Your network has as many rooms open as allowed. Close one, or wait a few minutes and try again.',
   'error.BUSY': 'The server is busy',
   'error.BUSY.text': 'Wait a moment and try again.',
   'error.NETWORK': 'Cannot connect',
