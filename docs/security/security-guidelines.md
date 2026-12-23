@@ -34,6 +34,7 @@
 * Bản phát hành gắn tag git; artefact build từ CI, kèm SHA-256 của bundle.
 * Frontend được phục vụ **tách khỏi** relay (hosting tĩnh), giảm rủi ro một máy chủ bị chiếm quyền phá được E2EE (TH-13).
 * Dependabot / Renovate cho cả Cargo và pnpm; cập nhật bảo mật được ưu tiên.
+* GitHub Actions ghim theo mã commit (tag có thể bị dời sang mã khác), kèm phiên bản trong chú thích để Dependabot cập nhật.
 
 ## 3. Bí mật & cấu hình
 * Không commit bí mật (`.env`, khóa TLS, token cloud). `.gitignore` chặn sẵn; bật secret scanning trên repo.
@@ -54,7 +55,7 @@
 4. **Tổng kết:** ghi lại trong `docs/security/incidents/YYYY-MM-DD-<slug>.md` (không chứa dữ liệu cá nhân).
 
 ## 6. Báo cáo lỗ hổng
-* Kênh: email bảo mật riêng của dự án (cấu hình trong `SECURITY.md` khi public repo). Không mở issue công khai cho lỗ hổng.
+* Kênh: báo cáo riêng tư trên GitHub (tab **Security** → *Report a vulnerability*), hướng dẫn trong [`SECURITY.md`](../../SECURITY.md). Không mở issue công khai cho lỗ hổng.
 * Phản hồi trong 72 h; công bố sau khi có bản vá.
 
 ## 7. Checklist bảo mật trước release
