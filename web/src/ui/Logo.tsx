@@ -12,3 +12,12 @@ export function Logo() {
     </svg>
   );
 }
+
+/** The name in the logo's two colours; the same in every language. */
+export function AppName() {
+  return (
+    <>
+      QuickQuick<span className="app-name-send">Send</span>
+    </>
+  );
+}

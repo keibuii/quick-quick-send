@@ -179,6 +179,10 @@
   stroke-linecap: round;
 }
 
+.app-name-send {
+  color: var(--main);
+}
+
 .spacer {
   flex: 1;
   min-height: 12px;

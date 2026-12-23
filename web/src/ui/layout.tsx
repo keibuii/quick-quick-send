@@ -5,7 +5,7 @@ import { Icon, type IconName } from './Icon';
 import { Logo } from './Logo';
 
 interface HeaderProps {
-  title: string;
+  title: ReactNode;
   back?: { label: string; onClick: () => void };
   /** Shows the app's logo before the title. */
   logo?: boolean;
