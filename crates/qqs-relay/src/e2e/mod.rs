@@ -3,6 +3,7 @@
 //! clients of `qqs-loadtest`. WebSocket only: WebTransport needs a QUIC
 //! endpoint and is covered by `qqs-loadtest --transport wt` runs.
 
+mod leaving;
 mod limits;
 mod liveness;
 mod transfer;

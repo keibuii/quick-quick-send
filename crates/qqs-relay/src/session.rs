@@ -81,6 +81,7 @@ pub async fn run(
         }
     };
     forward(&cfg, &mut inbound, &out, &room, &joined).await;
+    forward_last(&cfg, &mut inbound, &room, &joined).await;
     room.send(RoomCmd::Disconnected {
         peer: joined.peer_id,
         conn: joined.conn,
@@ -193,6 +194,37 @@ async fn forward(
             conn: joined.conn,
             frame,
             held,
+        };
+        if !room.send(cmd).await {
+            return;
+        }
+    }
+}
+
+/// Hands over the control frames that arrived before the connection closed: a
+/// client that leaves for good closes it right behind `CLOSE_ROOM` or
+/// `LEAVE_ROOM`. At most a full channel, so a client that keeps sending
+/// cannot hold its closed connection open; chunks are resumed later instead.
+async fn forward_last(
+    cfg: &SessionConfig,
+    inbound: &mut mpsc::Receiver<Frame>,
+    room: &RoomHandle,
+    joined: &Joined,
+) {
+    for _ in 0..INBOUND_CHANNEL {
+        let Ok(frame) = inbound.try_recv() else {
+            return;
+        };
+        cfg.stats
+            .add_in(qqs_protocol::HEADER_LEN + frame.payload.len());
+        if frame.msg_type == MsgType::DataChunk {
+            continue;
+        }
+        let cmd = RoomCmd::Frame {
+            from: joined.peer_id,
+            conn: joined.conn,
+            frame,
+            held: None,
         };
         if !room.send(cmd).await {
             return;

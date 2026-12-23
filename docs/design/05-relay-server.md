@@ -16,7 +16,7 @@ crates/
         ├── config/          # relay.toml: mod.rs (struct), env.rs (QQS_* ghi đè), units.rs (đơn vị), validate.rs
         ├── tls.rs           # một chứng chỉ cho cả rustls (TCP) và wtransport (UDP); tự ký khi dev
         ├── origin.rs        # OriginPolicy (server.allowed_origins) dùng chung cho REST, WS, WT
-        ├── session.rs       # HELLO → JOIN_ROOM → chuyển frame vào room actor; flush ERROR trước khi đóng
+        ├── session.rs       # HELLO → JOIN_ROOM → chuyển frame vào room actor; khi kết nối đóng: chuyển nốt frame điều khiển đã nhận (CLOSE_ROOM, LEAVE_ROOM), flush ERROR
         ├── outbound.rs      # hàng đợi gửi theo kết nối: làn điều khiển + làn dữ liệu giới hạn byte
         ├── wt.rs            # WebTransport: control bi-stream + uni-streams dữ liệu
         ├── ws.rs            # WebSocket qua axum: HTTP/1.1 Upgrade (RFC 6455), không bật WS qua HTTP/2 (RFC 8441)
