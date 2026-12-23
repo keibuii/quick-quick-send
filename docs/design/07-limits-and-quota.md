@@ -69,7 +69,7 @@ saver_max_receivers   = 3
 saver_max_room_upload = "1GiB"
 
 [per_ip]
-max_open_rooms       = 2
+max_open_rooms       = 5            # phòng mở cùng lúc từ một mạng: người chung Wi-Fi, hoặc chung IP của nhà mạng di động, dùng chung
 max_connections      = 30           # kết nối WS/WT đang mở từ một mạng: cả phòng chung Wi-Fi là 6, còn chỗ cho reconnect và phòng thứ hai
 daily_upload         = "10GiB"
 daily_egress         = "40GiB"      # cần ~10 người dùng nặng mới hết ngân sách 1 ngày
@@ -147,7 +147,7 @@ Benchmark sau đó ([2026-12-17](../plan/benchmarks/2026-12-17-docker-mac.md)) c
 **Theo IP** (IPv4 theo địa chỉ, IPv6 theo `/64`; không bao giờ ghi log IP):
 * Cửa sổ 24 giờ cố định, bắt đầu từ lần dùng đầu tiên của mạng đó; hết cửa sổ thì `daily_upload` / `daily_egress` về 0.
 * `daily_upload` tính **lúc `FILE_ANNOUNCE`** (theo `size`); cùng lúc relay ước tính egress `size × số đích` và từ chối nếu vượt `daily_egress` → `FILE_ANNOUNCE_ACK(ok = false, IP_QUOTA_EXCEEDED)`.
-* `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng.
+* `max_open_rooms`: số phòng do mạng đó tạo còn đang mở; trả lại khi phòng đóng. Vượt → `POST /api/v1/rooms` trả `429 IP_QUOTA_EXCEEDED`. Đây là lý do duy nhất của mã này khi chưa ở trong phòng (hạn mức theo ngày chỉ chặn file), nên app báo “Đang mở quá nhiều phòng” chứ không báo hết lượt trong ngày.
 * `max_connections`: số kết nối WS/WT đang mở từ mạng đó, cùng với `capacity.max_connections` cho cả relay. Đếm **trước** khi kết nối tốn gì (task, hàng đợi), nên mở hàng loạt socket không làm cạn máy. Vượt → WS upgrade trả `503 SERVER_BUSY` kèm `Retry-After`, WT trả `429`. Kết nối không gửi `HELLO` / `JOIN_ROOM` trong 5 s bị đóng và trả chỗ.
 * `failed_lookup_rate`: mã phòng chỉ có 4 chữ số, nên nhiều mạng cùng đoán (mỗi mạng vẫn dưới `join_rate`) có thể dò ra phòng đang mở. Relay đếm chung mọi `JOIN_ROOM` tới mã không có phòng; khi vượt ngưỡng, mọi `JOIN_ROOM` nhận `ERROR RATE_LIMITED` kèm `retry_after` cho tới khi bucket hồi lại. Đánh đổi: kẻ tấn công có nhiều IP có thể làm người thật phải chờ vào phòng một lúc, nhưng không dò được phòng nào; ngưỡng đặt rộng để người gõ nhầm mã không chạm tới.
 * `room_create_rate`, `join_rate`: token bucket theo mạng (cho phép dồn tới `count` yêu cầu); với IPv6, mạng `/64` và khối `/56`, `/48` chứa nó đều phải còn token (khối `/56` có `ipv6_56_factor × count`, `/48` có `ipv6_48_factor × count`). Vì vậy một thuê bao có cả `/56` không có gấp 256 lần quota. Đếm số mạng bị từ chối ghép đôi (`max_pake_failures`) thì cả `/48` tính là một mạng. `JOIN_ROOM` quá nhanh → `ERROR RATE_LIMITED` kèm `retry_after` rồi đóng kết nối; reconnect cũng tính.

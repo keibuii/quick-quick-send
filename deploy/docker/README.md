@@ -88,7 +88,7 @@ Two files next to the script; `setup` creates them and updates leave them alone.
 | `speed` | `speed=200` | Mbit/s; one room gets at most half |
 | `file-size` | `file-size=5` | GiB, 1 to 5 |
 | `healthcheck-url` | `healthcheck-url=https://hc-ping.com/<uuid>` | The relay pings it every minute; see [Health checks](#health-checks). Empty turns it off |
-| `<section>.<key>` | `per_ip.max_open_rooms=5` | Any limit in `relay.toml` |
+| `<section>.<key>` | `per_ip.max_open_rooms=10` | Any limit in `relay.toml` |
 
 * `.env`: the domain, how to reach Caddy, and the healthcheck URL. Only its owner can read it (mode 600), since the URL is a secret.
 * `relay.toml`: limits such as file size, people per room, rooms per address and monthly traffic. Every line starts with `#` and shows the default; remove the `#` to change it. `relay.example.toml` is the full reference and is replaced by updates.

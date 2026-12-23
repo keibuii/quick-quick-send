@@ -258,6 +258,9 @@ export const vi = {
   'error.ROOM_QUOTA_EXCEEDED.text': 'Tạo phòng mới để gửi tiếp.',
   'error.DAILY_LIMIT': 'Hết lượt gửi hôm nay',
   'error.DAILY_LIMIT.text': 'Mạng này hoặc máy chủ đã dùng hết dung lượng. Hãy thử lại sau.',
+  'error.TOO_MANY_ROOMS': 'Đang mở quá nhiều phòng',
+  'error.TOO_MANY_ROOMS.text':
+    'Mạng bạn đang dùng đã mở đủ số phòng cho phép. Đóng bớt một phòng, hoặc đợi vài phút rồi thử lại.',
   'error.BUSY': 'Máy chủ đang bận',
   'error.BUSY.text': 'Đợi một lát rồi thử lại.',
   'error.NETWORK': 'Không kết nối được',
