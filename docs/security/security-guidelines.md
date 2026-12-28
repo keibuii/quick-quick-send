@@ -24,9 +24,9 @@
 * **Content-Security-Policy** (phục vụ qua header):
   ```text
   default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://relay.<domain> wss://relay.<domain>;
-  img-src 'self' blob: data:; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  img-src 'self' blob: data:; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   ```
-* Thêm: `Referrer-Policy: no-referrer` (tránh lộ `#fragment` qua referrer), `Permissions-Policy` chỉ bật `camera` (quét QR), `X-Content-Type-Options: nosniff`.
+* Thêm: `Referrer-Policy: no-referrer` (tránh lộ `#fragment` qua referrer), `Permissions-Policy` chỉ bật `camera` (quét QR), `X-Content-Type-Options: nosniff`, `Strict-Transport-Security`.
 * Xóa `#k=...` khỏi thanh địa chỉ ngay sau khi đọc (`history.replaceState`).
 
 ## 2. Chuỗi cung ứng & phát hành

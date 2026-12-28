@@ -8,13 +8,15 @@ GitHub does the building (see [Releasing](#releasing)): the images go to `ghcr.i
 
 Needs Docker with the Compose plugin, and a domain that points to the server. Ports 80 and 443 must reach Caddy; nothing else needs to be open.
 
-1. Download `quickquicksend.tar.gz` from the latest release and unpack it:
+1. Download `quickquicksend.tar.gz` from a [release](https://github.com/keibuii/quick-quick-send/releases) and unpack it:
 
    ```bash
-   curl -fL https://github.com/<owner>/<repository>/releases/latest/download/quickquicksend.tar.gz | tar -xz
+   curl -fL https://github.com/keibuii/quick-quick-send/releases/download/v0.1.0-rc.9/quickquicksend.tar.gz | tar -xz
    cd quickquicksend
    ./qqs.sh setup
    ```
+
+   Until `v0.1.0` is final there are only release candidates, so the link names one; take the newest. The first `start` asks whether to install a candidate: answer yes. After that, `releases/latest/download/quickquicksend.tar.gz` always gives the newest final version.
 
    `setup` asks for the domain, where Caddy runs, the monthly traffic, the speed and the largest file, suggesting a value for each. It writes `.env` and `relay.toml` and prints a block for your Caddyfile.
 2. Add that block to your Caddyfile and reload Caddy.

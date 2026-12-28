@@ -18,7 +18,7 @@ web/src/
 │   └── room/            # state phòng dùng chung (`RoomStore`, reducer thuần), tiến độ, cảnh báo, link
 ├── core/                # KHÔNG phụ thuộc React — test được độc lập
 │   ├── protocol/        # codec frame (khớp crates/qqs-protocol + test vectors)
-│   ├── transport/       # TransportAdapter: WebSocketConn (mặc định), WebTransportConn (có điều kiện)
+│   ├── transport/       # TransportAdapter: WebSocketConn; WebTransportConn chưa làm (ADR-0011)
 │   ├── crypto/          # wrapper SPAKE2 (WASM), HKDF, AES-GCM, KEY_WRAP, SAS
 │   ├── transfer/        # chunker, SenderEngine, ReceiverEngine, bitmap, resume
 │   ├── session/         # ghép đôi PAKE, phiên trong phòng: nối protocol + crypto + transfer + storage + transport

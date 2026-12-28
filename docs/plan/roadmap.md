@@ -1,13 +1,15 @@
 # Lộ trình triển khai (Roadmap)
 
 > Trạng thái: **Draft v0.1** · Ước tính tổng: **8–12 tuần** (1 người, part-time sẽ lâu hơn) · Cập nhật mỗi khi kết thúc một giai đoạn.
+>
+> **Hiện tại (2026-12-28):** xong Giai đoạn 0–1 và mọi việc của Giai đoạn 2; đã phát hành các bản thử tới `v0.1.0-rc.9`, đang chạy thật bằng Docker sau Caddy. Còn lại trước `v0.1.0`: chốt tiêu chí hoàn thành Giai đoạn 2. Sau đó: đo trên máy chủ mục tiêu, cảnh báo egress, rà soát bảo mật (Giai đoạn 3–4).
 
 | Giai đoạn | Nội dung | Thời lượng | Mốc phát hành |
 | :--- | :--- | :--- | :--- |
 | 0 | Đặc tả & spike & benchmark | 5–7 ngày | — |
 | 1 | Core relay (WebSocket) | 2,5–3,5 tuần | (không phát hành riêng) |
 | 2 | PWA + ghép đôi + E2EE + truyền file | 2,5–3,5 tuần | `v0.1.0` (alpha nội bộ) |
-| 3 | WebTransport + bù chunk / resume + deploy Oracle | 1–2 tuần | `v0.2.0` (beta) |
+| 3 | Resume + deploy Oracle (WebTransport hoãn) | 1–2 tuần | `v0.2.0` (beta) |
 | 4 | Hardening & UX mobile | 1–2 tuần | `v1.0.0` (MVP) |
 
 ---
@@ -94,6 +96,8 @@
 - [ ] *(Hoãn)* Đo WS/WT bằng trình duyệt trên điện thoại qua 4G thật → tiêu chí cho `wt_mode = "auto"`.
 - [x] `RESUME_REQUEST` theo khoảng; gửi lại ưu tiên thấp; reconnect bằng `session_token`; host chọn lại file. *(Làm ở Giai đoạn 2; đã thử trên iPhone và Android qua Wi-Fi: tắt ngang trình duyệt khi đang gửi / đang nhận rồi tiếp tục.)*
 - [x] Bộ lệnh triển khai Docker sau Caddy ([`deploy/docker/`](../../deploy/docker/README.md)): cài đặt, start / stop, update có tự lùi bản, rollback.
+- [x] Phát hành tự động: tag `v*` → image amd64 + arm64 trên `ghcr.io` + GitHub release kèm bộ cài; bản thử (`-rc.N`) tách khỏi `latest`.
+- [x] Chạy thật sau Caddy có HTTPS (2026-12-28): gửi 30 MiB qua internet, SHA-256 khớp; `Origin` lạ bị từ chối.
 - [ ] Deploy Oracle A1 theo [08-deployment](../design/08-deployment.md); TLS + nạp lại cert; giám sát + cảnh báo egress.
 - [ ] Đo card mạng VPS bằng `iperf3`, chỉnh `global_egress` / `room_egress_max` theo [07](../design/07-limits-and-quota.md#vì-sao-trần-băng-thông-là-400--200-mbits).
 
