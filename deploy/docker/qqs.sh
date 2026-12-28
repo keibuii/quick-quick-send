@@ -5,7 +5,6 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 readonly IMAGES=(quickquicksend-relay quickquicksend-web)
-readonly EDGE_NETWORK=quickquicksend-edge
 assume_yes=false
 refused_candidate="" # its version, once the owner has said no to it
 # shellcheck source=deploy/docker/settings.sh
@@ -69,13 +68,16 @@ need_setup() {
 }
 
 compose() {
-  local placement=compose.ports.yaml caddy_ip
+  local placement=compose.ports.yaml caddy_ip network
   caddy_ip="$(setting QQS_CADDY_IP)"
+  network="$(setting QQS_CADDY_NETWORK)"
   # `config` calls this before and after a change; the old Caddy must not stay trusted.
   unset QQS_TRUSTED_PROXIES
-  if [[ -n "$(setting QQS_CADDY_NETWORK)" ]]; then
+  if [[ -n "$network" ]]; then
+    check_caddy_network
     placement=compose.network.yaml
-    connect_edge
+    QQS_TRUSTED_PROXIES="$(subnets_of "$network")"
+    export QQS_TRUSTED_PROXIES
   elif [[ -n "$caddy_ip" ]]; then
     # Other machines of the private network could fake X-Forwarded-For.
     export QQS_TRUSTED_PROXIES="[\"$caddy_ip/32\"]"
@@ -83,25 +85,26 @@ compose() {
   docker compose -f compose.yaml -f "$placement" "$@"
 }
 
-# The relay believes X-Forwarded-For from this network only, so nothing but
-# Caddy and our two containers may be on it.
-connect_edge() {
-  docker network inspect "$EDGE_NETWORK" >/dev/null 2>&1 ||
-    docker network create "$EDGE_NETWORK" >/dev/null
-  local caddy
-  caddy="$(caddy_container "$(setting QQS_CADDY_NETWORK)")"
-  if [[ -z "$caddy" ]]; then
-    echo "Note: no Caddy container runs on network $(setting QQS_CADDY_NETWORK);" \
-      "start it, then run ./qqs.sh restart." >&2
-  elif ! grep -q "\"$EDGE_NETWORK\"" \
-    <<<"$(docker inspect -f '{{json .NetworkSettings.Networks}}' "$caddy")"; then
-    # Lost when Caddy's container is recreated: README, "Caddy in a container".
-    docker network connect "$EDGE_NETWORK" "$caddy"
+# The subnets of Docker network $1 as a TOML array, read by the relay. It
+# believes X-Forwarded-For from there, so whatever else is on it could fake one.
+subnets_of() {
+  docker network inspect \
+    -f '[{{range $i, $c := .IPAM.Config}}{{if $i}}, {{end}}"{{$c.Subnet}}"{{end}}]' "$1"
+}
+
+check_caddy_network() {
+  local network
+  network="$(setting QQS_CADDY_NETWORK)"
+  [[ -z "$network" ]] || network_usable "$network" ||
+    die "cannot use Docker network \"$network\"; choose the one Caddy is on: ./qqs.sh config network=<name>"
+}
+
+note_missing_caddy() {
+  local network
+  network="$(setting QQS_CADDY_NETWORK)"
+  if [[ -n "$network" && -z "$(caddy_container "$network")" ]]; then
+    echo "Note: no Caddy container runs on network $network; the site answers 502 without one." >&2
   fi
-  local subnet
-  subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$EDGE_NETWORK")"
-  # A TOML array, read by the relay; the quotes are part of the value.
-  export QQS_TRUSTED_PROXIES="[\"$subnet\"]"
 }
 
 caddy() {
@@ -155,12 +158,14 @@ start() {
     switch_to_next
   else
     check_config
-    switch_to_latest
+    bring_up
   fi
 }
 
-switch_to_latest() {
-  compose up -d --wait --wait-timeout 90
+# bring_up [option of docker compose up]...
+bring_up() {
+  compose up -d "$@" --wait --wait-timeout 90 || return
+  note_missing_caddy
 }
 
 stop() {
@@ -173,7 +178,8 @@ stop() {
 check_config() {
   check_addresses "${2:-.env}"
   check_listen_ip "$(setting QQS_LISTEN_IP "${2:-.env}")"
-  compose run --rm --no-deps -T qqs-relay --config /dev/stdin --check-config \
+  # Without the ports or network of .env, which may be what is being changed.
+  docker compose -f compose.yaml run --rm --no-deps -T qqs-relay --config /dev/stdin --check-config \
     < "${1:-relay.toml}" >/dev/null ||
     die "the limits have a mistake (see above); nothing was changed"
 }
@@ -189,7 +195,7 @@ check_listen_ip() {
 restart() {
   check_config
   confirm_ending_rooms
-  compose up -d --force-recreate --wait --wait-timeout 90
+  bring_up --force-recreate
 }
 
 status() {
@@ -303,16 +309,17 @@ is_older() {
 }
 
 switch_to_next() {
+  check_caddy_network # before any version moves
   confirm_ending_rooms
   local first_install=false
   is_installed || first_install=true
   promote_next
-  if ! switch_to_latest; then
+  if ! bring_up; then
     compose logs --tail 30 >&2
     [[ "$first_install" == false ]] || die "the server did not start"
     echo "The new version did not become healthy; going back." >&2
     swap_versions
-    switch_to_latest
+    bring_up
     docker rmi "${IMAGES[@]/%/:previous}" >/dev/null # broken, so never roll back to it
     die "update failed, the old version is running again"
   fi
@@ -350,7 +357,7 @@ rollback() {
   [[ -n "$(image_id "${IMAGES[0]}:previous")" ]] || die "there is no previous version"
   confirm_ending_rooms
   swap_versions
-  switch_to_latest
+  bring_up
   echo "Switched back. Run ./qqs.sh rollback again to undo."
 }
 

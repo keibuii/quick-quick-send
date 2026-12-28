@@ -8,6 +8,7 @@ readonly NUMBER='[1-9][0-9]{0,7}'
 # What the settings with a name of their own accept.
 readonly DOMAIN_PATTERN='[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
 readonly NETWORK_PATTERN='[A-Za-z0-9_.-]+'
+readonly BUILT_IN_NETWORKS='bridge|host|none'
 # Private networks, and 100.64.0.0/10 for Tailscale: the relay must not be public.
 readonly OCTET='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 readonly PRIVATE_IP_PATTERN="(10\.$OCTET|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.$OCTET\.$OCTET"
@@ -201,14 +202,15 @@ ask_caddy_network() {
   [[ -n "$current" ]] || current="$(find_caddy_network)"
   while true; do
     network="$(ask "Docker network Caddy is on" "$current" "$NETWORK_PATTERN")"
-    network_exists "$network" && break
-    echo "  There is no network \"$network\"; see: docker network ls" >&2
+    network_usable "$network" && break
+    echo "  Cannot use network \"$network\"; see: docker network ls" >&2
   done
   echo "$network"
 }
 
-network_exists() {
-  docker network inspect "$1" >/dev/null 2>&1
+# Containers on the networks Docker creates itself cannot find each other by name.
+network_usable() {
+  [[ ! "$1" =~ ^($BUILT_IN_NETWORKS)$ ]] && docker network inspect "$1" >/dev/null 2>&1
 }
 
 # The Caddy container on network $1; nothing if there is none.
@@ -223,9 +225,8 @@ find_caddy_network() {
   id="$(docker ps --format '{{.ID}} {{.Image}} {{.Names}}' |
     grep -v quickquicksend | grep -i caddy | head -n 1 | cut -d' ' -f1 || true)"
   [[ -n "$id" ]] || return 0
-  # Containers on the networks Docker creates itself cannot find each other by name.
   docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$id" |
-    grep -vxE 'bridge|host|none' | grep . | head -n 1 || true
+    grep -vxE "$BUILT_IN_NETWORKS" | grep . | head -n 1 || true
 }
 
 # --- values ------------------------------------------------------------------
@@ -235,7 +236,7 @@ change_setting() {
     domain) need "$1" "$2" "$DOMAIN_PATTERN" && set_address QQS_DOMAIN "$2" ;;
     network) # empty: Caddy runs on this host
       [[ -z "$2" ]] || need "$1" "$2" "$NETWORK_PATTERN"
-      [[ -z "$2" ]] || network_exists "$2" || die "there is no Docker network \"$2\""
+      [[ -z "$2" ]] || network_usable "$2" || die "cannot use Docker network \"$2\"; see: docker network ls"
       set_address QQS_CADDY_NETWORK "$2"
       ;;
     listen) set_private_ip QQS_LISTEN_IP "$@" ;;

@@ -20,20 +20,26 @@ Needs Docker with the Compose plugin, and a domain that points to the server. Po
 2. Add that block to your Caddyfile and reload Caddy.
 3. `./qqs.sh start`
 
-Both services listen only on a network of their own that `qqs.sh` shares with the Caddy container (`quickquicksend-edge`), on `127.0.0.1` when Caddy runs on the host, or on a private IP when it runs [on another server](#caddy-on-another-server).
+Both services listen only on the Docker network of the Caddy container, on `127.0.0.1` when Caddy runs on the host, or on a private IP when it runs [on another server](#caddy-on-another-server).
 
 ### Caddy in a container
 
-The relay believes the client address Caddy forwards, so no other container may reach it: it is not put on Caddy's network. `start`, `restart` and `update` create `quickquicksend-edge` and connect the Caddy container to it. Recreating the Caddy container (e.g. `docker compose up` after changing its image) drops that connection and the site answers 502 until the next `./qqs.sh restart`. To keep it, add the network to Caddy's own Compose file:
+`setup` asks for the Docker network Caddy is on, and both services join it. Best is a network only for Caddy and QuickQuickSend: the relay believes the client address sent from that network, so any other container there could fake one and get around the limits per IP. File contents stay end-to-end encrypted either way.
+
+Create it once with `docker network create qqs-net`, and add it to Caddy's own Compose file, next to the networks already there:
 
 ```yaml
 services:
   caddy:
-    networks: [default, quickquicksend-edge]
+    networks: [default, qqs-net]
 networks:
-  quickquicksend-edge:
+  qqs-net:
     external: true
 ```
+
+Then answer `qqs-net` in `setup`, or later: `./qqs.sh config network=qqs-net`. If the site answers 502, check that Caddy is on that network: `docker network inspect qqs-net`.
+
+**Updating from v0.1.0-rc.8 or older:** those versions connected Caddy to a network named `quickquicksend-edge`, which is no longer used. Make sure Caddy's Compose file has the network that `./qqs.sh config list` shows. After the update, remove `quickquicksend-edge` from that file if you added it, run `docker compose up -d` there, then `docker network rm quickquicksend-edge`.
 
 ### Caddy on another server
 

@@ -1,13 +1,12 @@
-# Caddy runs in a container: it reaches the relay through a network of its
-# own, which qqs.sh creates and connects Caddy to. Other containers on Caddy's
-# network cannot reach the relay, so only Caddy's X-Forwarded-For is believed.
+# Caddy runs in a container: the relay and the web app join the network it is
+# already on, so recreating any of the containers keeps them connected.
 services:
   qqs-relay:
-    networks: [default, edge]
+    networks: [default, caddy]
   qqs-web:
-    networks: [default, edge]
+    networks: [default, caddy]
 
 networks:
-  edge:
+  caddy:
     external: true
-    name: quickquicksend-edge
+    name: ${QQS_CADDY_NETWORK}
