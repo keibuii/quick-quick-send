@@ -7,9 +7,21 @@
 
 > *Send original photos and files, quick quick.*
 
-A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** over WebSocket (WebTransport is built in but deferred and off by default, see [ADR-0011](docs/adr/0011-defer-webtransport.md)).
+A PWA that lets **one sender transfer photos, videos and files to several receivers** on any network or platform, **byte-for-byte identical** to the originals and **end-to-end encrypted**, through a **Rust relay** over WebSocket.
 
-**Status:** Phase 0 (spec, spikes, benchmark) and Phase 1 (core relay over WebSocket) are done; Phase 2 (PWA, pairing, E2EE, file transfer) is in progress. See the [roadmap](docs/plan/roadmap.md).
+**Status:** release candidates of `v0.1.0` are [out](https://github.com/keibuii/quick-quick-send/releases) and run in production behind Caddy. Sending, receiving, pairing and resuming work, and have been tried by hand on an iPhone and an Android phone. Measurements on the target server and the last security checks are still open, see the [roadmap](docs/plan/roadmap.md).
+
+## What it does
+
+* **Rooms:** one host and up to 5 people, who join with a QR code, a room code and PIN, or a personal single-use invite. The host approves people before they get anything, with 4 emoji to compare on both screens.
+* **Original files:** nothing is compressed or re-encoded, and every received file is checked against its SHA-256. A phone's photo picker may convert a photo before the app gets it; the app's help explains how to avoid that.
+* **Private:** files are encrypted on the sending device. The relay sees IP addresses, device names, file sizes and who accepts what, never file contents, file names or hashes.
+* **Upload once:** the relay passes each chunk on to everyone who accepted the file, and a slow receiver does not hold up the others.
+* **Resume:** after a lost connection or a closed browser, only the missing parts are sent again.
+* **Both ways:** people in the room can send files back to the host.
+* **Limits:** file size, rooms and traffic per address and per month are set in the relay's config. The interface is in Vietnamese and English.
+
+WebTransport is in the relay but deferred and off by default ([ADR-0011](docs/adr/0011-defer-webtransport.md)).
 
 ## Repository layout
 
@@ -20,26 +32,27 @@ quick-quick-send/
 │   ├── qqs-relay/               # relay server (bin): WT + WS, room actor, fan-out, quota, budget
 │   ├── qqs-crypto-wasm/         # SPAKE2 compiled to WASM for the web client
 │   └── qqs-loadtest/            # simulated clients: integration tests and benchmarks
-├── web/                         # PWA (Vite + React + TypeScript), Phase 2
+├── web/                         # PWA (Vite + React + TypeScript)
 ├── protocol/
 │   └── test-vectors/            # JSON vectors shared by Rust and TS (protocol + crypto)
 ├── config/
 │   └── relay.example.toml       # sample config for Oracle A1 (1 OCPU / 6 GB)
 ├── deploy/
+│   ├── docker/                  # run in production: Docker behind Caddy (qqs.sh)
 │   ├── bench/                   # Docker benchmark (relay pinned to one CPU)
 │   ├── systemd/                 # relay service unit
 │   ├── sysctl/                  # UDP buffers, BBR
 │   └── oracle/                  # firewall (Security List + iptables)
 ├── scripts/                     # vector generators, doc link check
 ├── docs/                        # design, security, plan, conventions, ADRs (in Vietnamese)
-└── .github/                     # CI workflow, PR template
+└── .github/                     # CI and release workflows, Dependabot, PR template
 ```
 
 ## Documentation
 
 The docs are written in Vietnamese. Start at [docs/README.md](docs/README.md):
 * Design: [architecture](docs/design/01-architecture.md) · [wire protocol](docs/design/03-wire-protocol.md) · [limits & quota](docs/design/07-limits-and-quota.md)
-* Security: [threat model](docs/security/threat-model.md) · [crypto spec](docs/security/crypto-spec.md)
+* Security: [threat model](docs/security/threat-model.md) · [crypto spec](docs/security/crypto-spec.md) · [report a vulnerability](SECURITY.md)
 * Conventions: [code](docs/conventions/code-conventions.md) · [git](docs/conventions/git-conventions.md)
 
 ## Deploy

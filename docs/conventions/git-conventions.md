@@ -79,8 +79,8 @@ protocol version bumped to 0x02.
 ## 4. Phiên bản & phát hành
 
 * **SemVer** chung cho cả dự án, tag `vX.Y.Z`: relay và web app luôn phát hành cùng nhau, cùng một phiên bản.
-* **Protocol version** (`version` trong header) độc lập với SemVer; ghi trong CHANGELOG mỗi khi đổi.
-* `CHANGELOG.md` sinh từ commit (git-cliff / release-please), nhóm theo `type`.
+* **Protocol version** (`version` trong header) độc lập với SemVer; ghi trong ghi chú phát hành mỗi khi đổi.
+* Chưa có `CHANGELOG.md`; danh sách thay đổi xem ở GitHub Releases và lịch sử commit.
 * Phát hành: tạo tag trên `main` → CI build image lên `ghcr.io` và tạo GitHub release kèm bộ cài → chạy `./qqs.sh update` trên máy chủ ([hướng dẫn](../../deploy/docker/README.md#releasing)).
 * Bản thử: tag `vX.Y.Z-rc.N`. CI tạo release dạng pre-release và không đổi nhãn image `latest`, chỉ đổi nhãn `rc`; `./qqs.sh update` báo có bản thử và hỏi, mặc định không cài.
 * Hotfix: nhánh `fix/` từ `main` như bình thường, phát hành bản PATCH.

@@ -1,6 +1,6 @@
 # Tài liệu QuickQuickSend
 
-> *Gửi ảnh & file nguyên bản tốc độ QUIC.* — PWA truyền file 1 → nhiều người, giữ nguyên từng byte, mã hóa đầu-cuối, qua Rust relay (WebSocket mặc định, WebTransport khi mạng xấu).
+> *Gửi ảnh và file nguyên bản, thật nhanh.* — PWA truyền file 1 → nhiều người, giữ nguyên từng byte, mã hóa đầu-cuối, qua Rust relay (WebSocket; WebTransport đang hoãn, [ADR-0011](adr/0011-defer-webtransport.md)).
 
 ## Bắt đầu đọc từ đâu
 
